@@ -3,6 +3,10 @@
 #
 #   podman compose -f compose.dev.yml -p charon-<slug> up -d --build
 #
+# On Windows, podman-compose drops `dockerfile:` below and builds the production
+# Dockerfile instead; build by hand and `up -d` without --build:
+#   podman build -f Dockerfile.dev -t charon-<slug>_app .
+#
 # One stack per worktree: -p isolates containers + volumes, and
 # CHARON_DEV_PG_PORT / CHARON_DEV_APP_PORT move the published ports off the
 # 5432 / 3000 defaults so stacks can run side by side

@@ -83,7 +83,11 @@ only `credentials` or `apiTokens` read gets no sidebar link (the nav checks the 
   `public/server-settings.html`, `public/users.html` and `public/account.html`, where
   `settings-api.js` replaces Charon's `api.js` (not loaded there). Never mix the two layers on
   one page; code on a port page calls `settings-api.js`, not `window.api`. The polaris
-  row-context menu is `public/js/row-menu.js` (`showRowMenu`); the self-service modals are
+  row-context menu is `public/js/row-menu.js` (`showRowMenu`) — polaris's row gestures ride a
+  `<tr data-row-menu-row>`: right-click anywhere on the row shows its menu, double-click
+  anywhere replays its trigger (the primary verb, else the menu); fields, buttons, labels and
+  real links keep their own double-click (`tests/unit/rowMenuGestures.test.ts` pins the
+  opted-in tables); the self-service modals are
   `password-self.js`, `totp-self.js`, `passkeys-self.js` (+ `webauthn.js`, which `login.js` also
   loads standalone).
 - **Escape everything interpolated into HTML** with `Charon.escapeHtml`.

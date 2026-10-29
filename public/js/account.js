@@ -77,19 +77,5 @@
     if (pk) pk.addEventListener("click", function () { PolarisPasskeys.open({ onChange: render }); });
   }
 
-  // The account menu on a page without the self-service modals lands here
-  // with ?open=password|totp|passkeys: open that modal once, then drop the
-  // param so a reload doesn't reopen it.
-  function openRequested() {
-    var params = new URLSearchParams(location.search);
-    var want = params.get("open");
-    if (!want) return;
-    params.delete("open");
-    var qs = params.toString();
-    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
-    var btn = document.getElementById({ password: "acct-password", totp: "acct-totp", passkeys: "acct-passkeys" }[want] || "");
-    if (btn) btn.click();
-  }
-
-  document.addEventListener("DOMContentLoaded", function () { render().then(openRequested); });
+  document.addEventListener("DOMContentLoaded", render);
 })();

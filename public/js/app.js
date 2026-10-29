@@ -416,80 +416,18 @@
       '<svg class="user-badge-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>';
     badge.addEventListener("click", function () { openUserMenu(badge); });
     header.appendChild(badge);
-    loadAccountState();
   }
 
   // ─── Account menu (polaris openUserMenu) ────────────────────────────────────
-  // The rows reflect the account's current state (two-factor on / off, how many
-  // passkeys), read once per page and re-read after a flow changes it. An SSO /
-  // LDAP account gets no credential rows: its identity provider owns them.
-  // Plain GETs (no CSRF), so this works on every page, whichever client layer
-  // it loads.
-  var accountState = { totp: null, passkeys: null, loaded: false };
-  function isLocalAccount() {
-    var p = currentUser && currentUser.authProvider;
-    return !p || p === "local" || p === "passkey";
-  }
-  function getJson(path) {
-    return fetch("/api/v1" + path, { credentials: "same-origin" })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .catch(function () { return null; });
-  }
-  function loadAccountState(force) {
-    if ((accountState.loaded && !force) || !isLocalAccount()) return;
-    accountState.loaded = true;
-    getJson("/auth/totp/status").then(function (st) { accountState.totp = st; });
-    getJson("/auth/passkeys").then(function (pk) { accountState.passkeys = pk; });
-  }
-
-  // Run a self-service flow. The shared modals (password-self.js, totp-self.js,
-  // passkeys-self.js) ride the polaris-port client layer, loaded only on the
-  // port pages; elsewhere the row goes to My Account, which opens the same
-  // modal on arrival (?open=) — the two layers never mix on one page.
-  function runAccountFlow(flow) {
-    var refresh = function () { loadAccountState(true); };
-    if (flow === "password" && window.PolarisPasswordSelf) return PolarisPasswordSelf.open({ username: currentUser.username });
-    if (flow === "totp" && window.PolarisTotpSelf) return PolarisTotpSelf.open({ username: currentUser.username, onChange: refresh });
-    if (flow === "passkeys" && window.PolarisPasskeys) return PolarisPasskeys.open({ onChange: refresh });
-    location.href = "/account.html?open=" + encodeURIComponent(flow);
-  }
-
-  function accountMenuItems() {
-    var items = [];
-    items.push({ label: "My account", icon: ICONS.users, onSelect: function () { location.href = "/account.html"; } });
-    if (isLocalAccount()) {
-      items.push({ label: "Change password", icon: ICONS.key, title: "Requires your current password", onSelect: function () { runAccountFlow("password"); } });
-      var t = accountState.totp;
-      var totpLabel = t && t.enabled ? "Disable two-factor auth"
-        : t && t.enrolling ? "Finish two-factor setup"
-          : "Set up two-factor auth";
-      var totpTitle = t && t.enabled
-        ? "Requires a current authenticator code or a backup code" + (t.backupCodesRemaining ? " (" + t.backupCodesRemaining + " backup codes left)" : "")
-        : t && t.enrolling ? "Enrollment was started but never confirmed" : "Add an authenticator-app code to your login";
-      items.push({ label: totpLabel, icon: ICONS.shield, title: totpTitle, onSelect: function () { runAccountFlow("totp"); } });
-      var pk = accountState.passkeys;
-      var count = pk && pk.passkeys ? pk.passkeys.length : 0;
-      var avail = (pk && pk.availability) || {};
-      var off = avail.mode === "off";
-      // Passkeys off on this install AND none registered: nothing to offer.
-      if (!(off && !count)) {
-        items.push({
-          label: count ? "Passkeys (" + count + ")" : "Set up a passkey",
-          icon: ICONS.key,
-          title: off ? "Passkeys are disabled on this install — you can still remove the ones you registered"
-            : (avail.unavailableReason || "Sign in with this device's PIN, fingerprint or face instead of a password"),
-          onSelect: function () { runAccountFlow("passkeys"); },
-        });
-      }
-    }
-    items.push({ separator: true });
-    items.push({ label: "Logout", icon: ICONS.logout, danger: true, onSelect: function () { logout(); } });
-    return items;
-  }
-
+  // Deliberately shorter than polaris's: password, two-factor and passkey setup
+  // live on My Account only, so the menu is just the way there and Logout.
   function openUserMenu(anchor) {
     if (typeof showRowMenu !== "function") { location.href = "/account.html"; return; }
-    showRowMenu(anchor, accountMenuItems(), { label: "Account menu", align: "end" });
+    showRowMenu(anchor, [
+      { label: "My account", icon: ICONS.users, onSelect: function () { location.href = "/account.html"; } },
+      { separator: true },
+      { label: "Logout", icon: ICONS.logout, danger: true, onSelect: function () { logout(); } },
+    ], { label: "Account menu", align: "end" });
   }
 
   // ─── Permissions ─────────────────────────────────────────────────────────────
@@ -510,9 +448,6 @@
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
-    // The account menu's rows (polaris ICONS.shield / ICONS.key).
-    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
-    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2"/><path d="M17 6l3 3"/><path d="M14 9l3 3"/></svg>',
   };
 
   // href, label, icon, permKey — a key, or an array of keys any one of which

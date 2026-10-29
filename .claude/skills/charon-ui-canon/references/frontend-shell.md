@@ -14,12 +14,9 @@ groups, integrations, server-settings (tabbed), events, users, account, signed-o
 when `can(permKey, "read")` — `permKey` may be an array, any one of which suffices (Users:
 `["users", "authentication"]`) — and shows Server Settings when either `serverSettingsSystem` or
 `serverSettingsData` is readable. The user badge (top right) opens the **account menu** (polaris `openUserMenu`, via
-`row-menu.js → showRowMenu`): My account, then for local accounts only Change password, the
-two-factor row (Set up / Finish setup / Disable, from `/auth/totp/status`) and Passkeys (N) /
-Set up a passkey (hidden when passkeys are off and none exist, from `/auth/passkeys`), then
-Logout. On the polaris-port pages the rows open the self-service modals in place; elsewhere
-they go to `/account.html?open=password|totp|passkeys`, which opens that modal on arrival, so
-the two client layers never mix. There is no sidebar Logout. `Charon.logout()`
+`row-menu.js → showRowMenu`): My account and Logout only. Unlike polaris, the password,
+two-factor and passkey setup rows are not in the menu — they live on My Account, by the
+user's choice. There is no sidebar Logout. `Charon.logout()`
 signs out (SAML sessions via `/auth/saml/logout`, following the IdP's single-logout URL) and
 lands on `/signed-out.html`; a client idle timer mirrors `autoLogoutMinutes` from `/auth/me`. `can(key, level)` ranks the current user's
 `permissions[key]` (from `/auth/me`) against the level, defaulting to `read`. A new page needs a

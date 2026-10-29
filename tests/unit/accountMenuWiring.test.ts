@@ -31,6 +31,14 @@ describe("account menu wiring", () => {
     expect(appJs).not.toContain("btn-logout");
   });
 
+  it("keeps credential setup off the menu (it lives on My Account)", () => {
+    const start = appJs.indexOf("function openUserMenu(");
+    const menu = appJs.slice(start, appJs.indexOf("\n  }\n", start));
+    const labels = [...menu.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
+    expect(labels).toContain("Logout");
+    for (const l of labels) expect(l).not.toMatch(/password|two-factor|passkey/i);
+  });
+
   it("has no menu entry ending in an ellipsis", () => {
     const labels = [...appJs.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
     for (const l of labels) expect(l.endsWith("…") || l.endsWith("...")).toBe(false);

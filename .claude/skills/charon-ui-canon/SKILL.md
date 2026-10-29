@@ -39,7 +39,7 @@ commit (`/charon-docs-sync`).
 | Integrations | `public/integrations.html` | `integrations:read` |
 | Events | `public/events.html` | `events:read` |
 | Users | `public/users.html` + `public/js/users.js` (polaris port) | nav: `users:read` OR `authentication:read`; Roles section `roles:read`; Group Mappings `users:fullwrite`; Authentication button `authentication:read` (Save / Test at write) |
-| My Account | `public/account.html` + `public/js/account.js` (user badge link) | — (any signed-in operator; own password / 2FA / passkeys) |
+| My Account | `public/account.html` + `public/js/account.js` (account menu → My account; `?open=password|totp|passkeys` opens that modal) | — (any signed-in operator; own password / 2FA / passkeys) |
 | Signed out | `public/signed-out.html` | public — every logout lands here (no form) |
 | Server Settings | `public/server-settings.html` | nav: `serverSettingsSystem:read` or `serverSettingsData:read`; each tab gated separately (below) |
 | Login | `public/login.html` + `public/js/login.js` | public — password, passkey, SSO buttons (shown per `/auth/*/config` probe), second-factor and forced-change steps; `?local=1` / `?error` bypass "skip login page" |
@@ -74,7 +74,8 @@ only `credentials` or `apiTokens` read gets no sidebar link (the nav checks the 
   frontend-shell.md → Theme system). Branch on `Charon.isLightTheme()`, never on a theme id;
   `dark` / `light` are retired.
 - **Script order** on an app page: `theme-init.js` (head) → `api.js` → `brand-logo.js` →
-  `app.js` → the `#polaris-nav-ready` marker → `table-sf.js` when used → the page script. The
+  `app.js` → the `#polaris-nav-ready` marker → `row-menu.js` (every app page: the user badge's
+  account menu; `tests/unit/accountMenuWiring.test.ts`) → `table-sf.js` when used → the page script. The
   head also carries the render-blocking `#polaris-nav-ready` expect link and
   `page-transitions.css` (frontend-shell.md → Page-change crossfade).
 - **The polaris-port pages have their own client layer**: `settings-api.js` (polaris

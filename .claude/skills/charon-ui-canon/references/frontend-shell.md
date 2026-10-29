@@ -13,7 +13,13 @@ groups, integrations, server-settings (tabbed), events, users, account, signed-o
 `public/js/app.js → NAV_ITEMS` is `[href, label, icon, permKey]`; `renderNav()` keeps an item
 when `can(permKey, "read")` — `permKey` may be an array, any one of which suffices (Users:
 `["users", "authentication"]`) — and shows Server Settings when either `serverSettingsSystem` or
-`serverSettingsData` is readable. The user badge links to `/account.html`. `Charon.logout()`
+`serverSettingsData` is readable. The user badge (top right) opens the **account menu** (polaris `openUserMenu`, via
+`row-menu.js → showRowMenu`): My account, then for local accounts only Change password, the
+two-factor row (Set up / Finish setup / Disable, from `/auth/totp/status`) and Passkeys (N) /
+Set up a passkey (hidden when passkeys are off and none exist, from `/auth/passkeys`), then
+Logout. On the polaris-port pages the rows open the self-service modals in place; elsewhere
+they go to `/account.html?open=password|totp|passkeys`, which opens that modal on arrival, so
+the two client layers never mix. There is no sidebar Logout. `Charon.logout()`
 signs out (SAML sessions via `/auth/saml/logout`, following the IdP's single-logout URL) and
 lands on `/signed-out.html`; a client idle timer mirrors `autoLogoutMinutes` from `/auth/me`. `can(key, level)` ranks the current user's
 `permissions[key]` (from `/auth/me`) against the level, defaulting to `read`. A new page needs a
@@ -48,7 +54,7 @@ retired `dark` / `light` ids match nothing and fall back to the OS preference.
 | The dial: `THEMES`, `TRANSIT_THEMES`, `THEME_BAND_POS`, `advanceTheme()`, the sidebar band markup, the `themechange` event | `public/js/app.js` |
 | Band art | `public/img/brand/time-strip-desktop.webp` (from polaris) |
 
-The band sits in the sidebar between Server Settings and Logout; one click steps to the next
+The band sits at the bottom of the sidebar, under Server Settings; one click steps to the next
 theme (delegated listener — never wire a second one). Branch on `Charon.isLightTheme()` (also
 `window.isLightTheme`), never on an id; anything that caches colours listens for
 `themechange`. Adding a theme = add it in polaris first, re-copy `styles.css`, then one entry in

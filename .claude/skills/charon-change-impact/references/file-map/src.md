@@ -25,6 +25,7 @@ src/
 │       ├── auth.ts           # login steps (password / totp / password-change), logout, me, own password + TOTP, password policy, session settings, agent mode
 │       ├── authSso.ts        # SAML / OIDC / App Proxy flows + SAML / OIDC / LDAP / App Proxy settings (mounted at /auth)
 │       ├── authPasskeys.ts   # passkey sign-in, second factor, self-service, passkey policy (mounted at /auth)
+│       ├── userTimezone.ts   # /me/timezone: the caller's own display zone (GET / PUT, POST /detected); requireAuth only
 │       ├── users.ts          # operator accounts (Users page)
 │       ├── roles.ts          # role CRUD + /roles/functions catalogue
 │       ├── groupMappings.ts  # IdP group → role mappings (users:fullwrite)
@@ -55,7 +56,8 @@ src/
 ├── services/                 # see references/services/*.md — one entry per file
 │   ├── crypto/identity:      apiTokenService, agentTokenService, authService, verificationService, eventService
 │   ├── operators/auth:       userService, roleService, groupMappingService, sessionRevocationService, passwordPolicyService,
-│   │                         sessionSettingsService, totpService, totpStepService, settingsStore (shared Setting-row cache)
+│   │                         sessionSettingsService, totpService, totpStepService, settingsStore (shared Setting-row cache),
+│   │                         userTimezoneService (per-account display timezone)
 │   ├── operator SSO:         samlAuthService, oidcAuthService, ldapAuthService, entraProxyAuthService, passkeyService,
 │   │                         ssoProvisioning (find-or-provision), ssoProbe (SSRF-guarded IdP reachability)
 │   ├── integrations:         httpClient, integrationConfig, integrationService, integrationHealthService,

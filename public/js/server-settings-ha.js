@@ -223,7 +223,7 @@
           ? '<p style="margin-top:0.75rem;font-size:0.82rem;color:var(--color-text-secondary)">' +
               "High availability is enabled" +
               (_cfg.enabledBy ? " by " + esc(_cfg.enabledBy) : "") +
-              (_cfg.enabledAt ? " on " + esc(new Date(_cfg.enabledAt).toLocaleString()) : "") +
+              (_cfg.enabledAt ? " on " + esc(formatDateTime(_cfg.enabledAt)) : "") +
               ". The replication credential is stored encrypted; re-enabling never rotates it." +
             "</p>"
           : "") +
@@ -354,7 +354,7 @@
             "<td>" + esc(ROLE_LABEL[e.role] || e.role) + " · " + esc(e.nodeName) + "</td>" +
             '<td><span class="badge ' + badge + '">' + esc(e.status) + "</span></td>" +
             '<td class="mono">' + esc(e.registeredFromIp || "—") + "</td>" +
-            "<td>" + esc(when ? new Date(when).toLocaleString() : "—") + "</td>" +
+            "<td>" + esc(when ? formatDateTime(when) : "—") + "</td>" +
           "</tr>";
         }).join("") +
         "</tbody></table></div>"
@@ -558,7 +558,7 @@
       api.ha.mintToken(role)
         .then(function (r) {
           _scripts[role] = { script: r.script, filename: r.filename };
-          showToast("Script generated — valid until " + new Date(r.expiresAt).toLocaleString(), "success");
+          showToast("Script generated — valid until " + formatDateTime(r.expiresAt), "success");
           return load(true);
         })
         .catch(function (err) { showToast((err && err.message) || "Could not generate the script", "error"); });

@@ -83,6 +83,43 @@
     document.documentElement.setAttribute("data-theme", savedTheme || (osLight ? "morning" : DEFAULT_THEME));
   }
 
+  // Page layout (polaris): how wide the shell may grow. Two capped columns
+  // centred in the window — the sidebar, tables and slide-overs follow the
+  // column's edges — and one that fills the window. Stored per BROWSER, like
+  // the theme, because the right answer is a property of the monitor, not of
+  // the account. The CSS side is --layout-max-width keyed on
+  // :root[data-layout] in styles.css. Applied here, before the
+  // #polaris-nav-ready marker releases the first paint.
+  var LAYOUTS = [
+    { id: "16x9", label: "16:9", title: "A 16:9 column centred in the window" },
+    { id: "16x10", label: "16:10", title: "A 16:10 column centred in the window" },
+    { id: "auto", label: "Auto", title: "Fill the browser window, however wide it is" },
+  ];
+  var DEFAULT_LAYOUT = "16x9";
+  var LAYOUT_STORAGE_KEY = "charon-layout";
+
+  // Unknown, missing or retired values land on the default rather than on a
+  // layout the stylesheet does not define (which would silently mean full-bleed).
+  function layoutId(v) {
+    for (var i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i].id === v) return v;
+    return DEFAULT_LAYOUT;
+  }
+  function currentLayout() {
+    return layoutId(document.documentElement.getAttribute("data-layout"));
+  }
+  // Applies live: the shell width and the slide-over offset both read the CSS
+  // token, so an open panel moves with the column and nothing needs a reload.
+  function setLayout(id) {
+    id = layoutId(id);
+    document.documentElement.setAttribute("data-layout", id);
+    try { localStorage.setItem(LAYOUT_STORAGE_KEY, id); } catch (e) {}
+  }
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem(LAYOUT_STORAGE_KEY); } catch (e) {}
+    document.documentElement.setAttribute("data-layout", layoutId(saved));
+  })();
+
   // Where the band is now, in strip widths. May exceed 1 between a leg landing
   // and the seam being normalised away. null until first paint.
   var bandPos = null;
@@ -419,15 +456,144 @@
   }
 
   // ─── Account menu (polaris openUserMenu) ────────────────────────────────────
-  // Deliberately shorter than polaris's: password, two-factor and passkey setup
-  // live on My Account only, so the menu is just the way there and Logout.
+  // Display preferences first (timezone, layout), then My Account, then
+  // Logout. Deliberately shorter than polaris's: password, two-factor and
+  // passkey setup live on My Account only.
   function openUserMenu(anchor) {
     if (typeof showRowMenu !== "function") { location.href = "/account.html"; return; }
     showRowMenu(anchor, [
+      timezoneMenuItem(),
+      layoutMenuItem(anchor),
       { label: "My account", icon: ICONS.users, onSelect: function () { location.href = "/account.html"; } },
       { separator: true },
       { label: "Logout", icon: ICONS.logout, danger: true, onSelect: function () { logout(); } },
     ], { label: "Account menu", align: "end" });
+  }
+
+  // The layout row. No permission gate and no async state: a display
+  // preference held in this browser, labelled with the layout in force.
+  function layoutMenuItem(anchor) {
+    var cur = currentLayout();
+    var label = cur;
+    for (var i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i].id === cur) label = LAYOUTS[i].label;
+    return { label: "Layout: " + label, icon: ICONS.monitor, onSelect: function () { openLayoutMenu(anchor); } };
+  }
+
+  // The three-way chooser, opened on the same anchor once the account menu has
+  // closed (showRowMenu closes before it runs a handler).
+  function openLayoutMenu(anchor) {
+    var cur = currentLayout();
+    showRowMenu(anchor, LAYOUTS.map(function (l) {
+      return { label: l.label + (l.id === cur ? "  ✓" : ""), title: l.title, onSelect: function () { setLayout(l.id); } };
+    }), { label: "Page layout", align: "end" });
+  }
+
+  // The timezone row. NO permission gate: what zone a timestamp is drawn in
+  // changes nothing about which data an account can reach — it matches the
+  // /me/timezone route, which is authenticated only. Labelled with the stored
+  // choice ("Automatic" = this browser's zone).
+  function timezoneMenuItem() {
+    var tz = (currentUser && currentUser.timezone) || "auto";
+    return {
+      label: "Timezone: " + (tz === "auto" ? "Automatic" : tz),
+      icon: ICONS.clock,
+      onSelect: openTimezoneModal,
+    };
+  }
+
+  function reportDetectedTimezone() {
+    var tz = null;
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* no Intl zone */ }
+    if (!tz || (currentUser && currentUser.detectedTimezone === tz)) return;
+    fetch("/api/v1/me/timezone/detected", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: Object.assign({ "Content-Type": "application/json" }, csrfHeaders()),
+      body: JSON.stringify({ timezone: tz }),
+    }).catch(function () { /* best-effort */ });
+  }
+
+  // The zone picker: a modal with a native <select> rather than a row-menu
+  // chooser — the whole tz database is far too long for a menu, and a native
+  // select scrolls and finds a zone by type-ahead. Its own overlay (id
+  // tz-modal), so it never collides with a page's modal; works on both client
+  // layers because it needs only fetch + csrfHeaders.
+  var tzOptions = null;
+  function openTimezoneModal() {
+    var overlay = document.getElementById("tz-modal");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "tz-modal";
+      overlay.className = "modal-overlay";
+      overlay.innerHTML =
+        '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="tz-modal-title" tabindex="-1">' +
+          '<div class="modal-header"><h3 id="tz-modal-title">Display timezone</h3>' +
+            '<button class="btn-icon modal-close" aria-label="Close dialog">&times;</button></div>' +
+          '<div class="modal-body">' +
+            '<div class="form-group"><label for="tz-select">Show times in</label><select id="tz-select" disabled></select></div>' +
+            '<p id="tz-hint" style="font-size:0.85rem;color:var(--color-text-secondary);margin:0.5rem 0 0"></p>' +
+          '</div>' +
+          '<div class="modal-footer"><button class="btn btn-secondary" id="tz-cancel">Cancel</button>' +
+            '<button class="btn btn-primary" id="tz-save">Save</button></div>' +
+        '</div>';
+      document.body.appendChild(overlay);
+      var close = function () { overlay.classList.remove("open"); };
+      overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+      overlay.querySelector(".modal-close").addEventListener("click", close);
+      overlay.querySelector("#tz-cancel").addEventListener("click", close);
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape" && overlay.classList.contains("open")) close(); });
+      overlay.querySelector("#tz-save").addEventListener("click", function () {
+        var sel = document.getElementById("tz-select");
+        if (sel.disabled) return;
+        saveTimezone(sel.value).then(function (ok) { if (ok) close(); });
+      });
+    }
+    var cur = (currentUser && currentUser.timezone) || "auto";
+    var hint = document.getElementById("tz-hint");
+    var server = currentUser && currentUser.serverTimezone;
+    hint.textContent = "Automatic follows this browser." + (server ? " The server's own zone is " + server + "." : "");
+    var fill = function (zones) {
+      tzOptions = zones;
+      var sel = document.getElementById("tz-select");
+      var opts = ['<option value="auto">Automatic (this browser)</option>'];
+      for (var i = 0; i < zones.length; i++) opts.push('<option value="' + escapeHtml(zones[i]) + '">' + escapeHtml(zones[i]) + "</option>");
+      sel.innerHTML = opts.join("");
+      sel.value = cur;
+      // A stored zone this build no longer lists would otherwise leave the
+      // select on its first entry, so Save would silently change the setting.
+      if (sel.value !== cur) {
+        sel.insertAdjacentHTML("afterbegin", '<option value="' + escapeHtml(cur) + '">' + escapeHtml(cur) + " (current)</option>");
+        sel.value = cur;
+      }
+      sel.disabled = false;
+    };
+    if (tzOptions) fill(tzOptions);
+    else fetch("/api/v1/me/timezone", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { fill((d && d.options) || []); })
+      .catch(function () { fill([]); });
+    requestAnimationFrame(function () { overlay.classList.add("open"); });
+  }
+
+  // Applies on the next render of each timestamp; a reload redraws the page
+  // in the new zone, so offer one rather than chase every table.
+  function saveTimezone(tz) {
+    return fetch("/api/v1/me/timezone", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: Object.assign({ "Content-Type": "application/json" }, csrfHeaders()),
+      body: JSON.stringify({ timezone: tz }),
+    })
+      .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+      .then(function (res) {
+        if (!res.ok) { toast((res.body && res.body.error) || "Could not save the timezone", "error"); return false; }
+        currentUser.timezone = res.body.timezone;
+        saveUserCache();
+        if (typeof setDisplayTimeZone === "function") setDisplayTimeZone(res.body.timezone);
+        toast("Times now show in " + (res.body.timezone === "auto" ? "this browser's zone" : res.body.timezone) + ". Reload to redraw this page.", "success");
+        return true;
+      })
+      .catch(function () { toast("Could not save the timezone", "error"); return false; });
   }
 
   // ─── Permissions ─────────────────────────────────────────────────────────────
@@ -448,6 +614,7 @@
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   };
 
   // href, label, icon, permKey — a key, or an array of keys any one of which
@@ -622,6 +789,11 @@
         if (currentUser && currentUser._version && !user._version) user._version = currentUser._version;
         currentUser = user;
         saveUserCache();
+        // The account's display zone (display-time.js caches it for the next
+        // boot), then this browser's own zone, so the server can resolve "auto"
+        // where there is no browser to ask. Best-effort; never blocks boot.
+        if (typeof setDisplayTimeZone === "function") setDisplayTimeZone(user.timezone);
+        reportDetectedTimezone();
         renderNav();
         renderUserBadge();
         if (!idleTimer) armIdleTimer();

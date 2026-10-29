@@ -81,7 +81,7 @@
       "<td>" + esc(e.currentIp || "—") + "<br><span class='muted'>" + esc(e.currentMac || "") + "</span></td>" +
       '<td><span class="badge ' + (POSTURE_BADGE[e.postureState] || "") + '">' + e.postureState + "</span></td>" +
       "<td>" + tags + "</td>" +
-      "<td>" + (e.lastSeenAt ? new Date(e.lastSeenAt).toLocaleString() : "—") + "</td>" +
+      "<td>" + (e.lastSeenAt ? formatDateTime(e.lastSeenAt) : "—") + "</td>" +
       "<td>" + revoke + "</td></tr>";
   }
 
@@ -114,7 +114,7 @@
 
   function depRow(d) {
     var esc = window.Charon.escapeHtml;
-    var when = function (t) { return t ? new Date(t).toLocaleString() : "—"; };
+    var when = function (t) { return t ? formatDateTime(t) : "—"; };
     var cred = d.credential ? esc(d.credential.name) : '<span class="muted">(deleted)</span>';
     var ep = d.endpoint
       ? '<a href="#ep-' + esc(d.endpoint.id) + '">' + esc(d.endpoint.hostname || d.endpoint.id.slice(0, 8)) + "</a>" +
@@ -530,7 +530,7 @@
       "<td>" + esc(c.label || "—") + "</td>" +
       "<td><code>" + esc(c.codePrefix) + "…</code></td>" +
       "<td>" + c.useCount + " / " + c.maxUses + "</td>" +
-      "<td>" + (c.expiresAt ? new Date(c.expiresAt).toLocaleString() : "never") + "</td>" +
+      "<td>" + (c.expiresAt ? formatDateTime(c.expiresAt) : "never") + "</td>" +
       "<td>" + status + "</td>" +
       "<td>" + revoke + "</td></tr>";
   }

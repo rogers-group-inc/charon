@@ -14,9 +14,27 @@ groups, integrations, server-settings (tabbed), events, users, account, signed-o
 when `can(permKey, "read")` — `permKey` may be an array, any one of which suffices (Users:
 `["users", "authentication"]`) — and shows Server Settings when either `serverSettingsSystem` or
 `serverSettingsData` is readable. The user badge (top right) opens the **account menu** (polaris `openUserMenu`, via
-`row-menu.js → showRowMenu`): My account and Logout only. Unlike polaris, the password,
-two-factor and passkey setup rows are not in the menu — they live on My Account, by the
-user's choice. There is no sidebar Logout. `Charon.logout()`
+`row-menu.js → showRowMenu`). Its rows are:
+- **Timezone: <zone>**. This opens app.js's own `#tz-modal` picker, which reads and writes `/me/timezone`.
+- **Layout: 16:9 / 16:10 / Auto**. This is per browser: localStorage `charon-layout` sets
+  `<html data-layout>`, which styles.css's `--layout-max-width` reads.
+- **My account**.
+- **Logout**.
+
+Unlike polaris, the password, two-factor and passkey setup rows are not in the menu. They live on
+My Account, by the user's choice. The Notifications row comes with the push port. There is no
+sidebar Logout.
+
+**Display timezone.** `public/js/display-time.js` is loaded in `<head>` on every app page.
+- It owns `displayTimeZone`, `setDisplayTimeZone`, `timeZoneOpts`, `timeAgo`, `formatDateTime` and
+  `formatShortDateTime`.
+- It caches the account's zone in localStorage under `charon-timezone`, and `Charon.init()` corrects
+  that cache from `/auth/me`.
+- Every absolute timestamp goes through `formatDateTime`, or spreads `timeZoneOpts()`.
+- Server-clock displays (NTP's current server time, Maintenance's `formatLocalTime`) deliberately
+  do not.
+
+`Charon.logout()`
 signs out (SAML sessions via `/auth/saml/logout`, following the IdP's single-logout URL) and
 lands on `/signed-out.html`; a client idle timer mirrors `autoLogoutMinutes` from `/auth/me`. `can(key, level)` ranks the current user's
 `permissions[key]` (from `/auth/me`) against the level, defaulting to `read`. A new page needs a

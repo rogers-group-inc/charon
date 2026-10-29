@@ -73,7 +73,7 @@ only `credentials` or `apiTokens` read gets no sidebar link (the nav checks the 
 - **Themes are polaris's** (`morning` / `noon` / `nightfall`, stepped by the sidebar band —
   frontend-shell.md → Theme system). Branch on `Charon.isLightTheme()`, never on a theme id;
   `dark` / `light` are retired.
-- **Script order** on an app page: `theme-init.js` (head) → `api.js` → `brand-logo.js` →
+- **Script order** on an app page: `theme-init.js` → `display-time.js` (both head) → `api.js` → `brand-logo.js` →
   `app.js` → the `#polaris-nav-ready` marker → `row-menu.js` (every app page: the user badge's
   account menu; `tests/unit/accountMenuWiring.test.ts`) → `table-sf.js` when used → the page script. The
   head also carries the render-blocking `#polaris-nav-ready` expect link and

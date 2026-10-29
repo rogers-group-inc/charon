@@ -22,6 +22,12 @@ describe("account menu wiring", () => {
     it(`${page} loads row-menu.js for the account menu`, () => {
       expect(readFileSync(join(PUBLIC, page), "utf-8")).toContain('<script src="/js/row-menu.js"></script>');
     });
+    // The Timezone row's formatters: in <head>, so the first table already
+    // renders in the account's zone, whichever client layer the page runs.
+    it(`${page} loads display-time.js in <head>`, () => {
+      const html = readFileSync(join(PUBLIC, page), "utf-8");
+      expect(html.slice(0, html.indexOf("</head>"))).toContain('<script src="/js/display-time.js"></script>');
+    });
   }
 
   it("renders the badge as a menu trigger, with Logout in the menu", () => {

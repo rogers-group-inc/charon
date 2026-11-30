@@ -24,9 +24,18 @@ cd agent && cargo tauri build      # produces platform installers
 
 Icons (`src-tauri/icons/`) are expected from a CI bundle step.
 
-**State today:** no workflow under `.github/workflows/` builds the agent yet. CodeQL already
-scans the Rust crate through GitHub's default setup (repository settings, not a workflow file).
-TODO: populate when the agent release workflow exists.
+**State today:** `.github/workflows/agent.yml` runs `cargo check --all-targets` on Linux for
+any push or PR touching `agent/` (Tauri's webkit2gtk 4.1 / GTK / xdo libraries installed, stable
+toolchain, a generated placeholder icon because `generate_context!` reads `bundle.icon` at
+compile time and the repo carries none). It is a compile gate for agent changes and Cargo
+Dependabot PRs, not a release: it builds no installers and runs on no Windows/macOS runner.
+There is no `Cargo.lock` committed, so it resolves the newest versions in range each run.
+CodeQL scans the Rust crate through GitHub's default setup (repository settings, not a
+workflow file). TODO: populate when the agent release workflow exists.
+
+To reproduce the check without a local Rust toolchain: run the same steps in
+`docker.io/library/rust:1-bookworm` under podman, copying `agent/` into the container (the
+icon step writes into the tree).
 
 ## Distribution
 

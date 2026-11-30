@@ -28,8 +28,8 @@ rotation). The bearer is stored locally and sent on every authenticated call.
 
 The server image ships **no** Rust toolchain. Installers (MSI / NSIS / dmg /
 AppImage / deb) are produced in CI via `tauri build` and published as release
-artifacts; the server's Maintenance tab serves the prebuilt installers and the
-cert-pin rotation pane. `agent/VERSION` is bumped on any agent change.
+artifacts; the server serves the prebuilt installers (listed on Integrations →
+Agents; cert-pin rotation is on Server Settings → Web Server). `agent/VERSION` is bumped on any agent change.
 
 ```
 cd agent && cargo tauri build      # produces platform installers

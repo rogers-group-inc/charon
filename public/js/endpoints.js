@@ -311,7 +311,7 @@
     if (prev && list.some(function (c) { return c.id === prev; })) sel.value = prev;
     $("dCredNote").textContent = credError ||
       (transport === "ssh"
-        ? "An SSH credential whose account can run the installer as root (Linux / macOS) or is a local administrator (Windows). The SSH Deployment card under Server Settings → Maintenance creates managed ones."
+        ? "An SSH credential whose account can run the installer as root (Linux / macOS) or is a local administrator (Windows). The SSH Deployment card under Integrations → Agents creates managed ones."
         : "A WinRM credential for a local administrator account. WinRM reaches Windows hosts only.");
   }
 

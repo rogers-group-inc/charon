@@ -3,8 +3,9 @@
  *
  * Unlike polaris (which compiles its Go agent in-app), Charon's Tauri agent is
  * built in CI/release and dropped under data/agents/<version>/ with a
- * manifest.json. The Maintenance tab lists the available installers and serves
- * them; the cert-pin rotation pane lives alongside (see certPinService).
+ * manifest.json. The Charon Agent card (Integrations → Agents) lists the
+ * available installers and the maintenance route serves them; cert-pin
+ * rotation lives on Server Settings → Web Server (see certPinService).
  *
  * manifest.json shape:
  *   { "version": "0.1.0", "files": [ { "platform": "windows", "arch": "x64",

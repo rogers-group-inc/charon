@@ -1239,7 +1239,7 @@ const api = {
     testWebPush: ()       => request("POST",  "/delivery-channels/web-push/test"),
   },
   serverSettings: {
-    // Charon Agent card (Maintenance tab): push-deployed agents vs the
+    // Charon Agent card (Integrations → Agents, via agent-tab-bridge.js): push-deployed agents vs the
     // installer manifest, upgrade-all, and the agent server URL. Charon builds
     // no installers itself (no build / prune / signing / auto-build routes).
     // The prebuilt installers (manifest + files present on disk) come from the

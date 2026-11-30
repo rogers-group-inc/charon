@@ -6,6 +6,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    ignore:
+      # @types/node tracks the Node.js FLOOR (engines.node), not the runtime pin:
+      # newer typings would let code use APIs a floor host lacks, and
+      # check:versions fails the bump. Its major moves only with a floor raise
+      # (charon-tech-lifecycle upgrade playbook), never on its own.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-patch:
         update-types:

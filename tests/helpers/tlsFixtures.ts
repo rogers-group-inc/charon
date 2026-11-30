@@ -7,23 +7,26 @@
  * test one — is ever committed: the pair is generated at run time instead.
  */
 
-import selfsigned from "selfsigned";
+import { generate } from "selfsigned";
 
 export interface TlsFixture {
   cert: string;
   key: string;
 }
 
-function mint(cn: string): TlsFixture {
-  const pems = selfsigned.generate([{ name: "commonName", value: cn }], {
-    days: 365,
+// selfsigned >= 5 generates via WebCrypto and is async; validity defaults to 365 days.
+async function mint(cn: string): Promise<TlsFixture> {
+  const pems = await generate([{ name: "commonName", value: cn }], {
     keySize: 2048,
     algorithm: "sha256",
   });
   return { cert: pems.cert, key: pems.private };
 }
 
+// Top-level await keeps the exports plain values, so callers stay synchronous.
+const [a, b] = await Promise.all([mint("charon-tls-pin-test-a"), mint("charon-tls-pin-test-b")]);
+
 /** Certificate A: the one a test pins first. */
-export const tlsPinA: TlsFixture = mint("charon-tls-pin-test-a");
+export const tlsPinA: TlsFixture = a;
 /** Certificate B: a DIFFERENT certificate for the same host — the "changed" one. */
-export const tlsPinB: TlsFixture = mint("charon-tls-pin-test-b");
+export const tlsPinB: TlsFixture = b;

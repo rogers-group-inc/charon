@@ -3,8 +3,11 @@
 ## The feeds
 
 - **Dependabot** — `.github/dependabot.yml`; opens PRs for npm (and the ecosystems it lists).
-- **CodeQL** — `.github/workflows/codeql.yml`; JavaScript/TypeScript today, Rust once the agent
-  crate is added to it.
+- **CodeQL** — GitHub **default setup** (Settings → Code security), query suite `extended`;
+  scans JavaScript/TypeScript, Rust and Actions on push, PR and weekly. There is deliberately no
+  `.github/workflows/codeql.yml`: an advanced workflow alongside default setup has its SARIF
+  upload rejected ("advanced configurations cannot be processed when the default setup is
+  enabled") and fails every PR. Change the suite or languages in the settings, not in a file.
 - **`npm audit` / `npm outdated`** — run locally in a worktree.
 
 ## Procedure

@@ -24,8 +24,8 @@ cd agent && cargo tauri build      # produces platform installers
 
 Icons (`src-tauri/icons/`) are expected from a CI bundle step.
 
-**State today:** no workflow under `.github/workflows/` builds the agent yet, and CodeQL does
-not yet scan Rust (`.github/workflows/codeql.yml` notes adding it once the crate has source).
+**State today:** no workflow under `.github/workflows/` builds the agent yet. CodeQL already
+scans the Rust crate through GitHub's default setup (repository settings, not a workflow file).
 TODO: populate when the agent release workflow exists.
 
 ## Distribution

@@ -1254,7 +1254,7 @@ const api = {
     agentCertPinsSummary:     () => request("GET",    "/server-settings/agents/cert-pins/summary"),
     agentCertPinBulkAdd:      (pin) => request("POST", "/server-settings/agents/cert-pins/bulk-add", { pin }),
     agentCertPinBulkRemove:   (pin) => request("POST", "/server-settings/agents/cert-pins/bulk-remove", { pin }),
-    // SSH Deployment card (Server Settings → Maintenance, agent-ssh-onboarding.js).
+    // SSH Deployment card (Integrations → Agents, agent-ssh-onboarding.js; there the calls go through agent-tab-bridge.js).
     agentWindowsSshGet:       () => request("GET",  "/server-settings/agents/windows-ssh"),
     agentWindowsSshSave:      (cfg) => request("PUT", "/server-settings/agents/windows-ssh", cfg),
     agentWindowsSshGenerate:  () => request("POST", "/server-settings/agents/windows-ssh/generate"),

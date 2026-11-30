@@ -83,11 +83,39 @@
         addBtn.addEventListener("click", showTypePicker);
       }
       document.getElementById("integrations-list").addEventListener("click", onCardClick);
+      wirePageTabs();
       loadIntegrations();
       loadHealthSummary();
       pollDiscoveries();
     });
   });
+
+  // ─── Page tabs: Integrations | Agents (polaris integrations.js) ─────────────
+  // The Agents tab renders its cards (agent-cards.js) on first open. It shows
+  // only when the caller can read at least one of its sections — each section
+  // is gated on its own route's key, not this page's integrations key.
+  function wirePageTabs() {
+    var agentsTab = document.querySelector('#integration-tabs .page-tab[data-tab="agents"]');
+    var cards = window.CharonAgentCards;
+    if (agentsTab && cards && cards.anyVisible()) agentsTab.style.display = "";
+    var agentsLoaded = false;
+    var tabs = document.querySelectorAll("#integration-tabs .page-tab");
+    Array.prototype.forEach.call(tabs, function (tab) {
+      tab.addEventListener("click", function () {
+        var target = tab.getAttribute("data-tab");
+        Array.prototype.forEach.call(tabs, function (t) { t.classList.remove("active"); });
+        Array.prototype.forEach.call(document.querySelectorAll(".folder-card .page-tab-panel"),
+          function (p) { p.classList.remove("active"); });
+        tab.classList.add("active");
+        var panel = document.getElementById("tab-" + target);
+        if (panel) panel.classList.add("active");
+        if (target === "agents" && !agentsLoaded && cards) {
+          agentsLoaded = true;
+          cards.init();
+        }
+      });
+    });
+  }
 
   // ─── UI parts (polaris app.js's shared form helpers, local here) ─────────────
 

@@ -143,6 +143,21 @@ describe("normalizeRpId", () => {
   ])("normalizes %j to %j — an operator pasting a URL is expected input", (input, expected) => {
     expect(normalizeRpId(input)).toBe(expected);
   });
+
+  it.each([
+    ["example.com#frag", "example.com"],
+    ["example.com?q=/a#b", "example.com"],
+    ["https://example.com:8443/a/b", "example.com"],
+  ])("cuts %j at the first path, query or fragment character", (input, expected) => {
+    expect(normalizeRpId(input)).toBe(expected);
+  });
+
+  it("stays linear on many repeated delimiters (CodeQL js/polynomial-redos)", () => {
+    const hostile = "#".repeat(100_000) + "\nx";
+    const started = performance.now();
+    expect(normalizeRpId(hostile)).toBe("");
+    expect(performance.now() - started).toBeLessThan(200);
+  });
 });
 
 describe("mode predicates", () => {

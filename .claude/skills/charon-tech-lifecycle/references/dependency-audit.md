@@ -38,7 +38,7 @@ Bumps that stay held, and why (as of 2026-10-28):
 | `@types/node` above 22 | tracks the Node **floor** (22), not the pin — it is a `node-major` floor site, so newer typings would let code use APIs a floor host lacks. `dependabot.yml` ignores its semver-major updates, so no PR is opened for it | a floor raise, in the same commit (drop or move the ignore with it) |
 | `typescript` 7 | the native-port rewrite; a toolchain change, not a refresh | its own worktree: typecheck + build + test parity |
 | `prisma` / `@prisma/*` 8 | release candidate only (8.0.0-rc) | a GA release, then the Prisma playbook check (driver adapter, generated client path) |
-| agent Rust crates (`reqwest` 0.13, `thiserror` 2, `directories` 6, `sha2` 0.11, `tokio-tungstenite` 0.30) | no Rust toolchain on the dev PC; `reqwest` 0.13 removed the rustls root-store features the pinned-TLS client uses | the **Agent** workflow (`.github/workflows/agent.yml`, `cargo check` on Linux) now builds every agent PR — a green check unblocks compile-level bumps; `reqwest` still needs the pinned-TLS client ported and a pinning test |
+| agent Rust crates (`reqwest` 0.13, `directories` 6, `sha2` 0.11, `tokio-tungstenite` 0.30) | no Rust toolchain on the dev PC; `reqwest` 0.13 removed the rustls root-store features the pinned-TLS client uses | the **Agent** workflow (`.github/workflows/agent.yml`, `cargo check` on Linux) now builds every agent PR — a green check unblocks compile-level bumps; `reqwest` still needs the pinned-TLS client ported and a pinning test |
 
 Traps seen:
 - `eslint.config.mjs` imports `@eslint/js`; it must be a declared devDependency at the same

@@ -41,7 +41,6 @@ import {
 
 // ─── Schemas ────────────────────────────────────────────────────────────────
 
-// eslint-disable-next-line no-control-regex
 const NO_CONTROL_CHARS = /^[^\u0000-\u001f\u007f]*$/;
 
 const CreateTokenSchema = z.object({

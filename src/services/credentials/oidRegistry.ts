@@ -356,7 +356,7 @@ const NAMED_NUMBER_RE = /^[a-zA-Z][\w-]*\((\d+)\)$/;
 export function tryResolveParts(parts: string[], numeric: Map<string, string>): string | null {
   if (parts.length === 0) return null;
 
-  function partToOid(p: string, isFirst: boolean): string | null {
+  function partToOid(p: string): string | null {
     if (isInteger(p)) return p;
     const namedNum = NAMED_NUMBER_RE.exec(p);
     if (namedNum) return namedNum[1];
@@ -364,11 +364,11 @@ export function tryResolveParts(parts: string[], numeric: Map<string, string>): 
     return null;
   }
 
-  const head = partToOid(parts[0], true);
+  const head = partToOid(parts[0]);
   if (head == null) return null;
   let prefix = head;
   for (let i = 1; i < parts.length; i++) {
-    const v = partToOid(parts[i], false);
+    const v = partToOid(parts[i]);
     if (v == null) return null;
     prefix += "." + v;
   }

@@ -34,9 +34,7 @@ import { SECRET_MASK, isMaskedSecret } from "../../utils/secretMask.js";
 import {
   type HttpCheckConfig,
   normalizeHttpPath,
-  resolveHttpAuthMode,
   HTTP_CREDENTIAL_AUTH_MODES,
-  type HttpAuthConfig,
 } from "./httpCheck.js";
 
 export type CredentialType = "snmp" | "winrm" | "ssh" | "restapi" | "http";

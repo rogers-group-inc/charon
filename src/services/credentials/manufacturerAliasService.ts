@@ -11,15 +11,16 @@
  *      on every boot; existing rows are not overwritten).
  *   2. refreshAliasCache() loads all rows into the in-memory map exposed by
  *      the normalize util. Called once at startup and after every mutation.
- *   3. applyAliasesToExistingRows() walks Asset.manufacturer and
- *      MibFile.manufacturer, rewriting any value the cache canonicalizes to
- *      something different. Run once at startup and after each CRUD mutation
- *      so admin edits to the alias map propagate to existing data.
+ *
+ * Charon: polaris's third step (applyAliasesToExistingRows, rewriting
+ * Asset.manufacturer / MibFile.manufacturer) is not carried — Charon has no
+ * asset inventory and no MIB database, so nothing stores a manufacturer to
+ * rewrite. The map is read at lookup time (device-icon resolution).
  */
 
 import { prisma } from "../../db.js";
 import { AppError } from "../../utils/errors.js";
-import { setAliasMap, normalizeManufacturer } from "./manufacturerNormalize.js";
+import { setAliasMap } from "./manufacturerNormalize.js";
 import { logger } from "../../utils/logger.js";
 
 export interface ManufacturerAliasRow {
@@ -123,9 +124,6 @@ export async function createAlias(input: {
   }
   const row = await prisma.manufacturerAlias.create({ data: { alias, canonical } });
   await refreshAliasCache();
-  applyAliasesToExistingRows().catch((err) =>
-    logger.error({ err }, "manufacturerAlias backfill failed after create"),
-  );
   return row;
 }
 
@@ -154,9 +152,6 @@ export async function updateAlias(
     throw new AppError(404, "Alias not found");
   }
   await refreshAliasCache();
-  applyAliasesToExistingRows().catch((err) =>
-    logger.error({ err }, "manufacturerAlias backfill failed after update"),
-  );
   return row;
 }
 
@@ -167,8 +162,6 @@ export async function deleteAlias(id: string): Promise<void> {
     throw new AppError(404, "Alias not found");
   }
   await refreshAliasCache();
-  // No backfill on delete — removing an alias does not change the canonical
-  // form of any existing row (the row already holds the canonical value).
 }
 
 // ─── Cache + lifecycle ─────────────────────────────────────────────────────
@@ -182,8 +175,8 @@ export async function refreshAliasCache(): Promise<void> {
 
 /**
  * Charon adaptation of polaris's boot hook (seedDefaultAliases →
- * refreshAliasCache → applyAliasesToExistingRows at startup): run once per
- * process, lazily, on the first Credentials-tab request — Charon's app.ts
+ * refreshAliasCache at startup): run once per
+ * process, lazily, on the first manufacturer-alias request — Charon's app.ts
  * has no polaris boot sequence. Failures are logged and retried next call.
  */
 let _bootPromise: Promise<void> | null = null;
@@ -192,7 +185,6 @@ export function ensureAliasesBooted(): Promise<void> {
     _bootPromise = (async () => {
       await seedDefaultAliases();
       await refreshAliasCache();
-      await applyAliasesToExistingRows();
     })().catch((err) => {
       _bootPromise = null;
       logger.warn({ err }, "manufacturer alias boot failed; will retry");
@@ -217,48 +209,4 @@ export async function seedDefaultAliases(): Promise<{ inserted: number }> {
     }
   }
   return { inserted };
-}
-
-/**
- * Walk Asset.manufacturer and MibFile.manufacturer, rewriting any value that
- * the alias map canonicalizes to something different. Idempotent: rows already
- * matching their normalized form are left alone. Returns counts of rewritten
- * rows for logging.
- */
-export async function applyAliasesToExistingRows(): Promise<{
-  assets: number;
-  mibs: number;
-}> {
-  // Charon adaptation: no Asset inventory — only MibFile (and, below, the
-  // profiles keyed by manufacturer are left as the operator named them).
-  const assetCount = 0;
-  let mibCount = 0;
-
-  // MibFiles — same pattern. Watch out for the unique constraint on
-  // (manufacturer, model, moduleName): if two existing rows would collapse
-  // to the same canonical form we can't blindly updateMany. Update rows one
-  // at a time and skip duplicates with a warning.
-  const mibRaws = await prisma.mibFile.findMany({
-    where: { manufacturer: { not: null } },
-    select: { id: true, manufacturer: true, model: true, moduleName: true },
-  });
-  for (const r of mibRaws) {
-    if (!r.manufacturer) continue;
-    const canonical = normalizeManufacturer(r.manufacturer);
-    if (!canonical || canonical === r.manufacturer) continue;
-    try {
-      await prisma.mibFile.update({
-        where: { id: r.id },
-        data: { manufacturer: canonical },
-      });
-      mibCount++;
-    } catch (err) {
-      logger.warn(
-        { err, mibId: r.id, from: r.manufacturer, to: canonical, model: r.model, moduleName: r.moduleName },
-        "Could not normalize MIB manufacturer (likely duplicate after collapse — delete one row by hand)",
-      );
-    }
-  }
-
-  return { assets: assetCount, mibs: mibCount };
 }

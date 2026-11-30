@@ -26,12 +26,12 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
 7. **Repo is public** — No secrets, real hostnames, PII/COI/CIM in code, tests, migrations, or
    seeds.
 3a. **Credentials-tab secrets are sealed and never returned** — Secret fields of the Server
-   Settings → Credentials types (`snmp` / `winrm` / `ssh` / `restapi` / `http`) are sealed with
+   Settings → Credentials types (`winrm` / `ssh` / `restapi`) are sealed with
    `src/utils/crypto.ts → encryptSecret()` before they reach `Credential.config`
    (`src/services/credentials/credentialService.ts → sealSecrets()`), masked on every response
    (`stripSecrets()`), and preserved when the mask comes back unchanged
    (`mergeConfigPreservingSecrets()`). `openSecrets()` / `getCredential(…, { revealSecrets })`
-   serve server-side probes only. The tab sees only its own five types (`CREDENTIAL_TYPES`): a
+   serve server-side probes only. The tab sees only its own three types (`CREDENTIAL_TYPES`): a
    `Credential` row of any other type — one an integration owns — is invisible to it (filtered
    from the list, 404 by id), so the tab can neither show nor overwrite it. Leans on rule 3.
 3b. **A stored sign-in secret never follows a changed destination** — The OIDC client secret

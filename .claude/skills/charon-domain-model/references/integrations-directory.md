@@ -12,7 +12,7 @@
   `enforce` needs the `enforcement` fullwrite permission and human review (business rule 2).
   `lastTestAt` / `lastTestOk` are stamped by the health-check job.
 - **Credential** — a stored connection credential; secret fields are AES-256-GCM envelopes.
-  The Server Settings → Credentials tab owns the `snmp` / `winrm` / `ssh` / `restapi` / `http`
+  The Server Settings → Credentials tab owns the `winrm` / `ssh` / `restapi`
   types (`src/services/credentials/credentialService.ts → CREDENTIAL_TYPES`) and sees ONLY
   those — a row of any other type is invisible to it (404 by id). `createdBy` is the ownership
   column for the `credentials` key: write = your own rows, fullwrite = any row; null = unowned
@@ -75,7 +75,7 @@ model Integration {
 model Credential {
   id        String   @id @default(uuid())
   name      String   @unique
-  type      String // "snmp" | "winrm" | "ssh" | "restapi" | "http" (Server Settings → Credentials)
+  type      String // "winrm" | "ssh" | "restapi" (Server Settings → Credentials)
   config    Json     @default("{}") // secret fields are AES-256-GCM envelopes
   // Ownership dimension for the `credentials` function key (ported from
   // polaris): write = edit/delete/test your own rows, fullwrite = any row. A
@@ -84,7 +84,7 @@ model Credential {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  customWidgets ManufacturerCustomWidget[] @relation("ManufacturerCustomWidgetCredential")
+  agentDeployments AgentDeployment[]
 
   @@index([type])
   @@map("credentials")

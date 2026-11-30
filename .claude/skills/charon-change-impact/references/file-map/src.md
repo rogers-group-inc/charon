@@ -49,7 +49,7 @@ src/
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
 │           ├── maintenance.ts    # database/backups/restore/schedule, capacity-advisor, pg-tuning, platform-lifecycle, updates, restart, retention, agent-event-log
 │           ├── customization.ts  # branding (+logo), reboot
-│           ├── credentials.ts    # credentialsRouter (/credentials); mibs, manufacturer-aliases, manufacturer-profiles
+│           ├── credentials.ts    # credentialsRouter (/credentials: winrm / ssh / restapi); manufacturer-aliases
 │           ├── apiTokens.ts      # api-docs; apiTokensRouter (/api-tokens)
 │           ├── ha.ts             # haRouter (/ha); haEnrollRouter (/ha/enroll, PUBLIC)
 │           └── agents.ts         # /server-settings/agents/*: SSH Deployment (windows-ssh), Intune publish, pinned SSH keys / TLS certs, server URL, installed, upgrade-all
@@ -81,9 +81,8 @@ src/
 │   ├── settings (maint):     backupScheduleService, capacityAdvisorService, pgTuningService, dbSizeService,
 │   │                         platformLifecycleService, sampleRetentionService, agentEventLogService
 │   ├── settings (ha):        haService, haEnrollmentService
-│   └── credentials/          credentialService, credentialProbeService, mibService, oidRegistry, stdMibLibrary (+ stdMibs/*.txt),
-│                             manufacturerAliasService, manufacturerProfileService, manufacturerProfilePortabilityService,
-│                             regexSafety + pure helpers (see services/server-settings.md)
+│   └── credentials/          credentialService, credentialProbeService, manufacturerAliasService,
+│                             manufacturerNormalize, probeTarget (see services/server-settings.md)
 ├── jobs/
 │   ├── integrationHealthCheck.ts  # leader schedules every 10 min; worker consumes
 │   ├── directoryDiscoveryJob.ts   # leader: 15-min due-check scheduler + 60-s stale-run reaper; worker: charon.directory-sync consumer

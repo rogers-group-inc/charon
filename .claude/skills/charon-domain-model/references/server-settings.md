@@ -1,4 +1,4 @@
-# Domain model — Server Settings registries (identification, HA enrollment, credentials catalogue)
+# Domain model — Server Settings registries (identification, HA enrollment, manufacturer aliases)
 
 The models ported from polaris with the Server Settings page. Charon has **no asset inventory**:
 nothing references these rows from an Endpoint yet, so every device count, usage panel and
@@ -11,7 +11,10 @@ model — see tags-enforcement.md.
   `color` is `#rrggbb` or `severity:<level>`, written only via
   `src/services/assetTagService.ts → normalizeTagColor()`. `assetCondition` is the auto-assign
   device filter (validated by `src/utils/deviceFilterCondition.ts`); an empty tree is collapsed
-  to NULL on write — never "all devices".
+  to NULL on write — never "all devices". A starter set of 18 manual tags (categories Ownership,
+  Device Role, Platform, Location, Access Level) is seeded by migration
+  `20261130000016_seed_starter_asset_tags` with `ON CONFLICT (name) DO NOTHING`, so an
+  operator's own tag of the same name is never overwritten.
 - **AssetTypeDef** — the device-type registry behind Identification → Device Types. Built-ins
   are seeded by migration `20261028000005_settings_identification` (and
   `src/services/assetTypeService.ts → seedBuiltInAssetTypes()` when the table is empty) with
@@ -30,19 +33,10 @@ model — see tags-enforcement.md.
   before every lookup. Business rule 9.
 - **ManufacturerAlias** — lowercased + trimmed `alias` → `canonical` manufacturer spelling,
   cached by `src/services/credentials/manufacturerNormalize.ts`.
-- **MibFile** — an SNMP MIB module uploaded on Credentials → MIB Database; text inline
-  (≤ 1 MiB), validated by the SMI parser on upload (`src/services/credentials/mibService.ts`).
-  Unique on `(manufacturer, model, moduleName)`; `manufacturer` null = generic.
-- **ManufacturerProfile** — an operator-editable per-manufacturer SNMP telemetry profile;
-  `manufacturer` is the canonical (alias-mapped) form. `matchPattern` is an operator regex
-  (`src/utils/safeRegex.ts` guards it).
-- **ManufacturerProfileMetric** — one row per System-tab metric a profile owns, unique on
-  `(profileId, metricKey)`; cascades with the profile.
-- **ManufacturerProfileMetricOverride** — a scoped row under a metric (device-type default,
-  per-model exception, or both); the scope CHECK lives in migration
-  `20261028000006_settings_credentials`.
-- **ManufacturerCustomWidget** — an operator-defined widget (gauge / line / value / table /
-  state / http) on a profile; `credentialId` (SetNull) attaches a Credential for an HTTP check.
+- polaris's MIB database and manufacturer profiles (`MibFile`, `ManufacturerProfile`,
+  `…Metric`, `…MetricOverride`, `ManufacturerCustomWidget`) are NOT carried — Charon is
+  agent-based and polls no devices; migration `20261130000015_drop_mib_manufacturer_profiles`
+  dropped the tables an earlier port created.
 
 ## Schema
 
@@ -150,14 +144,14 @@ model HaEnrollment {
   @@map("ha_enrollments")
 }
 
-// ─── Server Settings: Credentials (MIB database + manufacturer profiles) ───
-// Ported from polaris (Server Settings → Credentials). Charon has no Asset
-// inventory, so the polaris per-asset columns/tables are left out: no
-// MibFile.assetId pin, no AssetCustomWidgetEnable, and none of the deprecated
-// `composition` columns. Hand-written SQL (incl. the override scope CHECK and
-// the partial type-default unique index Prisma cannot express) lives in
-// migration 20261028000006_settings_credentials. Credential.createdBy (the
-// ownership column) is added by the same migration.
+// ─── Server Settings: manufacturer aliases ───
+// Ported from polaris (it lived on the Credentials tab; Charon edits it on the
+// Identification tab, where device icons resolve manufacturers through it).
+// polaris's MIB database and manufacturer profiles (SNMP device polling) are
+// not carried — Charon is agent-based; migration
+// 20261130000015_drop_mib_manufacturer_profiles dropped the ported tables.
+// Credential.createdBy (the ownership column) was added by migration
+// 20261028000006_settings_credentials.
 
 /// Manufacturer alias map: lowercased+trimmed `alias` → canonical spelling.
 model ManufacturerAlias {
@@ -169,130 +163,6 @@ model ManufacturerAlias {
 
   @@index([canonical])
   @@map("manufacturer_aliases")
-}
-
-/// SNMP MIB module uploaded from the MIB Database card. Text inline (≤ 1 MiB),
-/// validated by the SMI parser on upload. manufacturer null = generic.
-model MibFile {
-  id           String   @id @default(uuid())
-  filename     String
-  moduleName   String
-  manufacturer String?
-  model        String?
-  contents     String   @db.Text
-  imports      String[] @default([])
-  size         Int
-  notes        String?  @db.Text
-  uploadedBy   String?
-  uploadedAt   DateTime @default(now())
-
-  profileMetricDefaults  ManufacturerProfileMetric[]         @relation("ManufacturerProfileMetricDefaultMib")
-  profileMetricOverrides ManufacturerProfileMetricOverride[] @relation("ManufacturerProfileMetricOverrideMib")
-  customWidgets          ManufacturerCustomWidget[]          @relation("ManufacturerCustomWidgetMib")
-
-  @@unique([manufacturer, model, moduleName])
-  @@index([manufacturer, model])
-  @@index([moduleName])
-  @@map("mib_files")
-}
-
-/// Operator-editable per-manufacturer SNMP telemetry profile.
-model ManufacturerProfile {
-  id           String   @id @default(uuid())
-  manufacturer String   @unique // canonical form via ManufacturerAlias map
-  matchPattern String? // "also applies when" regex (RE2 syntax)
-  widgetLayout Json? // Custom MIB tab arrangement; null = default grid
-  createdBy    String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  metrics ManufacturerProfileMetric[]
-  widgets ManufacturerCustomWidget[]
-
-  @@map("manufacturer_profiles")
-}
-
-/// One row per System-tab metric a profile owns (METRIC_KEYS).
-model ManufacturerProfileMetric {
-  id                   String              @id @default(uuid())
-  profileId            String
-  profile              ManufacturerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  metricKey            String
-  defaultSymbol        String?
-  defaultAggregate     String              @default("none") // "none" | "avg" | "sum"
-  defaultLabel         String?
-  defaultParsePattern  String?
-  defaultParseTemplate String?
-  defaultSensorColumns Json?
-  defaultMibId         String?
-  defaultMib           MibFile?            @relation("ManufacturerProfileMetricDefaultMib", fields: [defaultMibId], references: [id], onDelete: SetNull)
-  defaultMibStdKey     String?
-  defaultType          String              @default("scalar") // "scalar" | "double_scalar" | "table"
-  defaultTransform     String?
-  defaultSymbolB       String?
-
-  overrides ManufacturerProfileMetricOverride[]
-
-  @@unique([profileId, metricKey])
-  @@index([defaultMibId])
-  @@map("manufacturer_profile_metrics")
-}
-
-/// Scoped row under a metric: device-type default, per-model exception, or both.
-model ManufacturerProfileMetricOverride {
-  id            String                    @id @default(uuid())
-  metricRowId   String
-  metricRow     ManufacturerProfileMetric @relation(fields: [metricRowId], references: [id], onDelete: Cascade)
-  assetType     String?
-  modelPattern  String?
-  symbol        String
-  aggregate     String                    @default("none")
-  label         String?
-  parsePattern  String?
-  parseTemplate String?
-  sensorColumns Json?
-  mibId         String?
-  mib           MibFile?                  @relation("ManufacturerProfileMetricOverrideMib", fields: [mibId], references: [id], onDelete: SetNull)
-  mibStdKey     String?
-  type          String                    @default("scalar")
-  transform     String?
-  symbolB       String?
-  order         Int                       @default(0)
-
-  @@index([metricRowId, order])
-  @@index([metricRowId, assetType])
-  @@index([mibId])
-  @@map("manufacturer_profile_metric_overrides")
-}
-
-/// Operator-defined custom widget (gauge / line / value / table / state / http).
-model ManufacturerCustomWidget {
-  id             String              @id @default(uuid())
-  profileId      String
-  profile        ManufacturerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  name           String
-  symbol         String?
-  mibId          String?
-  mib            MibFile?            @relation("ManufacturerCustomWidgetMib", fields: [mibId], references: [id])
-  type           String              @default("scalar")
-  widgetType     String
-  httpCheck      Json?
-  credentialId   String?
-  credential     Credential?         @relation("ManufacturerCustomWidgetCredential", fields: [credentialId], references: [id], onDelete: SetNull)
-  transform      String?
-  displayOptions Json                @default("{}")
-  order          Int                 @default(0)
-  modelPattern   String?
-  stateMap       Json?
-  labelSymbol    String?
-  createdBy      String?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-
-  @@index([profileId, order])
-  @@index([mibId])
-  @@index([credentialId])
-  @@map("manufacturer_custom_widgets")
 }
 ```
 
@@ -309,6 +179,9 @@ keys in use.
 `20261028000004_settings_apitokens_ha` … `20261028000006_settings_credentials` add these models plus
 `ApiToken.roleId` / `trustedHosts` and `Credential.createdBy`. `20261028000007_settings_firmware`
 added a firmware repository (`firmware_images`, `firmware_credential_bindings`) that
-`20261028000008_drop_firmware` removed again — Charon has no Repository tab. The CHECK constraints and partial
+`20261028000008_drop_firmware` removed again — Charon has no Repository tab.
+`20261130000015_drop_mib_manufacturer_profiles` dropped the MIB / manufacturer-profile tables
+from `20261028000006` (and any `snmp` / `http` credential rows);
+`20261130000016_seed_starter_asset_tags` seeds the starter asset tags. The CHECK constraints and partial
 unique indexes Prisma cannot express are hand-written SQL in those migrations — change the
 migration SQL, not only the schema.

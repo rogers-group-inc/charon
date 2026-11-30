@@ -247,8 +247,6 @@ var _tagsData = [];
 var _emptyCategories = [];
 var _tagSettings = { enforce: false };
 var _ouiOverrides = [];
-var _mibsData = [];
-var _mibFacets = { manufacturers: [], modelsByManufacturer: {} };
 var _manufacturerAliases = [];
 var _deviceIcons = [];
 // Device Types card: the AssetTypeDef registry with its usage counts, plus the
@@ -259,193 +257,9 @@ var _assetTypes = [];
 // group operators + labels + depth cap), in the same shape scopeConditionMeta
 // publishes for the automations device filter — see _dtConditionMeta.
 var _assetTypeMatchSchema = { fields: [], ops: [], contexts: [], condition: null, authoritativeSources: [] };
-var _mibFilter = { manufacturer: "", model: "", scope: "all" };
-// Slice 6b — editable Manufacturer Profile (DB-backed) state.
-// _mfgProfiles is the summary list shown in the card; _mfgProfileTransforms
-// is the static transform registry (shipped alongside the summary). Per-
-// profile detail (metrics + overrides + widgets) is loaded on-demand into
-// _mfgProfileDetail when the operator expands a row.
-var _mfgProfiles = [];
-var _mfgProfileTransforms = [];
-// Binary combiners (CombinerKind on the backend). Populated from the same
-// /manufacturer-profiles GET that delivers _mfgProfileTransforms. The
-// Transform select swaps option list between transforms and combiners
-// based on the row's current Type (double_scalar → combiners; everything
-// else → unary transforms).
-var _mfgProfileCombiners = [];
-// metricKey → the unary transform kinds a SCALAR metric row of that key may
-// carry (METRIC_ROW_TRANSFORMS on the backend). _mfgProfileTransforms is the
-// custom-widget list; a metric row offers only this subset, and renders no
-// Transform select at all when its metric has none — a transform no
-// collector applies must not be offered.
-var _mfgMetricTransforms = {};
-var _mfgProfileDetail = {};         // profileId → full profile (lazy)
-var _mfgProfileExpanded = {};       // profileId → bool
-var _mfgProfileMetricEdit = {};     // composite key "id:metricKey" → bool (edit-in-progress)
-var _mfgProfileOverrideEdit = {};   // overrideId → bool (edit-in-progress on a per-model override row)
-var _mfgOverrideAddOpen = {};       // composite key "id:metricKey" → bool (add-override form shown)
-// Typeahead values for the "+ Add Manufacturer" box. Lazy — fetched on first
-// focus of the input rather than with the tab payload, since the card renders
-// on two tabs and most visits never touch the add box. Invalidated after a
-// create so the new profile drops out of its own suggestion list.
-var _mfgSuggestions = null;         // [{ value, sources[], assetCount }] | null
-var _mfgSuggestionsPromise = null;  // in-flight fetch (coalesces rapid focus)
-// MIB symbol cache for the chained MIB → Symbol pickers. Lazily populated
-// by `_ensureMibSymbols(mibId)` when an operator selects a MIB; results
-// are kept across re-renders so the symbol dropdown is instant on second
-// open. Cleared when an admin uploads / deletes a MIB elsewhere.
-var _mfgMibSymbolsCache = {};       // mibId → { loading: bool, names: string[] }
-// Mid-edit MIB selections — when the operator changes a MIB dropdown, the
-// new value is parked here so the next re-render can show the symbol
-// picker driven by the freshly-selected MIB before the form is saved.
-// Cleared when the row exits edit mode (save / cancel).
-var _mfgEditMibSelections = {};     // key → mibId (key shape: "metric:{pid}:{mk}" | "override:{oid}" | "new:{pid}:{mk}")
-function _mfgEditMibId(profileId, metricKey) {
-  return _mfgEditMibSelections["metric:" + profileId + ":" + metricKey];
-}
-function _mfgOverrideEditMibId(overrideId) {
-  return _mfgEditMibSelections["override:" + overrideId];
-}
-function _mfgNewOverrideMibId(profileId, metricKey) {
-  return _mfgEditMibSelections["new:" + profileId + ":" + metricKey];
-}
-
-// Mid-edit Type selections — generalized to support `double_scalar`
-// alongside the existing scalar / table. Drives the per-row Symbol cell
-// (1 or 2 pickers) AND the Transform select's option list (unary
-// transforms vs binary combiners). Cleared on save / cancel.
-var _mfgEditTypeSelections = {};    // key → "scalar" | "double_scalar" | "table"
-function _mfgEditTypeFor(key, fallback) {
-  if (key in _mfgEditTypeSelections) return _mfgEditTypeSelections[key];
-  return fallback || "scalar";
-}
-
-// Per-widget edit state. Key shape: "widget:" + widgetId. Edit mode opens
-// when the operator clicks Edit on a widget card; cleared on save / cancel.
-var _mfgWidgetEdit = {};
-// Per-profile add-widget state. Key shape: profileId. true = the "+ Add
-// widget" card below the list is expanded into a form.
-var _mfgAddingWidget = {};
-// Widget-edit shadow stores (mirror the metric-row shadow pattern). Same
-// key-shape convention so the dropdown change handlers can re-render the
-// dependent pickers (Symbol depends on MIB + Type; the gauge/line/table
-// display options block depends on widgetType). Cleared on save / cancel.
-//   _mfgWidgetEditMib[key]        — currently selected MIB (split via splitMibSelection on save)
-//   _mfgWidgetEditType[key]       — scalar | table (drives Symbol picker)
-//   _mfgWidgetEditWidgetType[key] — gauge | line | table (drives displayOptions sub-editor)
-// Key shape: "widget:" + widgetId | "new-widget:" + profileId
-var _mfgWidgetEditMib        = {};
-var _mfgWidgetEditType       = {};
-var _mfgWidgetEditWidgetType = {};
-function _mfgWidgetMibFor(key, fallback) {
-  if (key in _mfgWidgetEditMib) return _mfgWidgetEditMib[key];
-  return fallback || "";
-}
-function _mfgWidgetTypeFor(key, fallback) {
-  if (key in _mfgWidgetEditType) return _mfgWidgetEditType[key];
-  return fallback || "scalar";
-}
-function _mfgWidgetWidgetTypeFor(key, fallback) {
-  if (key in _mfgWidgetEditWidgetType) return _mfgWidgetEditWidgetType[key];
-  return fallback || "gauge";
-}
-function _mfgWidgetClearShadow(key) {
-  delete _mfgWidgetEditMib[key];
-  delete _mfgWidgetEditType[key];
-  delete _mfgWidgetEditWidgetType[key];
-}
-// Type-column labels for the operator-facing dropdown. `double_scalar` is
-// the bytes-form pair (two OIDs combined by a binary combiner — replaces
-// the memory-only "composition" feature).
-var _MFG_TYPE_LABELS = {
-  scalar:        "scalar",
-  double_scalar: "double scalar",
-  table:         "table",
-};
-// Generic Type select used by every metric row + override. `kinds` controls
-// which options are rendered — pass `["scalar","double_scalar","table"]` for
-// metric rows, or `["scalar","table"]` for the custom-widget form (widgets
-// don't support double_scalar because the resolver wouldn't know how to
-// combine the two readings inside the widget render path).
-function _typeSelectHTML(cls, current, kinds) {
-  var ks = kinds || ["scalar", "double_scalar", "table"];
-  var v = current || ks[0];
-  var html = '<select class="' + cls + '" style="font-size:0.78rem">';
-  ks.forEach(function (k) {
-    html += '<option value="' + k + '"' + (v === k ? " selected" : "") + '>' +
-      escapeHtml(_MFG_TYPE_LABELS[k] || k) + '</option>';
-  });
-  html += '</select>';
-  return html;
-}
-// View-mode rendering of the Symbol cell. One OID for scalar/table, two
-// stacked labelled OIDs ("A:" + "B:") for double_scalar.
-function _symbolCellViewHTML(type, symbol, symbolB) {
-  if (type === "double_scalar" && (symbol || symbolB)) {
-    return '<div style="display:flex;flex-direction:column;gap:2px">' +
-      '<span><code style="font-size:0.85rem">A: ' + escapeHtml(symbol  || "") + '</code></span>' +
-      '<span><code style="font-size:0.85rem">B: ' + escapeHtml(symbolB || "") + '</code></span>' +
-    '</div>';
-  }
-  return symbol
-    ? '<code style="font-size:0.85rem">' + escapeHtml(symbol) + '</code>'
-    : '<span style="color:var(--color-text-tertiary);font-style:italic">(built-in seed)</span>';
-}
-// Edit-mode rendering of the Symbol cell — 1 picker for scalar/table, 2
-// stacked pickers ("A:" + "B:") for double_scalar. Picker classes carry
-// the suffix so the save handler can pull them by role.
-//   cls + "-a"  — symbol A (also serves the single-symbol scalar/table case)
-//   cls + "-b"  — symbol B (double_scalar only)
-function _symbolCellEditHTML(type, mibId, symbol, symbolB, cls) {
-  function row(label, suffix, val) {
-    return '<div style="display:flex;align-items:center;gap:6px;font-size:0.78rem">' +
-      '<span style="color:var(--color-text-tertiary);flex:0 0 24px">' + escapeHtml(label) + '</span>' +
-      renderSymbolPicker(val, mibId, cls + "-" + suffix) +
-    '</div>';
-  }
-  if (type === "double_scalar") {
-    return '<div style="display:flex;flex-direction:column;gap:4px">' +
-      row("A:", "a", symbol  || "") +
-      row("B:", "b", symbolB || "") +
-    '</div>';
-  }
-  // scalar / table — single picker. The class still carries the "-a" suffix
-  // so the save handler can read it uniformly.
-  return renderSymbolPicker(symbol || "", mibId, cls + "-a", type);
-}
-// Pull `{symbol, symbolB}` from an edit-mode <tr>. Returns symbolB=null on
-// scalar / table; caller validates required-symbol on the row's type.
-function _readSymbolPair(tr, clsBase, type) {
-  var a = (tr.querySelector("." + clsBase + "-a") || {}).value || "";
-  if (type === "double_scalar") {
-    var b = (tr.querySelector("." + clsBase + "-b") || {}).value || "";
-    return { symbol: a.trim(), symbolB: b.trim() };
-  }
-  return { symbol: a.trim(), symbolB: null };
-}
-
 async function loadIdentificationTab() {
   var container = document.getElementById("tab-identification");
   container.innerHTML = '<div class="settings-card"><p class="empty-state">Loading...</p></div>';
-
-  // Assets-admin only loads the MIB-related endpoints (the only ones the
-  // backend opens to them). The admin-only endpoints below would 403 and
-  // reject the whole Promise.all, leaving the page stuck on "Loading…".
-  if (typeof isAdmin === "function" && !isAdmin()) {
-    try {
-      var mibResults = await Promise.all([
-        api.serverSettings.listMibs().catch(function () { return []; }),
-        api.serverSettings.getMibFacets().catch(function () { return { manufacturers: [], modelsByManufacturer: {} }; }),
-      ]);
-      _mibsData = mibResults[0] || [];
-      _mibFacets = mibResults[1] || { manufacturers: [], modelsByManufacturer: {} };
-      _tagsLoaded = true;
-      renderIdentificationTab();
-    } catch (err) {
-      container.innerHTML = '<div class="settings-card"><p style="color:var(--color-danger)">' + escapeHtml(err.message || "Failed to load") + '</p></div>';
-    }
-    return;
-  }
 
   try {
     var results = await Promise.all([
@@ -453,11 +267,8 @@ async function loadIdentificationTab() {
       api.serverSettings.getTagSettings(),
       api.serverSettings.getDns().catch(function () { return null; }),
       api.serverSettings.getOuiOverrides().catch(function () { return []; }),
-      api.serverSettings.listMibs().catch(function () { return []; }),
-      api.serverSettings.getMibFacets().catch(function () { return { manufacturers: [], modelsByManufacturer: {} }; }),
       api.serverSettings.listManufacturerAliases().catch(function () { return []; }),
       api.deviceIcons.list().catch(function () { return []; }),
-      api.serverSettings.listManufacturerProfiles().catch(function () { return { profiles: [], transforms: [] }; }),
       api.assetTypes.list({ withUsage: 1 }).catch(function () { return { types: [] }; }),
       api.assetTypes.matchSchema().catch(function () { return null; }),
     ]);
@@ -470,17 +281,10 @@ async function loadIdentificationTab() {
       _dnsDefaults.verifyTls = results[2].verifyTls === true;
     }
     _ouiOverrides = results[3] || [];
-    _mibsData = results[4] || [];
-    _mibFacets = results[5] || { manufacturers: [], modelsByManufacturer: {} };
-    _manufacturerAliases = results[6] || [];
-    _deviceIcons = results[7] || [];
-    var profilePayload = results[8] || {};
-    _mfgProfiles = profilePayload.profiles || [];
-    _mfgProfileTransforms = profilePayload.transforms || [];
-    _mfgProfileCombiners = profilePayload.combiners || [];
-    _mfgMetricTransforms = profilePayload.metricTransforms || {};
-    _assetTypes = (results[9] || {}).types || [];
-    if (results[10]) _assetTypeMatchSchema = results[10];
+    _manufacturerAliases = results[4] || [];
+    _deviceIcons = results[5] || [];
+    _assetTypes = (results[6] || {}).types || [];
+    if (results[7]) _assetTypeMatchSchema = results[7];
     _tagsLoaded = true;
     renderIdentificationTab();
   } catch (err) {
@@ -494,30 +298,9 @@ function _currentCategories() {
   return Object.keys(cats);
 }
 
-// The MIB Database + Manufacturer Profiles cards moved to the Credentials
-// tab. Most pre-existing event handlers in those flows call
-// `renderIdentificationTab()` to refresh after a mutation. To avoid touching
-// every callsite, the identification renderer below also re-renders the
-// Credentials tab whenever it's been loaded — the dual-render keeps both
-// surfaces in sync and is cheap (innerHTML rewrite of two cards).
-function _maybeRerenderCredentialsTabForMibOrProfile() {
-  if (typeof _credsLoaded !== "undefined" && _credsLoaded) {
-    try { renderCredentialsTab(); } catch (_) {}
-  }
-}
-
 function renderIdentificationTab() {
   var container = document.getElementById("tab-identification");
   var html = '';
-
-  // Assets-admin's MIB-browse surface lives on the Credentials tab now. If a
-  // non-admin somehow lands on Identification (e.g. a stale bookmark), render
-  // an empty card pointing them at the right tab rather than a blank page.
-  if (typeof isAdmin === "function" && !isAdmin()) {
-    container.innerHTML = '<div class="settings-card"><p class="empty-state">The MIB Database has moved to the Credentials tab.</p></div>';
-    _maybeRerenderCredentialsTabForMibOrProfile();
-    return;
-  }
 
   // ── 1. DNS Configuration ──
   html += dnsCardsHTML();
@@ -586,7 +369,7 @@ function renderIdentificationTab() {
     '<h5 class="mac-id-section-heading">Manufacturer Aliases</h5>' +
     '<p style="font-size:0.82rem;color:var(--color-text-secondary);margin-bottom:0.75rem">' +
       'Map vendor name variants to a single canonical form so the same vendor doesn\'t split into multiple entries. ' +
-      'Each alias (e.g. <code>Fortinet, Inc.</code>) is rewritten to its canonical name (e.g. <code>Fortinet</code>) on every asset and MIB write. ' +
+      'Each alias (e.g. <code>Fortinet, Inc.</code>) resolves to its canonical name (e.g. <code>Fortinet</code>) wherever Charon matches a manufacturer, such as device icons. ' +
       'Aliases are matched case-insensitively.' +
     '</p>';
 
@@ -673,10 +456,6 @@ function renderIdentificationTab() {
   html += '</div>'; // end mac-id-two-col
   html += '</div>'; // end settings-card
 
-  // MIB Database + Manufacturer Profiles cards moved to the Credentials tab
-  // so the credential, MIB-source, and per-vendor probe configuration all
-  // live together. See renderCredentialsTab().
-
   // ── 4b. Device Icons ──
   html += deviceIconsCardHTML();
 
@@ -702,14 +481,14 @@ function renderIdentificationTab() {
     '<div class="settings-card">' +
       '<h4>Tags</h4>' +
       '<p style="font-size:0.82rem;color:var(--color-text-secondary);margin-bottom:1rem">' +
-        'Define tags used to classify assets, networks, and blocks. Tags can be organized by category for easier filtering.' +
+        'Define tags used to classify endpoints. Tags can be organized by category for easier filtering. A starter set (Ownership, Device Role, Platform, Location, Access Level) ships with Charon — rename, recolor or delete any of them.' +
       '</p>' +
       '<div class="form-group" style="margin-bottom:1rem">' +
         '<label style="display:flex;align-items:center;gap:8px;cursor:pointer">' +
           '<input type="checkbox" id="f-enforce-tags"' + (_tagSettings.enforce ? ' checked' : '') + '>' +
           '<span>Force predefined tags</span>' +
         '</label>' +
-        '<p class="hint">When enabled, users can only select from predefined tags when creating or editing networks and assets. Free-text tag entry will be disabled.</p>' +
+        '<p class="hint">When enabled, users can only select from predefined tags when tagging endpoints. Free-text tag entry will be disabled.</p>' +
       '</div>' +
       '<div style="display:flex;gap:8px;margin-bottom:1rem">' +
         '<button class="btn btn-primary" id="btn-add-tag">+ Add Tag</button>' +
@@ -769,7 +548,6 @@ function renderIdentificationTab() {
 
   wireDnsControls();
   loadOuiStatus();
-  // MIB + manufacturer-profile wiring lives on the Credentials tab now.
   wireDeviceIconHandlers();
   wireDeviceTypeHandlers();
 
@@ -777,9 +555,7 @@ function renderIdentificationTab() {
 
   // OUI override events
   document.getElementById("btn-add-oui-override").addEventListener("click", addOuiOverride);
-  // The device-count manufacturer pickers (same as MIB upload / Device Icons).
-  // The alias's input side lists the inventory too: a device whose name hasn't
-  // been aliased yet shows up there under the spelling it reports.
+  // The manufacturer typeahead (shared with Device Icons).
   _wireManufacturerCountCombo("f-oui-manufacturer", "oui-mfr-suggest", _knownManufacturerRows);
   _wireManufacturerCountCombo("f-alias-input", "alias-input-suggest", _knownManufacturerRows);
   _wireManufacturerCountCombo("f-alias-canonical", "alias-canonical-suggest", _knownManufacturerRows);
@@ -851,12 +627,6 @@ function renderIdentificationTab() {
       cb.disabled = false;
     }
   });
-
-  // Re-render the Credentials tab too — the MIB Database and Manufacturer
-  // Profiles cards live there now, and many pre-existing handlers still call
-  // renderIdentificationTab() after a mutation. This keeps both surfaces in
-  // sync without touching every callsite.
-  _maybeRerenderCredentialsTabForMibOrProfile();
 }
 
 async function addOuiOverride() {
@@ -1604,7 +1374,7 @@ function deviceIconsCardHTML() {
   html += '<div class="form-row" style="display:grid;grid-template-columns:1fr 140px 1fr 1fr auto;gap:8px;align-items:flex-end;margin-bottom:0.5rem">' +
     '<div class="form-group" style="margin:0">' +
       '<label style="font-size:0.78rem">Match Manufacturer</label>' +
-      // The MIB upload form's combobox: inventory vendors first, with counts.
+      // Manufacturer typeahead (_wireManufacturerCountCombo).
       '<span class="aw-combo aw-combo-dim">' +
         '<input type="text" id="f-icon-mfr" autocomplete="off" placeholder="Fortinet">' +
         '<div class="aw-suggest" id="icon-mfr-suggest"></div>' +
@@ -1697,13 +1467,11 @@ var formatBytesShort = formatBytes;
 
 // Rows for the Identification tab's manufacturer pickers (Device Icons, the
 // alias pair, the MAC override) — every name the operator already has on hand,
-// so the list isn't empty on installs with few aliases: alias canonicals, MIB
-// facets (which include the asset inventory and its device counts), static
-// MAC-override manufacturers, and the manufacturer half of every icon key.
+// so the list isn't empty on installs with few aliases: alias canonicals,
+// static MAC-override manufacturers, and the manufacturer half of every icon key.
 // Free text is still allowed; each service alias-normalizes at write time.
 function _knownManufacturerRows() {
   var names = (_manufacturerAliases || []).map(function (a) { return a.canonical; })
-    .concat((_mibFacets && _mibFacets.manufacturers) || [])
     .concat((_ouiOverrides || []).map(function (o) { return o.manufacturer; }))
     .concat((_deviceIcons || []).map(function (i) {
       var slash = (i.key || "").indexOf("/");
@@ -1835,9 +1603,6 @@ async function deleteIconUI(id, label) {
     showToast(err.message, "error");
   }
 }
-
-// (mibProfileStatusHTML removed — superseded by the editable Manufacturer
-// Profiles card on the same Identification tab.)
 
 // ─── Tag auto-assign device filter ───────────────────────────────────────────
 // Shared by the Add Tag and Edit Tag modals. A tag with a filter is
@@ -2333,3 +2098,197 @@ async function deleteTag(id) {
   }
 }
 
+
+// ─── Manufacturer Aliases helpers ──────────────────────────────────────────
+// (card HTML is inlined into renderIdentificationTab as part of the consolidated
+// MAC & Vendor Identification card)
+
+function wireManufacturerAliasControls() {
+  var addBtn = document.getElementById("btn-add-alias");
+  if (addBtn) addBtn.addEventListener("click", addManufacturerAlias);
+
+  var container = document.getElementById("tab-identification");
+  container.querySelectorAll(".alias-del").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      deleteManufacturerAliasUI(btn.getAttribute("data-id"));
+    });
+  });
+  container.querySelectorAll(".alias-edit").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      editManufacturerAliasUI(btn.getAttribute("data-id"));
+    });
+  });
+}
+
+async function addManufacturerAlias() {
+  var aliasInput = document.getElementById("f-alias-input");
+  var canonicalInput = document.getElementById("f-alias-canonical");
+  var alias = (aliasInput.value || "").trim();
+  var canonical = (canonicalInput.value || "").trim();
+  if (!alias || !canonical) {
+    showToast("Both alias and canonical are required", "error");
+    return;
+  }
+  try {
+    await api.serverSettings.createManufacturerAlias({ alias: alias, canonical: canonical });
+    aliasInput.value = "";
+    canonicalInput.value = "";
+    showToast('Alias "' + alias + '" → "' + canonical + '" added', "success");
+    await loadIdentificationTab();
+  } catch (err) {
+    showToast(err.message || "Failed to add alias", "error");
+  }
+}
+
+async function deleteManufacturerAliasUI(id) {
+  var existing = _manufacturerAliases.find(function (a) { return a.id === id; });
+  var label = existing ? '"' + existing.alias + '" → "' + existing.canonical + '"' : "this alias";
+  var ok = await showConfirm("Delete alias " + label + "?");
+  if (!ok) return;
+  try {
+    await api.serverSettings.deleteManufacturerAlias(id);
+    showToast("Alias deleted", "success");
+    await loadIdentificationTab();
+  } catch (err) {
+    showToast(err.message || "Failed to delete alias", "error");
+  }
+}
+
+function editManufacturerAliasUI(id) {
+  var existing = _manufacturerAliases.find(function (a) { return a.id === id; });
+  if (!existing) return;
+
+  var body =
+    '<div class="form-group"><label>Alias *</label>' +
+      '<input type="text" id="f-edit-alias" value="' + escapeHtml(existing.alias) + '">' +
+      '<div style="font-size:0.78rem;color:var(--color-text-tertiary);margin-top:4px">Stored lowercased; matched case-insensitively against incoming manufacturer strings.</div>' +
+    '</div>' +
+    '<div class="form-group"><label>Canonical *</label>' +
+      '<input type="text" id="f-edit-canonical" value="' + escapeHtml(existing.canonical) + '">' +
+      '<div style="font-size:0.78rem;color:var(--color-text-tertiary);margin-top:4px">Lookups use the new canonical name as soon as you save.</div>' +
+    '</div>';
+
+  var footer = '<button class="btn btn-secondary" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn btn-primary" id="btn-save-alias">Save Changes</button>';
+  openModal("Edit Manufacturer Alias", body, footer);
+
+  document.getElementById("btn-save-alias").addEventListener("click", async function () {
+    var btn = this;
+    var alias = document.getElementById("f-edit-alias").value.trim();
+    var canonical = document.getElementById("f-edit-canonical").value.trim();
+    if (!alias || !canonical) {
+      showToast("Both alias and canonical are required", "error");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await api.serverSettings.updateManufacturerAlias(id, { alias: alias, canonical: canonical });
+      closeModal();
+      showToast("Alias updated", "success");
+      await loadIdentificationTab();
+    } catch (err) {
+      showToast(err.message || "Failed to update alias", "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+// ─── Manufacturer typeahead (Device Icons, aliases) ───────────────────────
+// Free text is still accepted; each service alias-normalizes at write time.
+// `<datalist>` is deliberately avoided (most browsers won't open one on click).
+
+/** De-duplicated (case-insensitive, first spelling wins) rows, alphabetical. */
+function _manufacturerCountRows(names) {
+  var byKey = {};
+  var rows = [];
+  (names || []).forEach(function (n) {
+    var v = (n || "").trim();
+    var k = v.toLowerCase();
+    if (!v || byKey[k]) return;
+    byKey[k] = { value: v };
+    rows.push(byKey[k]);
+  });
+  return rows.sort(function (a, b) { return a.value.localeCompare(b.value); });
+}
+
+/** Both manufacturer pickers' filter: rows containing `q` (lowercased), the
+ *  exact match first, then prefix matches, then interior ones. The sort is
+ *  stable, so the caller's order (device count) holds within each band. */
+function _filterSuggestRows(rows, q) {
+  var matches = rows.filter(function (r) { return !q || r.value.toLowerCase().indexOf(q) !== -1; });
+  if (!q) return matches;
+  function rank(r) {
+    var v = r.value.toLowerCase();
+    return v === q ? 0 : v.indexOf(q) === 0 ? 1 : 2;
+  }
+  return matches.sort(function (a, b) { return rank(a) - rank(b); });
+}
+
+function _mfgSuggestItemHTML(value, hints) {
+  return '<div class="aw-suggest-item" data-val="' + escapeHtml(value) + '">' +
+    escapeHtml(value) +
+    (hints.length ? ' <span style="color:var(--color-text-tertiary)">· ' + escapeHtml(hints.join(" · ")) + '</span>' : "") +
+  '</div>';
+}
+
+function _closeMfgSuggest(box) {
+  if (box) { box.classList.remove("open"); box.innerHTML = ""; }
+}
+
+function _renderManufacturerCountSuggest(input, box, rows) {
+  var q = (input.value || "").trim().toLowerCase();
+  var matches = _filterSuggestRows(rows, q).slice(0, 50);
+  if (!matches.length) {
+    box.innerHTML = '<div class="aw-suggest-empty">' +
+      (q ? "No known manufacturer matches — the name is used as typed."
+         : "No known manufacturers yet — type the vendor name.") +
+      '</div>';
+    box.classList.add("open");
+    return;
+  }
+  box.innerHTML = matches.map(function (r) {
+    return _mfgSuggestItemHTML(r.value, []);
+  }).join("");
+  box.classList.add("open");
+}
+
+function _wireManufacturerCountCombo(inputId, boxId, rowsFn) {
+  var input = document.getElementById(inputId);
+  var box = document.getElementById(boxId);
+  if (!input || !box) return;
+  function open() { _renderManufacturerCountSuggest(input, box, rowsFn()); }
+
+  input.addEventListener("focus", open);
+  input.addEventListener("click", open);
+  input.addEventListener("input", open);
+  input.addEventListener("blur", function () {
+    // Delay so a mousedown on an item (which fires before blur completes) lands.
+    setTimeout(function () { _closeMfgSuggest(box); }, 150);
+  });
+  box.addEventListener("mousedown", function (e) {
+    var item = e.target.closest && e.target.closest(".aw-suggest-item");
+    if (!item) return;
+    e.preventDefault(); // keep focus on the input
+    input.value = item.getAttribute("data-val");
+    _closeMfgSuggest(box);
+  });
+  input.addEventListener("keydown", function (e) {
+    if (!box.classList.contains("open")) return;
+    if (e.key === "Escape") { _closeMfgSuggest(box); e.stopPropagation(); return; }
+    var items = Array.prototype.slice.call(box.querySelectorAll(".aw-suggest-item"));
+    var idx = items.findIndex(function (i) { return i.classList.contains("active"); });
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!items.length) return;
+      e.preventDefault();
+      var next = e.key === "ArrowDown" ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
+      items.forEach(function (i) { i.classList.remove("active"); });
+      items[next].classList.add("active");
+      if (items[next].scrollIntoView) items[next].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && idx >= 0) {
+      e.preventDefault();
+      input.value = items[idx].getAttribute("data-val");
+      _closeMfgSuggest(box);
+    }
+  });
+}

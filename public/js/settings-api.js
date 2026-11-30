@@ -1393,97 +1393,11 @@ const api = {
     getOuiOverrides:()       => request("GET", "/server-settings/oui/overrides"),
     addOuiOverride: (body)   => request("POST", "/server-settings/oui/overrides", body),
     deleteOuiOverride:(pfx)  => request("DELETE", `/server-settings/oui/overrides/${encodeURIComponent(pfx)}`),
-    listMibs: (params) => request("GET", "/server-settings/mibs" + toQuery(params)),
-    getMibFacets: () => request("GET", "/server-settings/mibs/facets"),
-    uploadMib: (file, fields) => {
-      const formData = new FormData();
-      formData.append("file", file);
-      if (fields) {
-        if (fields.manufacturer) formData.append("manufacturer", fields.manufacturer);
-        if (fields.model) formData.append("model", fields.model);
-        if (fields.notes) formData.append("notes", fields.notes);
-      }
-      return fetch(API_BASE + "/server-settings/mibs", {
-        method: "POST",
-        headers: _csrfHeaders(),
-        body: formData,
-      }).then(function (res) {
-        if (res.status === 401) { window.location.href = "/login.html"; return; }
-        return _readResponseBody(res, "MIB upload failed");
-      });
-    },
-    deleteMib: (id) => request("DELETE", `/server-settings/mibs/${id}`),
-    downloadMibUrl: (id) => API_BASE + "/server-settings/mibs/" + encodeURIComponent(id) + "/download",
-    // MIB Browse modal — structured object tree for one MIB. Result is a
-    // ParsedMibStructured shape: moduleName, imports[], symbols[], tables[].
-    getMibStructure: (id) => request("GET", `/server-settings/mibs/${id}/structure`),
-    // MIB-aware walk — body { assetId, credentialId, objectName, maxRows? }
-    // Returns either { kind: "scalars", entries: [...] } or
-    // { kind: "table", table: { columns, rows: [{ index, cells }] }, ... }.
-    walkMib: (id, body, signal) => request("POST", `/server-settings/mibs/${id}/walk`, body, signal),
-    // Bundled standard MIBs (RFC/IEEE). `key` is the std:* dropdown id; the
-    // route strips the `std:` prefix server-side and looks up the parsed
-    // structure or runs the MIB-aware walk against the asset. Same response
-    // shapes as the uploaded variants above.
-    getStdMibStructure: (key) => {
-      var k = key && key.indexOf("std:") === 0 ? key.slice(4) : key;
-      return request("GET", "/server-settings/mibs/std/" + encodeURIComponent(k) + "/structure");
-    },
-    walkStdMib: (key, body, signal) => {
-      var k = key && key.indexOf("std:") === 0 ? key.slice(4) : key;
-      return request("POST", "/server-settings/mibs/std/" + encodeURIComponent(k) + "/walk", body, signal);
-    },
     // Charon: served under /server-settings (polaris mounts /manufacturer-aliases at the API root).
     listManufacturerAliases:   ()      => request("GET",    "/server-settings/manufacturer-aliases"),
     createManufacturerAlias:   (body)  => request("POST",   "/server-settings/manufacturer-aliases", body),
     updateManufacturerAlias:   (id, b) => request("PUT",    `/server-settings/manufacturer-aliases/${encodeURIComponent(id)}`, b),
     deleteManufacturerAlias:   (id)    => request("DELETE", `/server-settings/manufacturer-aliases/${encodeURIComponent(id)}`),
-    // Editable Manufacturer Profile (Slice 6). Reads = admin or assets-admin;
-    // writes admin-only. The monitoring path doesn't consume these rows yet
-    // — the resolver swap lands in a follow-up.
-    listManufacturerProfiles:    ()      => request("GET",    "/server-settings/manufacturer-profiles"),
-    // Typeahead for the add box — asset manufacturers + alias/OUI-override
-    // canonicals, minus the ones that already have a profile.
-    listManufacturerSuggestions: ()      => request("GET",    "/server-settings/manufacturer-profiles/suggestions"),
-    getManufacturerProfile:      (id)    => request("GET",    `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}`),
-    createManufacturerProfile:   (body)  => request("POST",   "/server-settings/manufacturer-profiles", body),
-    updateManufacturerProfile:   (id, body) => request("PUT", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}`, body),
-    deleteManufacturerProfile:   (id)    => request("DELETE", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}`),
-    updateProfileMetric:         (id, metricKey, body) =>
-      request("PUT", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/metrics/${encodeURIComponent(metricKey)}`, body),
-    createProfileMetricOverride: (id, metricKey, body) =>
-      request("POST", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/metrics/${encodeURIComponent(metricKey)}/overrides`, body),
-    updateProfileMetricOverride: (id, metricKey, overrideId, body) =>
-      request("PUT", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/metrics/${encodeURIComponent(metricKey)}/overrides/${encodeURIComponent(overrideId)}`, body),
-    deleteProfileMetricOverride: (id, metricKey, overrideId) =>
-      request("DELETE", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/metrics/${encodeURIComponent(metricKey)}/overrides/${encodeURIComponent(overrideId)}`),
-    createProfileWidget:         (id, body) =>
-      request("POST", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/widgets`, body),
-    updateProfileWidget:         (id, widgetId, body) =>
-      request("PUT", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/widgets/${encodeURIComponent(widgetId)}`, body),
-    deleteProfileWidget:         (id, widgetId) =>
-      request("DELETE", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/widgets/${encodeURIComponent(widgetId)}`),
-    // The assets a widget applies to + which have it switched on (business
-    // rule 130), and the bulk switch: body { enable?: [assetId], disable?: [...] }.
-    listProfileWidgetAssets:     (id, widgetId) =>
-      request("GET", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/widgets/${encodeURIComponent(widgetId)}/assets`),
-    // View Code: the profile as JSON with row ids; PUT makes it match (full replace).
-    getManufacturerProfileCode:  (id) =>
-      request("GET", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/code`),
-    saveManufacturerProfileCode: (id, file) =>
-      request("PUT", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/code`, { file: file }),
-    // Portable profile file: export, then preview + apply on import.
-    exportManufacturerProfile:   (id) =>
-      request("GET", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/export`),
-    previewManufacturerProfileImport: (file) =>
-      request("POST", "/server-settings/manufacturer-profiles/import/preview", { file: file }),
-    applyManufacturerProfileImport:   (file, items) =>
-      request("POST", "/server-settings/manufacturer-profiles/import", { file: file, items: items }),
-    // The Custom MIB tab's widget arrangement for a profile (null = default grid).
-    setProfileWidgetLayout:      (id, layout) =>
-      request("PUT", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/widget-layout`, { layout: layout }),
-    setProfileWidgetAssets:      (id, widgetId, body) =>
-      request("PUT", `/server-settings/manufacturer-profiles/${encodeURIComponent(id)}/widgets/${encodeURIComponent(widgetId)}/assets`, body),
     getPgTuning: () => request("GET", "/server-settings/pg-tuning"),
     getQueueMode: () => request("GET", "/server-settings/queue-mode"),
     setQueueMode: (mode) => request("POST", "/server-settings/queue-mode", { mode: mode }),

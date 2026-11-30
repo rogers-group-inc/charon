@@ -224,15 +224,10 @@ declares its own `requirePermission`. "sys" = `serverSettingsSystem`, "data" =
 - root mount `/credentials`: `GET /`, `GET /usage`, `GET /:id`, `GET /:id/usage` (credentials
   read); `POST /test` (credentials write, rate-limited, ownership-scoped), `POST /`, `PUT /:id`,
   `DELETE /:id` (credentials write: own rows; fullwrite: any row)
-- `/server-settings/mibs`: `GET /facets`, `GET /std`, `GET /std/:key/structure`, `GET /`,
-  `GET /:id`, `GET /:id/download`, `GET /:id/structure` (sys read); `POST /` upload,
-  `DELETE /:id` (sys write); `POST /std/:key/walk`, `POST /:id/walk` (sys read + credentials write)
-- `/server-settings/manufacturer-aliases`: `GET` (sys read); `POST`, `PUT /:id`, `DELETE /:id` (sys write)
-- `/server-settings/manufacturer-profiles`: `GET /`, `/suggestions`, `/:id`, `/:id/export`,
-  `/:id/code`, `/:id/widgets/:widgetId/assets` (sys read); `POST /`, `POST /import/preview`,
-  `POST /import`, `PUT|DELETE /:id`, `PUT /:id/metrics/:metricKey`,
-  `POST|PUT|DELETE …/overrides[/:overrideId]`, `POST|PUT|DELETE /:id/widgets[/:widgetId]`,
-  `PUT /:id/widgets/:widgetId/assets`, `PUT /:id/code`, `PUT /:id/widget-layout` (sys write)
+  — types `winrm` / `ssh` / `restapi` only (polaris's `snmp` / `http`, the MIB database and
+  manufacturer profiles are not carried: Charon is agent-based)
+- `/server-settings/manufacturer-aliases`: `GET` (sys read); `POST`, `PUT /:id`, `DELETE /:id`
+  (sys write) — edited on the Identification tab, served from this router
 
 **API Tokens** (`apiTokens.ts`)
 - `GET /server-settings/api-docs` (sys read), `PUT` (sys write)

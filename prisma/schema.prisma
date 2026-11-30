@@ -309,7 +309,7 @@ model TlsCertPin {
 model Credential {
   id        String   @id @default(uuid())
   name      String   @unique
-  type      String // "snmp" | "winrm" | "ssh" | "restapi" | "http" (Server Settings → Credentials)
+  type      String // "winrm" | "ssh" | "restapi" (Server Settings → Credentials)
   config    Json     @default("{}") // secret fields are AES-256-GCM envelopes
   // Ownership dimension for the `credentials` function key (ported from
   // polaris): write = edit/delete/test your own rows, fullwrite = any row. A
@@ -318,7 +318,6 @@ model Credential {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  customWidgets ManufacturerCustomWidget[] @relation("ManufacturerCustomWidgetCredential")
   agentDeployments AgentDeployment[]
 
   @@index([type])
@@ -782,14 +781,14 @@ model HaEnrollment {
   @@map("ha_enrollments")
 }
 
-// ─── Server Settings: Credentials (MIB database + manufacturer profiles) ───
-// Ported from polaris (Server Settings → Credentials). Charon has no Asset
-// inventory, so the polaris per-asset columns/tables are left out: no
-// MibFile.assetId pin, no AssetCustomWidgetEnable, and none of the deprecated
-// `composition` columns. Hand-written SQL (incl. the override scope CHECK and
-// the partial type-default unique index Prisma cannot express) lives in
-// migration 20261028000006_settings_credentials. Credential.createdBy (the
-// ownership column) is added by the same migration.
+// ─── Server Settings: manufacturer aliases ───
+// Ported from polaris (it lived on the Credentials tab; Charon edits it on the
+// Identification tab, where device icons resolve manufacturers through it).
+// polaris's MIB database and manufacturer profiles (SNMP device polling) are
+// not carried — Charon is agent-based; migration
+// 20261130000015_drop_mib_manufacturer_profiles dropped the ported tables.
+// Credential.createdBy (the ownership column) was added by migration
+// 20261028000006_settings_credentials.
 
 /// Manufacturer alias map: lowercased+trimmed `alias` → canonical spelling.
 model ManufacturerAlias {
@@ -801,128 +800,4 @@ model ManufacturerAlias {
 
   @@index([canonical])
   @@map("manufacturer_aliases")
-}
-
-/// SNMP MIB module uploaded from the MIB Database card. Text inline (≤ 1 MiB),
-/// validated by the SMI parser on upload. manufacturer null = generic.
-model MibFile {
-  id           String   @id @default(uuid())
-  filename     String
-  moduleName   String
-  manufacturer String?
-  model        String?
-  contents     String   @db.Text
-  imports      String[] @default([])
-  size         Int
-  notes        String?  @db.Text
-  uploadedBy   String?
-  uploadedAt   DateTime @default(now())
-
-  profileMetricDefaults  ManufacturerProfileMetric[]         @relation("ManufacturerProfileMetricDefaultMib")
-  profileMetricOverrides ManufacturerProfileMetricOverride[] @relation("ManufacturerProfileMetricOverrideMib")
-  customWidgets          ManufacturerCustomWidget[]          @relation("ManufacturerCustomWidgetMib")
-
-  @@unique([manufacturer, model, moduleName])
-  @@index([manufacturer, model])
-  @@index([moduleName])
-  @@map("mib_files")
-}
-
-/// Operator-editable per-manufacturer SNMP telemetry profile.
-model ManufacturerProfile {
-  id           String   @id @default(uuid())
-  manufacturer String   @unique // canonical form via ManufacturerAlias map
-  matchPattern String? // "also applies when" regex (RE2 syntax)
-  widgetLayout Json? // Custom MIB tab arrangement; null = default grid
-  createdBy    String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  metrics ManufacturerProfileMetric[]
-  widgets ManufacturerCustomWidget[]
-
-  @@map("manufacturer_profiles")
-}
-
-/// One row per System-tab metric a profile owns (METRIC_KEYS).
-model ManufacturerProfileMetric {
-  id                   String              @id @default(uuid())
-  profileId            String
-  profile              ManufacturerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  metricKey            String
-  defaultSymbol        String?
-  defaultAggregate     String              @default("none") // "none" | "avg" | "sum"
-  defaultLabel         String?
-  defaultParsePattern  String?
-  defaultParseTemplate String?
-  defaultSensorColumns Json?
-  defaultMibId         String?
-  defaultMib           MibFile?            @relation("ManufacturerProfileMetricDefaultMib", fields: [defaultMibId], references: [id], onDelete: SetNull)
-  defaultMibStdKey     String?
-  defaultType          String              @default("scalar") // "scalar" | "double_scalar" | "table"
-  defaultTransform     String?
-  defaultSymbolB       String?
-
-  overrides ManufacturerProfileMetricOverride[]
-
-  @@unique([profileId, metricKey])
-  @@index([defaultMibId])
-  @@map("manufacturer_profile_metrics")
-}
-
-/// Scoped row under a metric: device-type default, per-model exception, or both.
-model ManufacturerProfileMetricOverride {
-  id            String                    @id @default(uuid())
-  metricRowId   String
-  metricRow     ManufacturerProfileMetric @relation(fields: [metricRowId], references: [id], onDelete: Cascade)
-  assetType     String?
-  modelPattern  String?
-  symbol        String
-  aggregate     String                    @default("none")
-  label         String?
-  parsePattern  String?
-  parseTemplate String?
-  sensorColumns Json?
-  mibId         String?
-  mib           MibFile?                  @relation("ManufacturerProfileMetricOverrideMib", fields: [mibId], references: [id], onDelete: SetNull)
-  mibStdKey     String?
-  type          String                    @default("scalar")
-  transform     String?
-  symbolB       String?
-  order         Int                       @default(0)
-
-  @@index([metricRowId, order])
-  @@index([metricRowId, assetType])
-  @@index([mibId])
-  @@map("manufacturer_profile_metric_overrides")
-}
-
-/// Operator-defined custom widget (gauge / line / value / table / state / http).
-model ManufacturerCustomWidget {
-  id             String              @id @default(uuid())
-  profileId      String
-  profile        ManufacturerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  name           String
-  symbol         String?
-  mibId          String?
-  mib            MibFile?            @relation("ManufacturerCustomWidgetMib", fields: [mibId], references: [id])
-  type           String              @default("scalar")
-  widgetType     String
-  httpCheck      Json?
-  credentialId   String?
-  credential     Credential?         @relation("ManufacturerCustomWidgetCredential", fields: [credentialId], references: [id], onDelete: SetNull)
-  transform      String?
-  displayOptions Json                @default("{}")
-  order          Int                 @default(0)
-  modelPattern   String?
-  stateMap       Json?
-  labelSymbol    String?
-  createdBy      String?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-
-  @@index([profileId, order])
-  @@index([mibId])
-  @@index([credentialId])
-  @@map("manufacturer_custom_widgets")
 }

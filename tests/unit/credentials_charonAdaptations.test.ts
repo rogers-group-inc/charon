@@ -6,8 +6,7 @@
  *     (polaris uses re2js, which Charon does not carry);
  *   - credential secrets sealed with Charon's AES-256-GCM envelopes at rest,
  *     opened on reveal, masked at the API, mask round-trip preserving them;
- *   - the MIB-walk decode helpers (verbatim polaris logic, now exported);
- *   - the bundled standard MIBs load from the copied stdMibs/ directory.
+ *   - only the agent-era credential types (winrm / ssh / restapi) are accepted.
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
@@ -22,9 +21,7 @@ import {
 } from "../../src/services/credentials/credentialService.js";
 import { isEncryptedEnvelope } from "../../src/utils/crypto.js";
 import { SECRET_MASK } from "../../src/utils/secretMask.js";
-import { decodeValue, formatTimeTicks, compareIndexSuffix, findSymbolForOid } from "../../src/api/routes/settings/credentials.js";
-import { listStdMibs, getStdMibStructure } from "../../src/services/credentials/stdMibLibrary.js";
-import { snmpVarbindToPrintable } from "../../src/services/credentials/credentialProbeService.js";
+import { validateConfig, createCredential } from "../../src/services/credentials/credentialService.js";
 
 beforeAll(() => {
   process.env.CHARON_DATA_KEY = randomBytes(32).toString("base64");
@@ -66,13 +63,13 @@ describe("safeRegex (Charon engine)", () => {
 
 describe("credential secrets at rest", () => {
   it("seals only the type's secret fields and opens them back", () => {
-    const cfg = { version: "v3", username: "mon", securityLevel: "authPriv", authProtocol: "SHA", authKey: "a-key", privProtocol: "AES", privKey: "p-key" };
-    const sealed = sealSecrets("snmp", cfg);
-    expect(sealed.username).toBe("mon");
-    expect(isEncryptedEnvelope(sealed.authKey)).toBe(true);
-    expect(isEncryptedEnvelope(sealed.privKey)).toBe(true);
+    const cfg = { username: "deploy", privateKey: "a-key", passphrase: "p-key", verifyHostKey: true };
+    const sealed = sealSecrets("ssh", cfg);
+    expect(sealed.username).toBe("deploy");
+    expect(isEncryptedEnvelope(sealed.privateKey)).toBe(true);
+    expect(isEncryptedEnvelope(sealed.passphrase)).toBe(true);
     expect(JSON.stringify(sealed)).not.toContain("a-key");
-    expect(openSecrets("snmp", sealed)).toEqual(cfg);
+    expect(openSecrets("ssh", sealed)).toEqual(cfg);
   });
 
   it("does not double-seal and passes legacy plaintext through on open", () => {
@@ -95,42 +92,18 @@ describe("credential secrets at rest", () => {
     expect(merged).toEqual({ baseUrl: "https://b", apiToken: "real" });
   });
 
-  it("covers exactly polaris's credential types", () => {
-    expect([...CREDENTIAL_TYPES].sort()).toEqual(["http", "restapi", "snmp", "ssh", "winrm"]);
+  it("covers only the agent-era credential types", () => {
+    expect([...CREDENTIAL_TYPES].sort()).toEqual(["restapi", "ssh", "winrm"]);
   });
 });
 
-describe("MIB walk decode helpers", () => {
-  const sym = (name: string, fullOid: string, extra: Record<string, unknown> = {}) => ({ name, fullOid, ...extra }) as any;
-
-  it("names an INTEGER enum and renders TimeTicks", () => {
-    expect(decodeValue("1", sym("ifOperStatus", "1.3.6.1.2.1.2.2.1.8", { enumValues: [{ label: "up", value: 1 }] }), "Integer")).toBe("up(1)");
-    expect(decodeValue("8640000", null, "TimeTicks")).toBe("1d 0h 0m 0s");
-    expect(formatTimeTicks(6100)).toBe("1m 1s");
+describe("retired polaris credential types", () => {
+  it("validateConfig refuses snmp and http", () => {
+    expect(() => validateConfig("snmp" as any, { version: "v2c", community: "public" })).toThrow(/Unknown credential type/);
+    expect(() => validateConfig("http" as any, { authMode: "bearer", apiToken: "t" })).toThrow(/Unknown credential type/);
   });
 
-  it("picks the longest symbol OID prefix and its index suffix", () => {
-    const syms = [sym("ifTable", "1.3.6.1.2.1.2.2"), sym("ifDescr", "1.3.6.1.2.1.2.2.1.2")];
-    expect(findSymbolForOid("1.3.6.1.2.1.2.2.1.2.10", syms)).toEqual({ symbol: syms[1], suffix: "10" });
-    expect(findSymbolForOid("1.3.6.1.4", syms)).toBeNull();
-  });
-
-  it("orders index suffixes numerically", () => {
-    expect(["10", "2", "1.5", "1.10"].sort(compareIndexSuffix)).toEqual(["1.5", "1.10", "2", "10"]);
-  });
-
-  it("prints octet strings as text, else hex", () => {
-    expect(snmpVarbindToPrintable({ type: 4, value: Buffer.from("FortiGate ") })).toBe("FortiGate");
-    expect(snmpVarbindToPrintable({ type: 4, value: Buffer.from([0x00, 0xab]) })).toBe("00 AB");
-  });
-});
-
-describe("bundled standard MIBs", () => {
-  it("load from stdMibs/ and resolve symbols", () => {
-    const keys = listStdMibs().map((m) => m.key);
-    expect(keys.length).toBeGreaterThan(0);
-    const st = getStdMibStructure(keys[0]);
-    expect(st.symbols.length).toBeGreaterThan(0);
-    expect(st.symbols.some((s) => s.fullOid)).toBe(true);
+  it("createCredential refuses them before touching the database", async () => {
+    await expect(createCredential({ name: "x", type: "snmp" as any, config: {} })).rejects.toThrow(/Credential type must be one of: winrm, ssh, restapi/);
   });
 });

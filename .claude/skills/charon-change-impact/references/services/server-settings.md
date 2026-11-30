@@ -129,7 +129,9 @@ present" — keep the public view sending `logoUrl` only when a custom logo is t
 
 ## services/assetTagService.ts
 
-**What it owns:** the `AssetTag` registry + `tagSettings` Setting — NOT the ZTNA `Tag`.
+**What it owns:** the `AssetTag` registry + `tagSettings` Setting — NOT the ZTNA `Tag`. A starter
+set (Ownership / Device Role / Platform / Location / Access Level, all manual) is seeded by
+migration `20261130000016_seed_starter_asset_tags` with `ON CONFLICT (name) DO NOTHING`.
 **Public API:** `listAssetTags`, `createAssetTag`, `updateAssetTag`, `deleteAssetTag`,
 `getTagSettings`, `saveTagSettings`, `previewTagFilter`, `normalizeTagColor`,
 `randomTagColor`, `normalizeTagCondition`, `tagFilterView`, `readPostedTagFilter`,
@@ -155,7 +157,7 @@ preview / apply).
 `isKnownAssetType`, `BUILT_IN_ASSET_TYPES`; types `AssetTypeRow`, `MatchPreviewResult`.
 **Cross-service deps:** `src/utils/assetTypeMatch.ts`.
 **Used by:** `src/api/routes/settings/identification.ts` (`/asset-types`),
-`assetTagService`, `deviceIconService`, `src/services/credentials/assetTypes.ts`.
+`assetTagService`, `deviceIconService`.
 **Invariants:** built-ins (`isBuiltIn` + `isProtected`) cannot be renamed, relabelled or
 deleted; their match rules stay editable. Usage counts are always 0 (no inventory).
 **When changing this:** a built-in change → the migration seed and `BUILT_IN_ASSET_TYPES`;
@@ -201,8 +203,7 @@ DNS-over-HTTPS) that never changes the process's own DNS.
 `refreshOuiDatabase`, `getOuiStatus`, `getOuiOverrides`, `setOuiOverride`, `deleteOuiOverride`,
 `normalizeMacPrefix`, `parseCsv`; type `OuiOverride`.
 **Cross-service deps:** `httpClient` (download from the IEEE registry).
-**Used by:** `src/api/routes/settings/identification.ts` (`/oui*`), `src/jobs/ouiRefresh.ts`,
-`src/services/credentials/manufacturerProfileService.ts`.
+**Used by:** `src/api/routes/settings/identification.ts` (`/oui*`), `src/jobs/ouiRefresh.ts`.
 **Invariants:** overrides take priority over the IEEE map; only the leader refreshes on a
 schedule (rule 5).
 **When changing this:** a format change in the stored map must keep reading the old row.
@@ -386,40 +387,41 @@ the major it was installed with (`charon-tech-lifecycle` → version-pin-invento
 
 ## Credentials tab — `src/services/credentials/`
 
-A self-contained port of polaris's credential store, MIB database and manufacturer profiles.
-Several files carry polaris `src/utils/...` paths in their header comments; they live here.
-Polaris business-rule numbers cited in these files (110, 113, 116, 130, 132, …) are POLARIS
-rules, not Charon's.
+A port of polaris's credential store, trimmed for an agent-based product: only the types
+Charon connects with are kept (WinRM and SSH for agent push deployment, REST API). polaris's
+SNMP / HTTP-check types, MIB database and manufacturer profiles (device polling) are not
+carried; migration `20261130000015_drop_mib_manufacturer_profiles` dropped their tables and any
+`snmp` / `http` credential rows. Polaris business-rule numbers cited in these files (110, 113,
+115, …) are POLARIS rules, not Charon's.
 
 ## services/credentials/credentialService.ts
 
-**What it owns:** the Credentials-tab view of `Credential` (types `snmp`, `winrm`, `ssh`,
-`restapi`, `http`): validation, sealing secrets, masking, ownership stamp.
+**What it owns:** the Credentials-tab view of `Credential` (types `winrm`, `ssh`, `restapi`):
+validation, sealing secrets, masking, ownership stamp.
 **Public API:** `listCredentials`, `getCredential` (`revealSecrets` for server-side probes
 only), `createCredential`, `updateCredential`, `deleteCredential`, `getCredentialUsage` /
-`getCredentialUsageCounts` (empty), `validateConfig`, `validateHttpCheckDefinition`,
-`sealSecrets`, `openSecrets`, `stripSecrets`, `mergeConfigPreservingSecrets`,
-`credentialCanReboot`, `credentialAllowsReboot`, `CREDENTIAL_TYPES`.
+`getCredentialUsageCounts` (empty), `validateConfig`, `sealSecrets`, `openSecrets`,
+`stripSecrets`, `mergeConfigPreservingSecrets`, `credentialCanReboot`,
+`credentialAllowsReboot`, `CREDENTIAL_TYPES`; type `CredentialType`.
 **Cross-service deps:** `src/utils/crypto.ts` (`encryptSecret` / `decryptSecret`),
-`src/utils/secretMask.ts`, `httpCheck.ts`, `src/utils/safeRegex.ts`, `src/utils/trimTrailing.ts`.
-**Used by:** `src/api/routes/settings/credentials.ts`, `manufacturerProfileService`.
+`src/utils/secretMask.ts`, `src/utils/trimTrailing.ts`.
+**Used by:** `src/api/routes/settings/credentials.ts` (the route's Zod type enum is built from
+`CREDENTIAL_TYPES`); `agentDeployService` reads SSH / WinRM rows for push deployment.
 **Invariants:** rule 3a — secrets are AES-256-GCM envelopes at rest, masked on every response,
 preserved when the mask comes back unchanged; rows of any other type (integration-owned) are
 invisible to the tab (filtered list, 404 by id). Ownership: `createdBy` is stamped once at
 create; the route enforces write = own rows, fullwrite = any.
-**When changing this:** a new secret field → `sealSecrets` / `openSecrets` / `stripSecrets`;
-`tests/unit/credentials_*.test.ts`.
+**When changing this:** a new type → `CredentialType`, `SECRET_FIELDS_BY_TYPE`,
+`validateConfig`, `CREDENTIAL_TYPES`, the probe dispatcher and the tab's form; a new secret
+field → `SECRET_FIELDS_BY_TYPE`; `tests/unit/credentials_charonAdaptations.test.ts`.
 
 ## services/credentials/credentialProbeService.ts
 
-**What it owns:** one-shot probes behind Test Connection and the MIB walk (SNMP, WinRM, SSH,
-REST API, HTTP).
-**Public API:** `probeCredentialAgainstHost`, `probeHttp`, `snmpWalkRaw`,
-`snmpVarbindToPrintable`.
-**Cross-service deps:** `net-snmp`, `ssh2`; `src/utils/remoteExec.ts → buildHostVerifier()`
+**What it owns:** one-shot probes behind Test Connection (WinRM, SSH, REST API).
+**Public API:** `probeCredentialAgainstHost`, `PROBE_TIMEOUT_MS`; type `ProbeResult`.
+**Cross-service deps:** `ssh2`; `src/utils/remoteExec.ts → buildHostVerifier()`
 (SshHostKey pins), `src/utils/pinnedTlsAgent.ts → pinnedAgentFor()` (TlsCertPin pins),
-`src/utils/cidr.ts`, `src/utils/trimTrailing.ts`, `digestAuth.ts`, `httpCheck.ts`,
-`oidCompare.ts`.
+`src/utils/cidr.ts`.
 **Used by:** `src/api/routes/settings/credentials.ts`.
 **Invariants:** SSH host keys and the TLS certificate of any unverified HTTPS target are
 verified or pinned on first use in the shared stores (`sshHostKeyService`,
@@ -429,24 +431,15 @@ multicast) — Charon has no asset targets.
 
 ### The rest of the folder
 
-- `mibService.ts` — `MibFile` storage + SMI validation (`parseMib`, `parseMibStructured`,
-  `listMibs`, `getMib`, `createMib`, `deleteMib`, `getMibFacets`).
-- `oidRegistry.ts` — symbol → OID resolver over uploaded + bundled `stdMibs/*.txt`;
-  `stdMibLibrary.ts` — browse/walk for the bundled standard MIBs; `mibParserUtils.ts`.
-- `manufacturerAliasService.ts` — `ManufacturerAlias` CRUD + cache;
-  `manufacturerNormalize.ts` — the pure normalizer (also used by `deviceIconService`).
-- `manufacturerProfileService.ts` — `ManufacturerProfile` / `…Metric` / `…MetricOverride` /
-  `ManufacturerCustomWidget` CRUD + cached resolver; `manufacturerProfilePortabilityService.ts`
-  — export / import a profile as portable JSON (no ids, no secrets, MIBs not bundled).
-- `regexSafety.ts` — guards for operator-supplied regexes alongside `src/utils/safeRegex.ts`.
-- Shared with the integrations (moved to `src/utils/`): `netGuard.ts` — SSRF guard
+- `manufacturerAliasService.ts` — `ManufacturerAlias` CRUD + cache (lazy boot seed on the first
+  alias request); `manufacturerNormalize.ts` — the pure normalizer (also used by
+  `deviceIconService`). The alias card renders on the Identification tab; its routes are served
+  from `src/api/routes/settings/credentials.ts`.
+- `probeTarget.ts` — normalizes / validates the operator-typed Test Connection host.
+- Shared with the integrations (in `src/utils/`): `netGuard.ts` — SSRF guard
   (`resolveAllowedHost`, `guardedLookup`, `assertOutboundHostAllowed`): blocks loopback,
   link-local, unspecified, multicast; RFC1918 stays allowed; judged on the resolved ADDRESS.
-  `safeRegex.ts` — operator regexes compile on `re2js` (linear time). `secretMask.ts`,
-  `cidr.ts`, `trimTrailing.ts` (regex-free trim).
-- Pure helpers: `assetTypes.ts`, `digestAuth.ts`, `hardwareSensors.ts`,
-  `httpCheck.ts`, `modelParse.ts`, `oidCompare.ts`, `probeTarget.ts`,
-  `stateProbes.ts`, `symbolTransforms.ts`.
+  `secretMask.ts`, `cidr.ts`, `trimTrailing.ts` (regex-free trim).
 
 **When changing the folder:** keep it free of imports from the Fortinet pipeline; the routes
 are the only entry point (`src/api/routes/settings/credentials.ts`).

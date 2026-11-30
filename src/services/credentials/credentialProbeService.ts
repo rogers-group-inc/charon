@@ -1,12 +1,13 @@
 /**
  * src/services/credentials/credentialProbeService.ts — the one-shot probes
- * behind Server Settings → Credentials (Test Connection) and the MIB Browse
- * walk. Ported from polaris src/services/monitoringService.ts
- * (probeCredentialAgainstHost, probeSnmp / probeWinRm / probeSsh /
- * probeRestApiCredential / probeHttp, buildSnmpSession, snmpWalkRaw) — the
- * transport code is verbatim apart from:
+ * behind Server Settings → Credentials (Test Connection). Ported from polaris
+ * src/services/monitoringService.ts (probeCredentialAgainstHost, probeWinRm /
+ * probeSsh / probeRestApiCredential) — the transport code is verbatim apart
+ * from:
  *
- *   - no per-host SNMP gate / phase tracing / ICMP (monitor-only machinery);
+ *   - only the credential types an agent-based Charon stores: WinRM and SSH
+ *     (agent push deployment) and REST API. polaris's SNMP / HTTP-check
+ *     probes and the MIB walk are not ported — Charon polls no devices;
  *   - trust-on-first-use pinning (SSH host keys, and the TLS certificate of
  *     any HTTPS endpoint a secret is sent to without a CA check) uses the
  *     shared SshHostKey / TlsCertPin stores, as in polaris. A mismatch refuses
@@ -18,27 +19,11 @@
 import { performance } from "node:perf_hooks";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
-import type { LookupFunction } from "node:net";
-import * as snmp from "net-snmp";
 import { Client as SshClient } from "ssh2";
-import { AppError } from "../../utils/errors.js";
-import { trimTrailing } from "../../utils/trimTrailing.js";
-import { bareHost, isIpv6Address, urlHost } from "../../utils/cidr.js";
+import { bareHost, urlHost } from "../../utils/cidr.js";
 import { buildHostVerifier } from "../../utils/remoteExec.js";
 import { pinnedAgentFor } from "../../utils/pinnedTlsAgent.js";
-import { makeOidMonotonicGuard } from "./oidCompare.js";
-import {
-  type HttpAuthConfig,
-  type HttpCheckConfig,
-  type HttpProbeDiagnostics,
-  MAX_BODY_BYTES,
-  bodyExcerpt,
-  describeHttpTarget,
-  evaluateHttpCheck,
-  resolveHttpTarget,
-  resolveHttpAuthMode,
-} from "./httpCheck.js";
-import { parseDigestChallenge, buildDigestAuthorization, authSchemesOffered, newCnonce } from "./digestAuth.js";
+import type { CredentialType } from "./credentialService.js";
 
 export interface ProbeResult {
   success: boolean;
@@ -50,11 +35,6 @@ export interface ProbeResult {
 
 /** polaris HARDCODED_FLOOR.probeTimeoutMs — the operator-driven test default. */
 export const PROBE_TIMEOUT_MS = 5000;
-/** polaris COLLECTOR_REQUEST_TIMEOUT_MS — per-request timeout for a walk. */
-const COLLECTOR_REQUEST_TIMEOUT_MS = 10_000;
-/** polaris SNMP_WALK_HARD_MAX. */
-export const SNMP_WALK_HARD_MAX = 5000;
-const sysUpTimeOid = "1.3.6.1.2.1.1.3.0";
 
 function finish(startedAt: number, success: boolean, error?: string): ProbeResult {
   const r: ProbeResult = { success, responseTimeMs: Math.max(0, Math.round(performance.now() - startedAt)) };
@@ -70,195 +50,6 @@ function toPositiveInt(v: unknown, fallback: number): number {
 
 // Trust-on-first-use pins: the shared SshHostKey / TlsCertPin stores, via
 // utils/remoteExec.ts → buildHostVerifier() and utils/pinnedTlsAgent.ts → pinnedAgentFor().
-
-// ─── SNMP ────────────────────────────────────────────────────────────────────
-
-function mapSnmpAuthProtocol(value: unknown): unknown {
-  switch (value) {
-    case "MD5":    return snmp.AuthProtocols.md5;
-    case "SHA":    return snmp.AuthProtocols.sha;
-    case "SHA224": return snmp.AuthProtocols.sha224;
-    case "SHA256": return snmp.AuthProtocols.sha256;
-    case "SHA384": return snmp.AuthProtocols.sha384;
-    case "SHA512": return snmp.AuthProtocols.sha512;
-    default: throw new AppError(400, `Unsupported SNMP v3 authProtocol "${String(value)}"`);
-  }
-}
-
-function mapSnmpPrivProtocol(value: unknown): unknown {
-  switch (value) {
-    case "DES":     return snmp.PrivProtocols.des;
-    case "AES":     return snmp.PrivProtocols.aes;
-    case "AES256B": return snmp.PrivProtocols.aes256b;
-    case "AES256R": return snmp.PrivProtocols.aes256r;
-    default: throw new AppError(400, `Unsupported SNMP v3 privProtocol "${String(value)}"`);
-  }
-}
-
-function buildSnmpSession(host: string, config: Record<string, unknown>, timeoutMs?: number): any {
-  const port = toPositiveInt(config.port, 161);
-  const version = config.version === "v3" ? "v3" : "v2c";
-  const effectiveTimeout = (typeof timeoutMs === "number" && timeoutMs > 0) ? timeoutMs : COLLECTOR_REQUEST_TIMEOUT_MS;
-  const transport = isIpv6Address(host) ? "udp6" : "udp4";
-  const s = snmp as any;
-  if (version === "v2c") {
-    return s.createSession(host, String(config.community || ""), {
-      port,
-      transport,
-      version: s.Version2c,
-      timeout: effectiveTimeout,
-      retries: 0,
-    });
-  }
-  const securityLevel = config.securityLevel === "noAuthNoPriv"
-    ? s.SecurityLevel.noAuthNoPriv
-    : config.securityLevel === "authNoPriv"
-      ? s.SecurityLevel.authNoPriv
-      : s.SecurityLevel.authPriv;
-  const user: any = { name: String(config.username || ""), level: securityLevel };
-  if (securityLevel !== s.SecurityLevel.noAuthNoPriv) {
-    user.authProtocol = mapSnmpAuthProtocol(config.authProtocol);
-    user.authKey      = String(config.authKey || "");
-  }
-  if (securityLevel === s.SecurityLevel.authPriv) {
-    user.privProtocol = mapSnmpPrivProtocol(config.privProtocol);
-    user.privKey      = String(config.privKey || "");
-  }
-  return s.createV3Session(host, user, {
-    port,
-    transport,
-    version: s.Version3,
-    timeout: effectiveTimeout,
-    retries: 0,
-  });
-}
-
-async function probeSnmp(host: string, config: Record<string, unknown>, timeoutMs: number): Promise<ProbeResult> {
-  return new Promise<ProbeResult>((resolve) => {
-    const start = performance.now();
-    let resolved = false;
-    let session: any;
-    const finishOnce = (r: ProbeResult) => {
-      if (resolved) return;
-      resolved = true;
-      try { session?.close?.(); } catch { /* ignore */ }
-      resolve(r);
-    };
-    const timer = setTimeout(() => finishOnce(finish(start, false, "SNMP timed out")), timeoutMs);
-    try {
-      session = buildSnmpSession(host, config, timeoutMs);
-      session.on("error", (err: Error) => finishOnce(finish(start, false, err?.message || "SNMP error")));
-      session.get([sysUpTimeOid], (err: Error | null, varbinds: any[]) => {
-        clearTimeout(timer);
-        if (err) return finishOnce(finish(start, false, err.message || "SNMP get failed"));
-        if (!varbinds || varbinds.length === 0) return finishOnce(finish(start, false, "SNMP returned no varbinds"));
-        const vb = varbinds.find((v) => String(v?.oid) === sysUpTimeOid) ?? varbinds[0];
-        if ((snmp as any).isVarbindError(vb)) return finishOnce(finish(start, false, (snmp as any).varbindError(vb)));
-        finishOnce(finish(start, true));
-      });
-    } catch (err: any) {
-      clearTimeout(timer);
-      finishOnce(finish(start, false, err?.message || "SNMP setup failed"));
-    }
-  });
-}
-
-export interface SnmpWalkRow {
-  oid: string;
-  type: string;
-  value: string;
-}
-
-export interface SnmpWalkResult {
-  rows: SnmpWalkRow[];
-  truncated: boolean;
-  durationMs: number;
-}
-
-function walkLoopError(baseOid: string, prevOid: string, oid: string): AppError {
-  return new AppError(
-    502,
-    `SNMP walk of ${baseOid} aborted: agent returned a non-increasing OID (${oid} after ${prevOid}) — ` +
-    `the device's SNMP agent is stuck in a GETNEXT/GETBULK loop instead of advancing. ` +
-    `Try an SNMP v1 credential (avoids GETBULK) or a device firmware update.`,
-  );
-}
-
-function snmpTypeName(t: unknown): string {
-  if (typeof t !== "number") return "Unknown";
-  return ((snmp as any).ObjectType as Record<number, string>)[t] || `Type(${t})`;
-}
-
-/** Printable form of one varbind (polaris snmpVarbindToPrintable). Exported for tests. */
-export function snmpVarbindToPrintable(vb: { type: number; value: unknown }): string {
-  const t = vb.type;
-  const v = vb.value;
-  if (v == null) return "";
-  if (Buffer.isBuffer(v)) {
-    if (t === (snmp as any).ObjectType.IpAddress && v.length === 4) {
-      return `${v[0]}.${v[1]}.${v[2]}.${v[3]}`;
-    }
-    const text = v.toString("utf8");
-    if (/^[\x09\x0a\x0d\x20-\x7e]*$/.test(text)) return trimTrailing(text, " ");
-    return v.toString("hex").match(/.{1,2}/g)?.join(" ").toUpperCase() || "";
-  }
-  if (typeof v === "bigint") return v.toString();
-  return String(v);
-}
-
-/** Operator-facing snmpwalk (MIB Browse → Walk). Hard-capped at SNMP_WALK_HARD_MAX rows. */
-export async function snmpWalkRaw(
-  host: string,
-  config: Record<string, unknown>,
-  baseOid: string,
-  maxRows: number,
-): Promise<SnmpWalkResult> {
-  const cap = Math.max(1, Math.min(maxRows | 0, SNMP_WALK_HARD_MAX));
-  const start = Date.now();
-  const session = buildSnmpSession(host, config);
-  session.on?.("error", () => {});
-  try {
-    return await new Promise<SnmpWalkResult>((resolve, reject) => {
-      const rows: SnmpWalkRow[] = [];
-      const guard = makeOidMonotonicGuard();
-      let truncated = false;
-      let done = false;
-      const end = (err?: Error) => {
-        if (done) return;
-        done = true;
-        if (err) reject(err);
-        else resolve({ rows, truncated, durationMs: Date.now() - start });
-      };
-      try {
-        session.subtree(
-          baseOid,
-          20, // maxRepetitions
-          (varbinds: any[]) => {
-            for (const vb of varbinds) {
-              if ((snmp as any).isVarbindError(vb)) continue;
-              if (typeof vb.oid !== "string") continue;
-              if (!guard.advance(vb.oid)) {
-                end(walkLoopError(baseOid, guard.last()!, vb.oid));
-                return true;
-              }
-              rows.push({ oid: vb.oid, type: snmpTypeName(vb.type), value: snmpVarbindToPrintable(vb) });
-              if (rows.length >= cap) {
-                truncated = true;
-                end();
-                return true;
-              }
-            }
-          },
-          (err?: Error) => end(err),
-        );
-      } catch (err: any) {
-        end(err);
-      }
-    });
-  } finally {
-    try { session.close?.(); } catch { /* ignore */ }
-  }
-}
 
 // ─── WinRM / SSH / REST API ──────────────────────────────────────────────────
 
@@ -411,198 +202,22 @@ async function probeRestApiCredential(config: Record<string, unknown>, start: nu
   });
 }
 
-// ─── HTTP check ──────────────────────────────────────────────────────────────
-
-interface RawHttpExchange {
-  statusCode: number;
-  wwwAuthenticate: string | null;
-  contentType: string | null;
-  body: string;
-  truncated: boolean;
-}
-
-/**
- * One GET against the target, up/down by status code and optionally a string
- * the body must carry (utils/httpCheck.ts evaluateHttpCheck). Redirects are
- * never followed; the body is capped at MAX_BODY_BYTES; Digest is answered
- * exactly once. `auth` is the http Credential; `config` the check definition.
- */
-export async function probeHttp(
-  host: string,
-  config: Record<string, unknown>,
-  start: number,
-  timeoutMs: number,
-  out?: { diag?: HttpProbeDiagnostics },
-  auth?: Record<string, unknown> | null,
-  lookup?: LookupFunction,
-): Promise<ProbeResult> {
-  const cfg = config as HttpCheckConfig;
-  const authCfg = (auth || {}) as HttpAuthConfig;
-  const target = resolveHttpTarget(cfg, null);
-  const reqFn = target.useHttps ? httpsRequest : httpRequest;
-  const authMode = resolveHttpAuthMode(authCfg);
-  // A check that sends a password or token over TLS without a CA check sends
-  // it only to the pinned certificate. An unauthenticated check is left alone.
-  const pinned = target.useHttps && cfg.verifyTls !== true && authMode !== "none";
-
-  const issueOnce = (
-    extraAuth: string | null,
-    perRequestTimeoutMs: number,
-  ): Promise<{ exchange?: RawHttpExchange; error?: string }> => {
-    const headers: Record<string, string> = { "Accept": "*/*" };
-    if (extraAuth) headers["Authorization"] = extraAuth;
-    return new Promise((resolve) => {
-      let settled = false;
-      const settle = (r: { exchange?: RawHttpExchange; error?: string }) => {
-        if (settled) return;
-        settled = true;
-        resolve(r);
-      };
-      const req = reqFn({
-        hostname: host,
-        port:     target.port,
-        path:     target.path,
-        method:   "GET",
-        headers,
-        rejectUnauthorized: cfg.verifyTls === true,
-        ...(pinned ? { agent: pinnedAgentFor(host, target.port) } : {}),
-        ...(lookup ? { lookup } : {}),
-        timeout:  perRequestTimeoutMs,
-      } as any, (res) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        let truncated = false;
-        const done = () => {
-          const wa = res.headers?.["www-authenticate"] as string | string[] | undefined;
-          const ctype = res.headers?.["content-type"];
-          settle({
-            exchange: {
-              statusCode:      res.statusCode || 0,
-              wwwAuthenticate: Array.isArray(wa) ? wa.join(", ") : typeof wa === "string" ? wa : null,
-              contentType:     typeof ctype === "string" ? ctype : null,
-              body:            Buffer.concat(chunks).toString("utf8"),
-              truncated,
-            },
-          });
-        };
-        res.on("data", (chunk: Buffer) => {
-          if (truncated) return;
-          size += chunk.length;
-          if (size >= MAX_BODY_BYTES) {
-            truncated = true;
-            chunks.push(chunk.subarray(0, Math.max(0, MAX_BODY_BYTES - (size - chunk.length))));
-            try { res.destroy(); } catch { /* ignore */ }
-            try { req.destroy(); } catch { /* ignore */ }
-            done();
-            return;
-          }
-          chunks.push(chunk);
-        });
-        res.on("end", done);
-        res.on("error", (err: any) => settle({ error: err?.message || "HTTP response error" }));
-      });
-      req.on("timeout", () => { try { req.destroy(); } catch { /* ignore */ } settle({ error: "HTTP check timed out" }); });
-      req.on("error",   (err) => settle({ error: err.message || "HTTP check error" }));
-      req.end();
-    });
-  };
-
-  // Bearer and Basic are computable up front; Digest needs the challenge.
-  let preAuth: string | null = null;
-  if (authMode === "bearer" && typeof authCfg.apiToken === "string" && authCfg.apiToken) {
-    preAuth = "Bearer " + authCfg.apiToken;
-  } else if (authMode === "basic" &&
-             typeof authCfg.username === "string" && authCfg.username &&
-             typeof authCfg.password === "string" && authCfg.password) {
-    preAuth = "Basic " + Buffer.from(`${authCfg.username}:${authCfg.password}`).toString("base64");
-  }
-
-  const first = await issueOnce(preAuth, timeoutMs);
-  if (first.error || !first.exchange) return finish(start, false, first.error || "HTTP check failed");
-
-  let exchange = first.exchange;
-  let digestNegotiated = false;
-  let authNote: string | null = null;
-
-  if (authMode === "digest" && exchange.statusCode === 401) {
-    const challenge = parseDigestChallenge(exchange.wwwAuthenticate);
-    if (!challenge) {
-      const offered = authSchemesOffered(exchange.wwwAuthenticate);
-      authNote = offered.length
-        ? `Device requested ${offered.join("/")} auth, not Digest`
-        : "Device returned 401 with no Digest challenge";
-    } else {
-      try {
-        const authz = buildDigestAuthorization({
-          challenge,
-          username: String(authCfg.username || ""),
-          password: String(authCfg.password || ""),
-          method:   "GET",
-          uri:      target.path,
-          cnonce:   newCnonce(),
-          nc:       1,
-        });
-        const remaining = Math.max(1000, Math.round(timeoutMs - (performance.now() - start)));
-        const second = await issueOnce(authz, remaining);
-        if (second.error || !second.exchange) return finish(start, false, second.error || "HTTP check failed");
-        exchange = second.exchange;
-        digestNegotiated = true;
-      } catch (err: any) {
-        authNote = err?.message || "Digest authentication failed";
-      }
-    }
-  }
-
-  const outcome = evaluateHttpCheck({
-    statusCode: exchange.statusCode,
-    body:       exchange.body,
-    config:     cfg,
-    truncated:  exchange.truncated,
-  });
-
-  if (out) {
-    const ex = bodyExcerpt(exchange.body);
-    const offered = authSchemesOffered(exchange.wwwAuthenticate ?? first.exchange.wwwAuthenticate);
-    out.diag = {
-      url:                describeHttpTarget(host, target),
-      statusCode:         exchange.statusCode,
-      contentType:        exchange.contentType,
-      bytesRead:          Buffer.byteLength(exchange.body),
-      bodyTruncatedAtCap: exchange.truncated,
-      excerpt:            ex.text,
-      excerptTruncated:   ex.truncated,
-      matched:            outcome.matched,
-      authRequested:      offered.length ? offered : null,
-      digestNegotiated,
-    };
-  }
-
-  if (!outcome.ok) return finish(start, false, authNote ? `${outcome.error} — ${authNote}` : outcome.error);
-  return finish(start, true);
-}
-
 /**
  * Run a one-shot probe against `host` with the given credential type +
- * config, writing nothing but trust-on-first-use pins. `check` is the HTTP
- * check definition (http only); `lookup` the netGuard lookup for a typed host.
+ * config, writing nothing but trust-on-first-use pins.
  */
 export async function probeCredentialAgainstHost(
   host: string,
-  type: "snmp" | "winrm" | "ssh" | "restapi" | "http",
+  type: CredentialType,
   config: Record<string, unknown>,
-  out?: { diag?: HttpProbeDiagnostics },
-  check?: Record<string, unknown> | null,
-  lookup?: LookupFunction,
 ): Promise<ProbeResult> {
   const start = performance.now();
   if (!host && type !== "restapi") return finish(start, false, "Host is required");
   const timeoutMs = PROBE_TIMEOUT_MS;
   try {
-    if (type === "snmp")    return await probeSnmp(host, config, timeoutMs);
     if (type === "winrm")   return await probeWinRm(host, config, start, timeoutMs);
     if (type === "ssh")     return await probeSsh(host, config, start, timeoutMs);
     if (type === "restapi") return await probeRestApiCredential(config, start, timeoutMs);
-    if (type === "http")    return await probeHttp(host, check || {}, start, timeoutMs, out, config, lookup);
     return finish(start, false, `Unsupported credential type "${String(type)}"`);
   } catch (err: any) {
     return finish(start, false, err?.message || "Probe failed");

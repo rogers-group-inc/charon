@@ -100,8 +100,11 @@ dependency demands it.
 - `pg`, `prisma`, `express` and other npm dependency ranges — Dependabot's job
   (dependency-audit.md), except when a major is architectural (Prisma 7's driver-adapter model,
   Express 5's route syntax): those get a playbook entry before they move.
-- GitHub Actions majors (`actions/checkout`, `actions/setup-node`, `github/codeql-action`,
-  `docker/*`) — Dependabot's `github-actions` ecosystem. Move one action's major across every
-  workflow at once (grep `uses:` in `.github/workflows/`), including workflows added after the
-  Dependabot PR was opened.
+- GitHub Actions (`actions/checkout`, `actions/setup-node`, `docker/*`) — Dependabot's
+  `github-actions` ecosystem. GitHub-owned `actions/*` ride a major tag; **third-party actions
+  (`docker/*`) are pinned to a full commit SHA with a `# vX.Y.Z` comment** (CodeQL
+  `actions/unpinned-tag`, and the job that holds the GHCR push token) — Dependabot updates the
+  SHA and the comment together. Move one action across every workflow at once (grep `uses:` in
+  `.github/workflows/`), including workflows added after the Dependabot PR was opened. CodeQL
+  itself has no workflow: it is GitHub default setup (dependency-audit.md).
 - `agent/VERSION` and `package.json` `version` — the app's own versions, not the runtime's.

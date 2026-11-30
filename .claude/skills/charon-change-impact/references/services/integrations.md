@@ -169,7 +169,10 @@ types `FmgActivitySnapshot`, `FmgActivityReadout`.
 **Cross-service deps:** `fmgWorker`, Prisma `Setting`, `utils/role → getRole()`.
 **Used by:** `src/app.ts → startConsumers()` (worker / enforcer processes start the
 heartbeat), `GET /integrations/:id/fmg-activity`.
-**Invariants:** the web role never holds worker instances — it reads the snapshot only.
+**Invariants:** the web role never holds worker instances — it reads the snapshot only. The
+`integrations` map is keyed by integration id and the route's `:id` reaches the read, so it is
+built with `Object.fromEntries` (never `obj[id] = …`) and read with `Object.hasOwn` — an id like
+`__proto__` or `toString` must neither rewrite the prototype nor resolve to an inherited member.
 
 ---
 

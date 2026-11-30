@@ -42,14 +42,17 @@ export interface FmgActivityReadout extends FmgWorkerActivity {
 }
 
 function buildSnapshot(): FmgActivitySnapshot {
-  const integrations: Record<string, FmgWorkerActivity> = {};
-  for (const w of getAllFmgWorkers()) {
-    integrations[w.integrationId] = {
+  // Object.fromEntries defines own data properties, so no integration id (even
+  // "__proto__") can write through to Object.prototype — unlike obj[id] = …
+  // (CodeQL js/remote-property-injection). A plain object keeps the Prisma Json
+  // write unchanged.
+  const integrations: Record<string, FmgWorkerActivity> = Object.fromEntries(
+    getAllFmgWorkers().map((w) => [w.integrationId, {
       proxyInFlightLabel: w.proxyInFlightLabel,
       proxyQueueDepth: w.proxyQueueDepth,
       nativeInFlightCount: w.nativeInFlightCount,
-    };
-  }
+    }]),
+  );
   return {
     updatedAt: new Date().toISOString(),
     role: getRole(),
@@ -112,7 +115,10 @@ export async function getFmgActivityForIntegration(
     };
   }
   const snap = row.value as unknown as FmgActivitySnapshot;
-  const slice = snap.integrations?.[integrationId];
+  // Own keys only: an id like "__proto__" or "toString" must not read the prototype.
+  const slice = snap.integrations && Object.hasOwn(snap.integrations, integrationId)
+    ? snap.integrations[integrationId]
+    : undefined;
   const updatedAt = snap.updatedAt ?? null;
   const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : null;
   const fresh = ageMs !== null && ageMs <= STALENESS_MS;

@@ -4,6 +4,7 @@ import request from "supertest";
 import {
   agentLoginLimiter,
   adminActionLimiter,
+  loginLimiter,
   passwordChangeLimiter,
   totpCodeLimiter,
   passkeyCeremonyLimiter,
@@ -46,6 +47,30 @@ describe("agentLoginLimiter", () => {
     expect(a.slice(0, 10).every((s) => s === 200)).toBe(true);
     expect(a[10]).toBe(429);
     expect((await hit(app, "ep-b", 1))[0]).toBe(200);
+  });
+});
+
+describe("loginLimiter", () => {
+  it("limits the login prefix but skips the forced password-change step", async () => {
+    // Mounted exactly as src/app.ts mounts it: on the prefix, with no wrapper.
+    const app = express();
+    app.use("/api/v1/auth/login", loginLimiter);
+    app.post("/api/v1/auth/login", (_req, res) => { res.json({ ok: true }); });
+    app.post("/api/v1/auth/login/totp", (_req, res) => { res.json({ ok: true }); });
+    app.post("/api/v1/auth/login/password-change", (_req, res) => { res.json({ ok: true }); });
+
+    // password-change has its own limiter, so it never spends a login slot.
+    for (let i = 0; i < 12; i++) {
+      expect((await request(app).post("/api/v1/auth/login/password-change")).status).toBe(200);
+    }
+    // The other steps share one bucket: 10 allowed, the 11th is refused.
+    const codes: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      codes.push((await request(app).post(i % 2 ? "/api/v1/auth/login/totp" : "/api/v1/auth/login")).status);
+    }
+    expect(codes.slice(0, 10).every((s) => s === 200)).toBe(true);
+    expect(codes[10]).toBe(429);
+    expect((await request(app).post("/api/v1/auth/login/password-change")).status).toBe(200);
   });
 });
 

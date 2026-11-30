@@ -19,12 +19,19 @@ export function makeRateLimiter(opts: { windowMs: number; max: number; message: 
   });
 }
 
+// Mounted on the /api/v1/auth/login prefix, so it covers the password, TOTP and
+// passkey-second-factor steps. The forced password-change step is skipped here
+// because it carries its own passwordChangeLimiter. The skip lives in the
+// limiter (not in a wrapper at the mount) so the limiter is the mounted
+// middleware itself — static analysis (CodeQL js/missing-rate-limiting) only
+// recognises a limiter passed directly.
 export const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many login attempts. Please try again in 15 minutes." },
+  skip: (req) => req.path === "/password-change",
 });
 
 // Auth-code guessing surfaces (TOTP confirm / disable): mirror the login limiter.

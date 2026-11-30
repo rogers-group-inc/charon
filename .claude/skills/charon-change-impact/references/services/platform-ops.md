@@ -33,7 +33,7 @@ drift hash).
 live config. `{{SSL_PROTOCOLS_LIST}}` only ever renders TLSv1.3 (validation refuses 1.2); a
 disabled control renders as a comment line.
 **When changing this:** a new token → the template, the renderer, `proxyConfigService` and the
-`sed` defaults in `deploy/install-rhel.sh` (charon-deploy → cross-cutting-deployment.md).
+`sed` defaults in `deploy/install-rhel.sh` (`deploy` skill → cross-cutting-deployment.md).
 
 ---
 

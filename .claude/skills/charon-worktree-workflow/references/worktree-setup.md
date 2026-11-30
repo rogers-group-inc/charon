@@ -14,9 +14,22 @@ it. Then, before the first edit:
 that this worktree is in use, so write `WORKLOCK` immediately and delete it only when the
 work is committed.
 
-If `EnterWorktree name=<slug>` errors on a drive-letter case mismatch (`c:/` vs `C:/`), the
-worktree has usually been created anyway — check `git worktree list` and enter it with
-`EnterWorktree path=<path>`.
+If `EnterWorktree name=<slug>` errors on a drive-letter case mismatch (`c:/` vs `C:/`, or
+`d:/` vs `D:/` on whichever drive the checkout lives), the worktree has usually been created
+anyway — check `git worktree list` and enter it with `EnterWorktree path=<path>`, giving the
+drive letter in uppercase.
+
+The same mismatch breaks vitest: run from a lowercase-drive cwd, `npx vitest run` fails every
+file with `Vitest failed to find the runner` and runs 0 tests (the module loads twice, once per
+spelling). Run it from the uppercase path. Separately, from PowerShell on Windows `bash` can
+resolve to the WSL launcher (`C:\Windows\system32\bash.exe`), and the bash-driven cases in
+`tests/unit/remoteStaging.test.ts` then fail with exit 127 — put Git Bash (`usr\bin` and
+`bin` under the Git install) first on `PATH`. Neither failure is caused by the change under test.
+
+A checkout copied to a new path keeps its worktrees wired to the OLD one (each worktree's
+`.git` file and the repo's `.git/worktrees/*/gitdir` hold absolute paths) — commits made there
+land in the old repository. Run `git worktree repair <each worktree path>` from the new main
+checkout, then confirm `git worktree list` shows only new paths.
 
 ## Making the worktree usable
 

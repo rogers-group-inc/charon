@@ -13,7 +13,7 @@ description: "Charon session workflow: start every task in its own git worktree 
 2. **Finishing = delete `WORKLOCK`, then commit everything in the worktree.** That
    end-of-work commit does not wait for approval (run `/charon-docs-sync` first). Merging to
    main and pushing happen only when the user says "merge" / "push" — or invokes
-   `/charon-deploy`, which is docs-sync → deploy audit → commit → merge → push as one pipeline
+   `/deploy`, which is docs-sync → deploy audit → commit → merge → push as one pipeline
    and is itself the go-ahead for the last two. It merges and cleans up only the chat's own
    worktree — never a menu of the others.
 3. **A dev environment = `DEVLOCK` at the worktree root + one podman stack per worktree.**
@@ -60,7 +60,7 @@ A test that fails in a fresh worktree is the missing client until proved otherwi
 
 ## End of a task (short form)
 
-One-command form: `/charon-deploy` does everything below and carries on through merge and
+One-command form: `/deploy` does everything below and carries on through merge and
 push. The steps stay here for a commit made outside that pipeline.
 
 ```
@@ -92,11 +92,11 @@ Report the branch name and say the worktree is ready to merge. Do not merge or p
 
 ## "push" (short form; full steps in push-protocol.md)
 
-1. Run `/charon-deploy`'s deployment-surface audit; stage fixes as their own commit (skipped
-   when this push is the last stage of `/charon-deploy` — its audit already ran in the worktree).
+1. Run `/deploy`'s deployment-surface audit; stage fixes as their own commit (skipped
+   when this push is the last stage of `/deploy` — its audit already ran in the worktree).
 2. `git push origin main`.
 3. For each worktree merged in this session (plus any `worktree-*` branch already fully merged,
-   `git branch --merged main` — but under `/charon-deploy` only the chat's own): refuse if a lock
+   `git branch --merged main` — but under `/deploy` only the chat's own): refuse if a lock
    file is present; check for directory junctions; `podman compose -p charon-<slug> down -v` if a
    stack lingers; `git worktree remove <path>`; `git branch -d worktree-<slug>`. Report what was
    removed.
@@ -110,5 +110,5 @@ that is the first time a unit of work is legible as one diff rather than a strin
 and cleaning up on push, not on merge, leaves a merged worktree inspectable until the code has
 actually left the machine.
 
-Related: `charon-docs-sync` (the commit-time review), `charon-deploy` (the release pipeline),
+Related: `charon-docs-sync` (the commit-time review), `deploy` (the release pipeline),
 `charon-business-rules` (`npm run rules:next` before citing a new rule number).

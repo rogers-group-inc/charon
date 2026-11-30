@@ -1,6 +1,6 @@
 ---
 name: charon-docs-sync
-description: "Pre-commit documentation review for Charon: which skill reference file each kind of change must update (new Prisma model or column, service, job, route or gate, permission key, util, env var, charon_* metric, pg-boss queue, integration type, agent protocol change, Fortinet enforcement behaviour, business rule, UI canonical, deploy artifact, version pin, the session workflow itself), the skill-authoring constraints, and what each npm run check:docs failure means. Run /charon-docs-sync before an end-of-work commit made outside /charon-deploy and after check:docs fails; /charon-deploy runs this review itself as its first step."
+description: "Pre-commit documentation review for Charon: which skill reference file each kind of change must update (new Prisma model or column, service, job, route or gate, permission key, util, env var, charon_* metric, pg-boss queue, integration type, agent protocol change, Fortinet enforcement behaviour, business rule, UI canonical, deploy artifact, version pin, the session workflow itself), the skill-authoring constraints, and what each npm run check:docs failure means. Run /charon-docs-sync before an end-of-work commit made outside /deploy and after check:docs fails; /deploy runs this review itself as its first step."
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## The procedure (before the end-of-work commit)
 
-`/charon-deploy` runs this procedure as step 1 of its release pipeline, over the whole branch,
+`/deploy` runs this procedure as step 1 of its release pipeline, over the whole branch,
 before its deploy audit, commit, merge and push. Invoke it on its own only for a commit made
 outside that pipeline, or after `check:docs` fails.
 
@@ -42,7 +42,7 @@ The full table, with the files each row names, is
 | UI pattern / page / nav gate | `charon-ui-canon` |
 | agent protocol / pins / build | `charon-agent` |
 | enforcement / tag pipeline / integration type | `charon-enforcement`; `cross-cutting/fortinet-ownership.md` |
-| env var / deploy artifact / role | `charon-deploy` → env-vars.md / cross-cutting-deployment.md |
+| env var / deploy artifact / role | `deploy` → env-vars.md / cross-cutting-deployment.md |
 | version pin / EOL date | `charon-tech-lifecycle` |
 | business rule | `charon-business-rules` |
 | the session workflow | `charon-worktree-workflow` + CLAUDE.md "Session workflow" |

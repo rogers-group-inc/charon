@@ -181,8 +181,9 @@ app.use((req, res, next) => {
 
 // ─── Rate limiting on unauthenticated surfaces ──────────────────────────────────
 // Prefix match: covers the password, TOTP and passkey-second-factor steps. The
-// forced password-change step carries its own passwordChangeLimiter.
-app.use("/api/v1/auth/login", (req, res, next) => (req.path === "/password-change" ? next() : loginLimiter(req, res, next)));
+// forced password-change step is skipped inside loginLimiter (it carries its own
+// passwordChangeLimiter).
+app.use("/api/v1/auth/login", loginLimiter);
 app.use("/api/v1/agents/enroll", enrollLimiter);
 
 // Protect dashboard pages — redirect unauthenticated users to login.

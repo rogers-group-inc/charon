@@ -106,7 +106,9 @@ Two more exemptions:
 
 ## Rate limits (`src/api/middleware/rateLimits.ts`)
 
-`loginLimiter` (15 min / 10) on the `/api/v1/auth/login` prefix (except `/password-change`); `enrollLimiter` (10 min / 30) on
+`loginLimiter` (15 min / 10) on the `/api/v1/auth/login` prefix; it skips `/password-change` through
+its own `skip` option, never a wrapper lambda at the mount — CodeQL only recognises a limiter
+passed to `app.use` directly, and the wrapper raised `js/missing-rate-limiting`. `enrollLimiter` (10 min / 30) on
 `/api/v1/agents/enroll` — both mounted with `app.use` in `src/app.ts`, so they are invisible
 from the route file. `makeRateLimiter()` builds others — the first-run wizard's `setupActionLimiter` (15 min / 30) in
 `src/setup/setupRoutes.ts` guards its test-connection and finalize routes.

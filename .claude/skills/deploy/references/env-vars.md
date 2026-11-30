@@ -42,7 +42,6 @@ a disagreement. Values shown are placeholders or defaults — never real secrets
 | Variable | Default | Meaning |
 |---|---|---|
 | `CHARON_NGINX_APPLY_SCRIPT` | `/opt/charon/deploy/scripts/charon-nginx-apply.sh` | the sudo nginx apply wrapper (`src/services/nginxApplyService.ts`); must match the sudoers line `deploy/install-rhel.sh` writes |
-| `CHARON_CHRONY_APPLY_SCRIPT` | `/opt/charon/deploy/scripts/charon-chrony-apply.sh` | the sudo chrony apply wrapper (`src/services/ntpService.ts`); must match its sudoers line |
 
 ## High availability
 

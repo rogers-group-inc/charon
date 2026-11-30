@@ -30,9 +30,9 @@ sidebar Logout.
   `formatShortDateTime`.
 - It caches the account's zone in localStorage under `charon-timezone`, and `Charon.init()` corrects
   that cache from `/auth/me`.
-- Every absolute timestamp goes through `formatDateTime`, or spreads `timeZoneOpts()`.
-- Server-clock displays (NTP's current server time, Maintenance's `formatLocalTime`) deliberately
-  do not.
+- Every absolute timestamp goes through `formatDateTime`, or spreads `timeZoneOpts()` (as
+  Maintenance's `formatLocalTime` does). There is no server-clock display or server timezone
+  override — the Time & NTP tab was removed.
 
 `Charon.logout()`
 signs out (SAML sessions via `/auth/saml/logout`, following the IdP's single-logout URL) and

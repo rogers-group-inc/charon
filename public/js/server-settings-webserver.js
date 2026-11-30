@@ -263,7 +263,7 @@ function renderCertsTab(container) {
   // outbound SSH host keys and TLS certificates: agent push deployment over
   // SSH / WinRM, FortiGate / FortiManager with SSL verification off). The
   // summary + slide-over is the shared pinned-tls-certs.js module, also
-  // mounted on the Maintenance tab's SSH Deployment card.
+  // mounted on the SSH Deployment card (Integrations → Agents).
   var pinsCardHtml =
     '<div class="settings-card">' +
       '<h4>Pinned Server Identities</h4>' +

@@ -23,15 +23,18 @@
         <div class="page-header-actions" id="page-header-actions"></div>
       </div>
 
-      <!-- Folder tabs over one page-sized card (polaris's Integrations layout,
-           styles.css "Folder CARD"). One tab today; the strip is where a second
-           panel slots in. -->
+      <!-- Folder tabs over one page-sized card holding both tabs' panels
+           (polaris's Integrations layout, styles.css "Folder CARD"). The Agents
+           tab is shown by integrations.js only when the caller can read one of
+           its sections (CharonAgentCards.anyVisible). -->
       <div class="table-head-row folder-head-card">
         <div class="page-tabs page-tabs-glass" id="integration-tabs">
           <button class="page-tab active" data-tab="integrations">Integrations</button>
+          <button class="page-tab" data-tab="agents" style="display:none">Agents</button>
         </div>
-        <!-- + Add Integration sits at the card's top right (polaris). -->
-        <div class="table-head-controls">
+        <!-- + Add Integration sits at the card's top right (polaris); shown on
+             the Integrations tab only (folder-tabs.js reads data-head-for). -->
+        <div class="table-head-controls" data-head-for="integrations">
           <button class="btn btn-primary" id="btn-add-integration" style="display:none">+ Add Integration</button>
         </div>
       </div>
@@ -45,6 +48,11 @@
           <p class="empty-state">Loading...</p>
         </div>
       </div>
+      <div class="page-tab-panel" id="tab-agents">
+        <!-- Charon Agent + SSH Deployment cards (agent-cards.js), rendered on
+             first open of the tab. -->
+        <div id="agent-cards-slot"></div>
+      </div>
       </div>
       </div>
     </main>
@@ -57,6 +65,12 @@
   <script src="/js/app.js"></script>
   <span id="polaris-nav-ready" hidden></span>
   <script src="/js/row-menu.js"></script>
+  <!-- Agents tab: the bridge supplies the port-layer globals the three agent
+       modules call (agent-tab-bridge.js header). -->
+  <script src="/js/agent-tab-bridge.js"></script>
+  <script src="/js/pinned-tls-certs.js"></script>
+  <script src="/js/agent-ssh-onboarding.js"></script>
+  <script src="/js/agent-cards.js"></script>
   <script src="/js/integrations.js"></script>
 </body>
 </html>

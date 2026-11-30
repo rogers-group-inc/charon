@@ -40,8 +40,8 @@ icon step writes into the tree).
 ## Distribution
 
 Built installers are dropped under `data/agents/<version>/` with a `manifest.json`
-(`{ version, files: [{ platform, arch, filename, sha256 }] }`). The Maintenance tab lists and
-serves them (`src/services/agentDistService.ts`); only files named in the manifest are served —
+(`{ version, files: [{ platform, arch, filename, sha256 }] }`). The Charon Agent card (Integrations → Agents) lists them and the
+Maintenance route serves them (`src/services/agentDistService.ts`); only files named in the manifest are served —
 no path traversal. (`manifest.json` sits at `data/agents/manifest.json`; the installers under
 `data/agents/<version>/`.)
 
@@ -64,6 +64,6 @@ manager over the pinned SSH or WinRM transport, then:
 
 Every install drops the enrollment preseed (a single-use, 10-minute code; root / SYSTEM-only).
 Upgrade is the same install without a preseed. Uninstall runs the package's own removal and
-revokes the bearer. The SSH Deployment card (Server Settings) generates the deployment keypair
+revokes the bearer. The SSH Deployment card (Integrations → Agents) generates the deployment keypair
 and the onboarding scripts that make hosts reachable; Intune publishing ships the Windows pair
 as an unassigned Remediation.

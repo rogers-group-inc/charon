@@ -1,76 +1,14 @@
 /**
- * Pure logic behind Server Settings → Time & NTP and → Customization
- * (ntpService, brandingService, rebootSettingsService). Ported from polaris's
+ * Pure logic behind Server Settings → Customization
+ * (brandingService, rebootSettingsService). Ported from polaris's
  * branding / reboot-settings tests where they apply.
  */
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("../../src/db.js", () => ({ prisma: {} }));
 
-const ntp = await import("../../src/services/ntpService.js");
 const brand = await import("../../src/services/brandingService.js");
 const reboot = await import("../../src/services/rebootSettingsService.js");
-
-describe("ntpService", () => {
-  it("accepts hostnames and IP literals, rejects anything else", () => {
-    for (const ok of ["pool.ntp.org", "time.google.com.", "10.0.0.1", "2001:db8::1", "ntp1"]) {
-      expect(ntp.isValidNtpServer(ok)).toBe(true);
-    }
-    for (const bad of ["", "a b", "pool.ntp.org iburst", "x;rm -rf /", "-bad.example", "a\nserver evil"]) {
-      expect(ntp.isValidNtpServer(bad)).toBe(false);
-    }
-  });
-
-  it("validates IANA timezones", () => {
-    expect(ntp.isValidTimezone("America/Chicago")).toBe(true);
-    expect(ntp.isValidTimezone("UTC")).toBe(true);
-    expect(ntp.isValidTimezone("Mars/Olympus")).toBe(false);
-  });
-
-  it("parses a stored row over defaults, dropping malformed values", () => {
-    expect(ntp.parseNtpSettings(undefined)).toEqual({ enabled: false, mode: "ntp", servers: [], timezoneOverride: null });
-    expect(ntp.parseNtpSettings({ enabled: true, mode: "nts", servers: ["a.example", "bad host", 3], timezoneOverride: "Nope/Zone" }))
-      .toEqual({ enabled: true, mode: "nts", servers: ["a.example"], timezoneOverride: null });
-    expect(ntp.parseNtpSettings({ mode: "weird", timezoneOverride: "Europe/London" }).mode).toBe("ntp");
-  });
-
-  it("renders chrony sources (nts flag only in NTS mode)", () => {
-    expect(ntp.renderChronySources({ mode: "ntp", servers: ["a.example", "10.0.0.1"] }))
-      .toMatch(/\nserver a\.example iburst\nserver 10\.0\.0\.1 iburst\n$/);
-    expect(ntp.renderChronySources({ mode: "nts", servers: ["nts.example"] })).toContain("server nts.example iburst nts\n");
-  });
-
-  it("parses an SNTP reply and computes the offset", () => {
-    const buf = Buffer.alloc(48);
-    buf[0] = 0x24; // LI 0, VN 4, mode 4 (server)
-    buf[1] = 2;    // stratum
-    const toNtp = (ms: number, off: number) => {
-      buf.writeUInt32BE(Math.floor(ms / 1000) + 2_208_988_800, off);
-      buf.writeUInt32BE(Math.round(((ms % 1000) / 1000) * 0x1_0000_0000), off + 4);
-    };
-    const t1 = 1_700_000_000_000;
-    toNtp(t1 + 1500, 32); // server receive: local clock is 1.5s behind + 0ms path
-    toNtp(t1 + 1500, 40);
-    const r = ntp.parseSntpReply(buf, t1, t1);
-    expect(r.stratum).toBe(2);
-    expect(r.offsetMs).toBeCloseTo(1500, 0);
-    expect(ntp.formatOffset(r.offsetMs)).toBe("+1.500s");
-    expect(ntp.formatOffset(-3)).toBe("-0.003s");
-  });
-
-  it("rejects kiss-of-death and wrong-mode replies", () => {
-    const buf = Buffer.alloc(48);
-    buf[0] = 0x24; buf[1] = 0; buf.write("RATE", 12, "ascii");
-    expect(() => ntp.parseSntpReply(buf, 0, 0)).toThrow(/kiss-of-death \(RATE\)/);
-    buf[0] = 0x23; buf[1] = 2;
-    expect(() => ntp.parseSntpReply(buf, 0, 0)).toThrow(/mode/);
-    expect(() => ntp.parseSntpReply(Buffer.alloc(10), 0, 0)).toThrow(/short/);
-  });
-
-  it("testNtpSync with no servers fails without probing", async () => {
-    expect(await ntp.testNtpSync({ mode: "ntp", servers: [] })).toEqual({ ok: false, message: "No NTP servers configured" });
-  });
-});
 
 describe("brandingService", () => {
   it("detects PNG/JPEG/WebP by magic bytes only — never SVG/HTML", () => {

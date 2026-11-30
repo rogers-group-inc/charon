@@ -1239,7 +1239,7 @@ const api = {
     testWebPush: ()       => request("POST",  "/delivery-channels/web-push/test"),
   },
   serverSettings: {
-    // Charon Agent card (Maintenance tab): push-deployed agents vs the
+    // Charon Agent card (Integrations → Agents, via agent-tab-bridge.js): push-deployed agents vs the
     // installer manifest, upgrade-all, and the agent server URL. Charon builds
     // no installers itself (no build / prune / signing / auto-build routes).
     // The prebuilt installers (manifest + files present on disk) come from the
@@ -1254,7 +1254,7 @@ const api = {
     agentCertPinsSummary:     () => request("GET",    "/server-settings/agents/cert-pins/summary"),
     agentCertPinBulkAdd:      (pin) => request("POST", "/server-settings/agents/cert-pins/bulk-add", { pin }),
     agentCertPinBulkRemove:   (pin) => request("POST", "/server-settings/agents/cert-pins/bulk-remove", { pin }),
-    // SSH Deployment card (Server Settings → Maintenance, agent-ssh-onboarding.js).
+    // SSH Deployment card (Integrations → Agents, agent-ssh-onboarding.js; there the calls go through agent-tab-bridge.js).
     agentWindowsSshGet:       () => request("GET",  "/server-settings/agents/windows-ssh"),
     agentWindowsSshSave:      (cfg) => request("PUT", "/server-settings/agents/windows-ssh", cfg),
     agentWindowsSshGenerate:  () => request("POST", "/server-settings/agents/windows-ssh/generate"),
@@ -1276,9 +1276,6 @@ const api = {
     // Rule 113(f): trust exactly the changed certificate the operator compared.
     tlsCertPinTrust:          (id, fingerprint) => request("POST", "/server-settings/agents/tls-cert-pins/" + encodeURIComponent(id) + "/trust", { fingerprint: fingerprint }),
     sshHostKeyDelete:         (id) => request("DELETE", "/server-settings/agents/ssh-host-keys/" + encodeURIComponent(id)),
-    getNtp:      ()       => request("GET", "/server-settings/ntp"),
-    updateNtp:   (body)   => request("PUT", "/server-settings/ntp", body),
-    testNtp:     (body)   => trackedRequest("Testing NTP sync", "POST", "/server-settings/ntp/test", body),
     listCerts:   ()       => request("GET", "/server-settings/certificates"),
     uploadCert:  (category, file) => uploadFile("/server-settings/certificates", category, file),
     deleteCert:  (id)     => request("DELETE", `/server-settings/certificates/${id}`),

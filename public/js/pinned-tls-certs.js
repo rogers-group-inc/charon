@@ -1,7 +1,7 @@
 /**
  * public/js/pinned-tls-certs.js — Pinned server identities (business rule
  * 113 / 11), ported from polaris. Mounted on Server Settings → Web Server and
- * on the SSH Deployment card (Server Settings → Maintenance). One surface for
+ * on the SSH Deployment card (Integrations → Agents). One surface for
  * both kinds of pin: the TLS certificates and the SSH host keys Charon trusted
  * on first use.
  *
@@ -27,9 +27,11 @@
  * Polaris's archive of decommissioned hosts' pins (its rule 123) does not
  * exist in Charon, so there is no Archived kind here.
  *
- * Needs settings-api.js and settings-ui.js (escapeHtml, showToast,
- * showConfirm, permAtLeast, raiseSlideover, wireSlideoverEscape,
- * initSlideoverResize) — Server Settings page only.
+ * Needs the port-layer globals (escapeHtml, showToast, showConfirm,
+ * permAtLeast, api.serverSettings.*; raiseSlideover, wireSlideoverEscape,
+ * initSlideoverResize optional): settings-api.js + settings-ui.js on Server
+ * Settings, agent-tab-bridge.js on Integrations. Any api.serverSettings method
+ * added here must be added to the bridge too.
  */
 (function () {
   "use strict";

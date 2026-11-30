@@ -1,9 +1,9 @@
 // ─── SSH Deployment card (Windows + Linux) ─────────────────────────────────
 //
-// Ported from polaris public/js/agent-ssh-onboarding.js (where it rendered on
-// the Integrations page's agent sub-tab). In Charon it renders into
-// #agent-ssh-onboarding-body on Server Settings → Maintenance, under the
-// Charon Agent card (server-settings-maintenance.js → initAgentCards). Polaris's
+// Ported from polaris public/js/agent-ssh-onboarding.js. As in polaris it
+// renders on the Integrations page's Agents tab: into
+// #agent-ssh-onboarding-body, under the Charon Agent card
+// (agent-cards.js → initAgentCards). Polaris's
 // Azure Arc publish pane is dropped (Charon has no Arc integration); Intune
 // publishing stays.
 //
@@ -27,8 +27,8 @@
 // credentials:write; Publish to Intune = serverSettingsSystem:write +
 // integrations:fullwrite.
 //
-// Dependencies (Server Settings page globals from settings-api.js /
-// settings-ui.js):
+// Dependencies (port-layer globals, supplied on the Integrations page by
+// agent-tab-bridge.js):
 //   - api.serverSettings.agentWindowsSsh{Get,Save,Generate,Script},
 //     scriptPublishTargets, scriptPublishIntune
 //   - escapeHtml, showToast, showConfirm, permAtLeast

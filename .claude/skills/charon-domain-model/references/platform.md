@@ -69,7 +69,6 @@ model Event {
 | `backupSchedule` | scheduled-backup cadence, retain count, optional passphrase (envelope), off-host dir | `src/services/backupScheduleService.ts` | `src/jobs/scheduledBackup.ts` |
 | `backup_history` | backup records, newest last, capped at 50 | `src/services/backupService.ts` | Maintenance tab |
 | `update.train` / `update.skip_backup` | updater channel / skip the pre-update backup | `src/services/updateService.ts` | `updateService.ts` |
-| `ntp` | `{ enabled, mode, servers[], timezoneOverride }` (timezone is display-only) | `src/services/ntpService.ts` | Time & NTP tab, chrony apply |
 | `branding` | app name / subtitle / logo URL + placement flags | `src/services/brandingService.ts` | `public/js/app.js` sidebar (`GET /server-settings/branding`) |
 | `rebootConfig` | reboot-reason requirement (persist-only; no consumer yet) | `src/services/rebootSettingsService.ts` | Customization tab |
 | `proxyConfig` | nginx controls (TLS 1.3 only, HSTS, HTTP/3, metrics allow-list, managed mode) | `src/services/proxyConfigService.ts` | `src/services/nginxRenderer.ts`, `src/services/webServerService.ts` |

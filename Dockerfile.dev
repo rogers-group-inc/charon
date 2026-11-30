@@ -5,8 +5,13 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 build-essential postgresql-client-17 && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
-RUN npm ci
+# postinstall runs `prisma generate`, and prisma.config.ts will not load without a
+# DATABASE_URL; generate never connects, so a placeholder scoped to this RUN does.
+RUN DATABASE_URL=postgresql://build:build@localhost:5432/build npm ci
 ENV NODE_ENV=development
 EXPOSE 3000
-# Apply migrations then run the dev server (single-process "all" role).
-CMD sh -c "npx prisma migrate deploy && node --env-file=/dev/null --import tsx/esm --watch src/index.ts"
+# The ./src bind mount hides the client generated above, so regenerate it into
+# the mounted tree, apply migrations, then run the dev server (single-process
+# "all" role). No --env-file: compose supplies the env, and Node 24's --watch
+# also watches the env file — /dev/null reads as changed and restart-loops.
+CMD sh -c "npx prisma generate && npx prisma migrate deploy && node --import tsx/esm --watch src/index.ts"

@@ -25,7 +25,6 @@ import endpointsRouter from "./routes/endpoints.js";
 import policiesRouter from "./routes/policies.js";
 import serverSettingsRouter from "./routes/serverSettings.js";
 import maintenanceRouter from "./routes/maintenance.js";
-import settingsNtpRouter from "./routes/settings/ntp.js";
 import settingsIdentificationRouter, { deviceIconsRouter, assetTypesRouter } from "./routes/settings/identification.js";
 import settingsWebServerRouter from "./routes/settings/webServer.js";
 import settingsMaintenanceRouter from "./routes/settings/maintenance.js";
@@ -97,7 +96,7 @@ router.use("/server-settings/maintenance", maintenanceRouter);
 // different keys (credentials, apiTokens, serverSettingsData) — each route
 // in these files declares its own requirePermission().
 for (const r of [
-  settingsNtpRouter, settingsIdentificationRouter, settingsWebServerRouter,
+  settingsIdentificationRouter, settingsWebServerRouter,
   settingsMaintenanceRouter, settingsCustomizationRouter, settingsCredentialsRouter,
   settingsApiTokensRouter, settingsHaRouter, settingsAgentsRouter,
 ]) router.use("/server-settings", r);

@@ -181,9 +181,6 @@ sed -e "s|{{SERVER_NAME}}|${SERVER_NAME:-_}|g" \
 # Scoped sudoers so the app can apply nginx config from the Certificates tab.
 echo "$CHARON_USER ALL=(root) NOPASSWD: $APP_DIR/deploy/scripts/charon-nginx-apply.sh" > /etc/sudoers.d/charon-nginx
 chmod 440 /etc/sudoers.d/charon-nginx
-# …and chrony sources from Server Settings → Time & NTP (wrapper re-validates).
-echo "$CHARON_USER ALL=(root) NOPASSWD: $APP_DIR/deploy/scripts/charon-chrony-apply.sh" > /etc/sudoers.d/charon-chrony
-chmod 440 /etc/sudoers.d/charon-chrony
 
 # ── 9. firewalld + SELinux ────────────────────────────────────────────────────────
 log "Configuring firewalld + SELinux…"

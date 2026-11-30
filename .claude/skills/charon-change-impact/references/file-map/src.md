@@ -44,7 +44,6 @@ src/
 │       ├── agentBinary.ts    # PUBLIC GET /agents/binary/:file — manifest installers only, rate-limited (Windows pinned download)
 │       ├── events.ts         # audit log
 │       └── settings/         # Server Settings tabs ported from polaris; each route declares its own requirePermission
-│           ├── ntp.ts            # /server-settings/ntp (+test)
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
 │           ├── maintenance.ts    # database/backups/restore/schedule, capacity-advisor, pg-tuning, platform-lifecycle, updates, restart, retention, agent-event-log
@@ -76,7 +75,7 @@ src/
 │   ├── infra:                leaderElection, certInfo, nginxRenderer, nginxApplyService, backupService, capacityService,
 │   │                         updateService, agentDistService
 │   ├── settings (web):       webServerService, proxyConfigService, trustedCaService, webAccessSettingsService
-│   ├── settings (system):    ntpService, brandingService, rebootSettingsService, apiDocsAccessService
+│   ├── settings (system):    brandingService, rebootSettingsService, apiDocsAccessService
 │   ├── settings (ident):     assetTagService, assetTypeService, deviceIconService, dnsService, ouiService
 │   ├── settings (maint):     backupScheduleService, capacityAdvisorService, pgTuningService, dbSizeService,
 │   │                         platformLifecycleService, sampleRetentionService, agentEventLogService

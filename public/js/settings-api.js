@@ -1276,9 +1276,6 @@ const api = {
     // Rule 113(f): trust exactly the changed certificate the operator compared.
     tlsCertPinTrust:          (id, fingerprint) => request("POST", "/server-settings/agents/tls-cert-pins/" + encodeURIComponent(id) + "/trust", { fingerprint: fingerprint }),
     sshHostKeyDelete:         (id) => request("DELETE", "/server-settings/agents/ssh-host-keys/" + encodeURIComponent(id)),
-    getNtp:      ()       => request("GET", "/server-settings/ntp"),
-    updateNtp:   (body)   => request("PUT", "/server-settings/ntp", body),
-    testNtp:     (body)   => trackedRequest("Testing NTP sync", "POST", "/server-settings/ntp/test", body),
     listCerts:   ()       => request("GET", "/server-settings/certificates"),
     uploadCert:  (category, file) => uploadFile("/server-settings/certificates", category, file),
     deleteCert:  (id)     => request("DELETE", `/server-settings/certificates/${id}`),

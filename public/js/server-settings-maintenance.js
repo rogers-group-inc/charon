@@ -15,6 +15,25 @@ var _advisorJustStaged = false;
 var _advisorInContainer = false;
 var _retentionLoaded = false;
 
+// Render an ISO timestamp with its zone name, in the operator's display
+// timezone (account menu → timezone; display-time.js → timeZoneOpts), or the
+// browser's own when that is "auto".
+function formatLocalTime(iso) {
+  if (!iso) return "";
+  try {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    var opts = Object.assign({
+      year: "numeric", month: "short", day: "numeric",
+      hour: "numeric", minute: "2-digit", second: "2-digit",
+      timeZoneName: "short",
+    }, typeof timeZoneOpts === "function" ? timeZoneOpts() : {});
+    return d.toLocaleString(undefined, opts);
+  } catch (_) {
+    return iso;
+  }
+}
+
 // ─── Retention Tab (sample retention only — event retention lives on the
 //                    Events Settings page) ─────────────────────────────────
 //
@@ -1295,17 +1314,15 @@ async function loadDatabaseInfo() {
   try {
     // Fetch capacity advisor in parallel with the database snapshot — if the
     // advisor fails (e.g. statfs not available) we still render the rest of
-    // the tab. Also pull the NTP timezone override so capacity timestamps
-    // render in server time; failures fall through to browser-local.
+    // the tab.
     var results = await Promise.allSettled([
       api.serverSettings.getDatabase(),
       api.serverSettings.getCapacityAdvisor(),
-      loadTzOverride(),
       api.serverSettings.getPlatformLifecycle(),
     ]);
     if (results[0].status === "rejected") throw results[0].reason;
     var db = results[0].value;
-    var lifecycle = results[3] && results[3].status === "fulfilled" ? results[3].value : null;
+    var lifecycle = results[2] && results[2].status === "fulfilled" ? results[2].value : null;
     var advisorResp = results[1].status === "fulfilled" && results[1].value
       ? results[1].value
       : null;

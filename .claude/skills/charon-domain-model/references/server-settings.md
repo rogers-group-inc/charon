@@ -300,7 +300,7 @@ model ManufacturerCustomWidget {
 
 #### What lives in the Setting table instead
 
-DNS, the OUI database + overrides, NTP, branding, proxy controls,
+DNS, the OUI database + overrides, branding, proxy controls,
 HA config and the other Server Settings scalars are `Setting` rows — see platform.md → Setting
 keys in use.
 

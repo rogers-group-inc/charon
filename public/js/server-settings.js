@@ -16,7 +16,6 @@ var SETTINGS_TAB_PERMS = {
   identification: "serverSettingsSystem",
   credentials: "credentials",
   customization: "serverSettingsSystem",
-  ntp: "serverSettingsSystem",
   certificates: "serverSettingsSystem",
   maintenance: "serverSettingsData",
   retention: "serverSettingsData",
@@ -36,7 +35,6 @@ function _activateSettingsTab(target) {
     p.classList.toggle("active", p.id === "tab-" + target);
   });
   // Lazy-load tabs on first activation
-  if (target === "ntp" && !_ntpLoaded) loadNtpSettings();
   if (target === "certificates" && !_certsLoaded) loadCertificates();
   if (target === "maintenance" && !_dbLoaded) loadDatabaseInfo();
   if (target === "identification" && !_tagsLoaded) loadIdentificationTab();

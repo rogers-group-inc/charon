@@ -159,10 +159,6 @@ Mounted at `/server-settings` (and the root mounts noted) with NO router-level g
 declares its own `requirePermission`. "sys" = `serverSettingsSystem`, "data" =
 `serverSettingsData`.
 
-**Time & NTP** (`ntp.ts`)
-- `GET /server-settings/ntp` — sys read; `PUT /server-settings/ntp` — sys write (+ chrony apply);
-  `POST /server-settings/ntp/test` — sys write (real SNTP / NTS-KE probe)
-
 **Identification** (`identification.ts`) — sys read for GET / previews, sys write for mutations and outbound probes
 - `/server-settings/tags` (GET, POST), `/tags/settings` (GET, PUT), `/tags/filter-schema` (GET),
   `POST /tags/preview-criteria` (read), `PUT|DELETE /tags/:id` — asset tags, not ZTNA tags

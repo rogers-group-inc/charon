@@ -86,26 +86,11 @@ whether their own address would still be allowed.
 
 ---
 
-## Time & NTP / Customization tabs
+## Customization tab
 
-## services/ntpService.ts
-
-**What it owns:** the `ntp` Setting, a real NTP/NTS sync test, and applying servers to the
-host's chrony.
-**Public API:** `getNtpSettings`, `updateNtpSettings`, `applyNtpToHost`, `testNtpSync`,
-`renderChronySources`, `parseNtpSettings`, `isValidNtpServer`, `isValidTimezone`,
-`parseSntpReply`, `readNtpTimestamp`, `formatOffset`, `NTP_KEY`, `NTP_MAX_SERVERS`; types
-`NtpMode`, `NtpSettings`, `NtpApplyResult`.
-**Cross-service deps:** `deploy/scripts/charon-chrony-apply.sh` via a scoped sudoers rule
-(`CHARON_CHRONY_APPLY_SCRIPT`); `src/utils/paths.ts`.
-**Used by:** `src/api/routes/settings/ntp.ts`.
-**Invariants:** `timezoneOverride` is display-only — the host zone is never changed. The test
-is a real SNTP query (UDP 123) or an NTS-KE TLS 1.3 handshake (TCP 4460). Whatever the app
-stages, the root wrapper re-validates every line.
-**When changing this:** the rendered `.sources` grammar and the wrapper's validator must agree;
-`tests/unit/settingsNtpCustomization.test.ts`.
-
----
+(Charon has no Time & NTP tab: the polaris port's ntpService, its routes and the chrony sudo
+wrapper were removed. The host clock is the host's to manage; the HA tab only reads
+`chronyc tracking` as a fact.)
 
 ## services/brandingService.ts
 

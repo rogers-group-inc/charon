@@ -60,14 +60,10 @@ existing install keeps its major), nginx, a SHA-256-verified PQC OpenSSL 3.5 bui
 `/opt/charon`, DB + least-privilege role, generated secrets + `.env` (including
 `CHARON_DATA_KEY`), migrations + seed, the per-role units, nginx render, firewalld + SELinux.
 
-It writes two scoped sudoers files: `/etc/sudoers.d/charon-nginx`
-(`deploy/scripts/charon-nginx-apply.sh`) and `/etc/sudoers.d/charon-chrony`
-(`deploy/scripts/charon-chrony-apply.sh`). The chrony wrapper (`apply <staged>` / `disable`)
-installs `/etc/chrony.d/charon.sources` from Server Settings → Time & NTP
-(`src/services/ntpService.ts → applyNtpToHost()`), re-validating every staged line as root (only
-comments and `server <host> iburst [nts]`), backing up `chrony.conf` once to
-`chrony.conf.charon-orig`, and restarting chronyd. Wrapper paths must agree across the script,
-the sudoers line and `CHARON_NGINX_APPLY_SCRIPT` / `CHARON_CHRONY_APPLY_SCRIPT` (env-vars.md).
+It writes one scoped sudoers file: `/etc/sudoers.d/charon-nginx`
+(`deploy/scripts/charon-nginx-apply.sh`). Charon does not manage the host clock (the Time & NTP
+tab and its chrony wrapper were removed) — configure chrony with the host. The wrapper path must
+agree across the script, the sudoers line and `CHARON_NGINX_APPLY_SCRIPT` (env-vars.md).
 
 ### Backups
 

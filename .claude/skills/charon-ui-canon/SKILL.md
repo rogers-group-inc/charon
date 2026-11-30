@@ -52,7 +52,6 @@ commit (`/charon-docs-sync`).
 | Identification (`identification`) | `server-settings-identification.js` | `serverSettingsSystem` |
 | Credentials (`credentials`) | `server-settings-credentials.js` | `credentials` |
 | Customization (`customization`) | `server-settings-customization.js` | `serverSettingsSystem` |
-| Time & NTP (`ntp`) | `server-settings-ntp.js` | `serverSettingsSystem` |
 | Web Server (`certificates`) | `server-settings-webserver.js` (+ `pinned-tls-certs.js`, mounted: the Pinned server identities card, `window.CharonPinnedTlsCerts`) | `serverSettingsSystem` |
 | Maintenance (`maintenance`) | `server-settings-maintenance.js` (the agent cards moved to Integrations → Agents) | `serverSettingsData` |
 | Retention (`retention`) | `server-settings-maintenance.js` | `serverSettingsData` |

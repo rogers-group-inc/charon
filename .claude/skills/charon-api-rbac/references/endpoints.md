@@ -14,7 +14,12 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 - `POST   /auth/login/password-change` — forced change, only after every factor; `passwordChangeLimiter`
 - `POST   /auth/logout`
 - `GET    /auth/me`             — 401 when signed out; else user, authProvider, role + colour,
-  permissions, totpEnabled, autoLogoutMinutes (drives `Charon.init()`)
+  permissions, totpEnabled, autoLogoutMinutes, timezone, detectedTimezone, serverTimezone
+  (drives `Charon.init()`)
+- `/me/timezone` (`userTimezone.ts`, behind `requireAuth`, NO function-key gate; it needs a session):
+  `GET` returns `{timezone, serverTimezone, options}`; `PUT {timezone}` (Zod-strict IANA name or
+  `"auto"`, audited `user.timezone.changed`); `POST /detected {timezone}` (the browser's zone on
+  boot; best-effort, always 200 when authenticated)
 - `GET    /auth/password-policy` — PUBLIC: policy, rule labels, limits (wizard + forced change need it)
 - Self-service, `requireSessionUser` (a session, never an API token):
   `PUT /auth/password` (`passwordChangeLimiter`; revokes other sessions, rotates this one),

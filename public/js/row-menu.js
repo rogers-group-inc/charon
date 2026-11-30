@@ -1,9 +1,11 @@
 /**
  * public/js/row-menu.js — the polaris row context menu (showRowMenu /
  * closeRowMenu / rowMenuGesture), copied verbatim from polaris public/js/app.js
- * for the polaris-port pages that use it (users.js). The only change: the
- * whole-row right-click target (tr[data-row-menu-row]) selects nothing first —
- * Charon has no selectable tables yet — so _rowSelectForMenu is a no-op.
+ * for the polaris-port pages that use it (users.js), with polaris's row
+ * gestures on a `<tr data-row-menu-row>`: right-click anywhere shows the row
+ * menu, double-click anywhere replays the trigger (polaris 2026-10-29). The
+ * only change: the right-click selects nothing first — Charon has no
+ * selectable tables yet — so _rowSelectForMenu is a no-op.
  */
 
 function _rowSelectForMenu(_tr) { /* no selectable tables in Charon */ }
@@ -46,6 +48,24 @@ if (typeof document !== "undefined" && document.addEventListener) {
     } finally {
       _rowMenuForced = null;
     }
+  });
+
+  // The same `<tr data-row-menu-row>` makes a DOUBLE click anywhere on the row
+  // replay a plain click on its trigger — the row's primary verb (Open), or,
+  // for a row with no primary (a Users-page user), its menu. A double click on
+  // the trigger itself is left alone (its first click already opened the row),
+  // as is one on a field, a button, a label or a real link inside the row.
+  document.addEventListener("dblclick", function (e) {
+    if (e.defaultPrevented || e.button !== 0) return;
+    var t = e.target;
+    var row = t && typeof t.closest === "function" ? t.closest("tr[data-row-menu-row]") : null;
+    if (!row) return;
+    if (t.closest('.row-menu-trigger, [data-row-menu], button, input, textarea, select, label, [contenteditable], a[href]:not([href="#"])')) return;
+    var trigger = row.querySelector(".row-menu-trigger, [data-row-menu]");
+    if (!trigger) return;
+    // A double click also selects the word under the pointer; drop it.
+    try { window.getSelection().removeAllRanges(); } catch (_) { /* no selection API */ }
+    trigger.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   });
 }
 

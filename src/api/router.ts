@@ -40,6 +40,7 @@ import { agentsEnrollRouter, agentsRouter } from "./routes/agents.js";
 import agentBinaryRouter from "./routes/agentBinary.js";
 import agentDeployRouter from "./routes/agentDeploy.js";
 import settingsAgentsRouter from "./routes/settings/agents.js";
+import userTimezoneRouter from "./routes/userTimezone.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
 import { revalidateSessionUser } from "./middleware/sessionRevalidate.js";
@@ -79,6 +80,8 @@ router.use("/ha/enroll", haEnrollRouter);
 
 // ─── Authenticated surfaces ────────────────────────────────────────────────
 router.use(requireAuth);
+// The caller's own display timezone — no function-key gate (see the route file).
+router.use("/me/timezone", userTimezoneRouter);
 router.use("/endpoints", requirePermission("endpoints", "read"), endpointsRouter);
 router.use("/agent-deployments", requirePermission("endpoints", "read"), agentDeployRouter);
 router.use("/integrations", requirePermission("integrations", "read"), integrationsRouter);

@@ -43,6 +43,7 @@ import { passwordInputSchema } from "../../utils/password.js";
 import { setPending, peekPending, clearPending } from "../../utils/pendingAuth.js";
 import { isLocked } from "../../utils/loginLockout.js";
 import { getPasskeySettings, passkeySecondFactorEnabled, userHasPasskey } from "../../services/passkeyService.js";
+import { normalizeUserTimezone, serverTimeZone } from "../../services/userTimezoneService.js";
 
 // Capped: a failed login's Event carries whatever was typed, unauthenticated.
 const LoginSchema = z.object({
@@ -237,6 +238,10 @@ router.get("/me", async (req, res, next) => {
       permissions: snap.permissions,
       totpEnabled: !!user.totpEnabledAt,
       autoLogoutMinutes: session.autoLogoutMinutes,
+      // Display timezone (the account menu's Timezone row; display-time.js).
+      timezone: normalizeUserTimezone(user.timezone),
+      detectedTimezone: user.detectedTimezone,
+      serverTimezone: serverTimeZone(),
     });
   } catch (err) {
     next(err);

@@ -10,7 +10,10 @@
   last-seen IdP group keys for re-resolution. TOTP enrollment is "in progress" when
   `totpSecret` set but `totpEnabledAt` null; `totpSecret` is a `crypto.ts` envelope (rule 3);
   `totpLastStep` is the last accepted TOTP time-step (replay guard,
-  `totpStepService → claimTotpStep()`). `authProvider` is
+  `totpStepService → claimTotpStep()`). `timezone` is the display zone (an IANA name or
+  `"auto"` = the browser's own; read through `userTimezoneService.normalizeUserTimezone`), and
+  `detectedTimezone` is the zone the browser last reported (not a choice, not audited).
+  `authProvider` is
   `local | saml | oidc | ldap | entra-proxy`; `azureOid` holds the Entra object id (SAML
   objectidentifier claim, else NameID) and is shared by SAML and App Proxy. The account action
   invariants (last admin-equivalent, escalation, session revocation) are in
@@ -80,6 +83,13 @@ model User {
 
   // Set on a first SSO provisioning; cleared when an operator assigns a role.
   needsRoleReview Boolean @default(false) @map("needs_role_review")
+
+  // Display timezone (polaris): an IANA zone, or "auto" = the browser's own.
+  // Read-side normalized by userTimezoneService; the UI renders in it.
+  timezone         String  @default("auto")
+  // The zone this account's browser last reported — how a server-side render
+  // with no browser resolves "auto" (userTimezoneService.resolveTimeZone).
+  detectedTimezone String? @map("detected_timezone")
 
   passkeys UserPasskey[]
 

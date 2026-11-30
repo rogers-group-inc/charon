@@ -56,7 +56,7 @@
     body.innerHTML = rows.map(function (e) {
       // Column order MUST match the <thead> so hide/resize line up.
       return "<tr>" +
-        "<td>" + new Date(e.timestamp).toLocaleString() + "</td>" +
+        "<td>" + formatDateTime(e.timestamp) + "</td>" +
         '<td><span class="badge ' + (LEVEL_BADGE[e.level] || "") + '">' + e.level + "</span></td>" +
         "<td>" + esc(e.action) + "</td>" +
         "<td>" + esc(e.resourceName || e.resourceType || "") + "</td>" +

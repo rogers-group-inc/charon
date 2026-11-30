@@ -131,6 +131,13 @@ model User {
   // Set on a first SSO provisioning; cleared when an operator assigns a role.
   needsRoleReview Boolean @default(false) @map("needs_role_review")
 
+  // Display timezone (polaris): an IANA zone, or "auto" = the browser's own.
+  // Read-side normalized by userTimezoneService; the UI renders in it.
+  timezone         String  @default("auto")
+  // The zone this account's browser last reported — how a server-side render
+  // with no browser resolves "auto" (userTimezoneService.resolveTimeZone).
+  detectedTimezone String? @map("detected_timezone")
+
   passkeys UserPasskey[]
 
   createdAt DateTime @default(now())

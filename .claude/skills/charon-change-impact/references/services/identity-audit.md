@@ -270,6 +270,33 @@ anyone out.
 
 ---
 
+## services/userTimezoneService.ts
+
+**What it owns:** the per-account display timezone, ported from polaris. It owns
+`User.timezone` (an IANA zone or `"auto"`) and `User.detectedTimezone` (the zone the account's
+browser last reported).
+**Public API:** `AUTO_TIMEZONE`, `serverTimeZone`, `isValidTimeZone`, `normalizeUserTimezone`,
+`resolveTimeZone`, `listTimeZones`, `getUserTimezone`, `recordDetectedTimezone`,
+`setUserTimezone`.
+**Cross-service deps:** `eventService`. `setUserTimezone` writes `user.timezone.changed`.
+**Used by:**
+- `src/api/routes/userTimezone.ts` (`/me/timezone`, the account menu's Timezone row).
+- `src/api/routes/auth.ts`: `/me` echoes `timezone`, `detectedTimezone` and `serverTimezone`.
+- `public/js/display-time.js` caches the zone per browser and applies it through
+  `timeZoneOpts()` / `formatDateTime()`.
+
+**Invariants:**
+- `normalizeUserTimezone` is the lenient read side, and unknown values become `"auto"`. The route's
+  Zod schema is the strict write side: a bogus zone gets a 400.
+- In the browser, `"auto"` means "pass no `timeZone` option", never a resolved name.
+  `resolveTimeZone` (explicit → detected → server) is for server-side renders only.
+- `recordDetectedTimezone` is best-effort and is not audited. It writes only on a change.
+
+**When changing this:** a new absolute-time display in `public/` goes through `formatDateTime`
+or spreads `timeZoneOpts()`. Otherwise it ignores the account's choice.
+
+---
+
 ## services/totpService.ts
 
 **What it owns:** pure RFC 6238 helpers — secret generation, the otpauth URI + QR SVG, code →

@@ -27,7 +27,7 @@
 
   function formatDate(value) {
     if (!value) return "never";
-    try { return new Date(value).toLocaleString(); } catch (_) { return String(value); }
+    try { return formatDateTime(value); } catch (_) { return String(value); }
   }
 
   /**

@@ -351,7 +351,7 @@
   }
 
   function fmtTime(t) {
-    return t ? esc(new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })) : muted("Never");
+    return t ? esc(new Date(t).toLocaleString(undefined, Object.assign({ month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }, timeZoneOpts()))) : muted("Never");
   }
 
   function fmtElapsed(ms) {
@@ -471,7 +471,7 @@
           '<div class="integration-card-title">' +
             '<span class="integration-type-badge">' + esc(BADGES[intg.type] || intg.type) + "</span>" +
             "<strong>" + esc(intg.name) + "</strong>" +
-            '<span class="integration-status ' + statusDot + '" title="' + esc(intg.lastTestAt ? "Last tested " + new Date(intg.lastTestAt).toLocaleString() : "Never tested") + '">' + statusText + "</span>" +
+            '<span class="integration-status ' + statusDot + '" title="' + esc(intg.lastTestAt ? "Last tested " + formatDateTime(intg.lastTestAt) : "Never tested") + '">' + statusText + "</span>" +
           "</div>" +
           '<div class="integration-card-enabled">' +
             (intg.enabled ? '<span class="badge badge-active">Enabled</span>' : '<span class="badge badge-deprecated">Disabled</span>') +
@@ -685,7 +685,7 @@
       var summary = Object.keys(counts).map(function (k) { return (SYNC_BADGES[k] || esc(k)) + " " + counts[k]; }).join(" &nbsp; ");
       var rows = states.map(function (s) {
         return "<tr><td>" + esc(s.objectType) + '</td><td class="mono">' + esc(s.objectName) + "</td><td>" +
-          (SYNC_BADGES[s.status] || esc(s.status)) + "</td><td>" + (s.lastAppliedAt ? esc(new Date(s.lastAppliedAt).toLocaleString()) : muted("—")) +
+          (SYNC_BADGES[s.status] || esc(s.status)) + "</td><td>" + (s.lastAppliedAt ? esc(formatDateTime(s.lastAppliedAt)) : muted("—")) +
           "</td><td>" + (s.lastError ? '<span style="color:var(--color-danger)">' + esc(s.lastError) + "</span>" : "") + "</td></tr>";
       }).join("");
       body.innerHTML =

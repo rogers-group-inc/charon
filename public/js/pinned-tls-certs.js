@@ -43,7 +43,7 @@
   }
 
   function when(d) {
-    return d ? new Date(d).toLocaleString() : "—";
+    return d ? formatDateTime(d) : "—";
   }
 
   function row(label, valueHtml, stacked) {

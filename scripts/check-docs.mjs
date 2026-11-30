@@ -47,7 +47,7 @@ const SKILLS_DIR = ".claude/skills";
 const SKILLS = [
   "charon-domain-model", "charon-business-rules", "charon-api-rbac", "charon-change-impact",
   "charon-ui-canon", "charon-enforcement", "charon-agent", "charon-tech-lifecycle",
-  "charon-worktree-workflow", "charon-deploy", "charon-docs-sync",
+  "charon-worktree-workflow", "deploy", "charon-docs-sync",
 ];
 const KNOWN_FRONTMATTER_KEYS = new Set(["name", "description", "user-invocable", "disable-model-invocation", "allowed-tools", "argument-hint"]);
 // Rules 1..NO_NARRATIVE_MAX are the founding invariants and carry no narrative by design.

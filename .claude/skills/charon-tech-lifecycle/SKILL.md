@@ -44,5 +44,5 @@ Node.js floor 22 / pin 24 (Debian trixie images), PostgreSQL pin 17, OpenSSL 3.5
 TypeScript 7 (the native-port rewrite) and Prisma 8 (release candidate only) — each is its own
 reviewed upgrade, not a refresh.
 
-Related: `charon-deploy` (the deploy-surface audit runs `check:versions`), `charon-agent`
+Related: `deploy` (the deploy-surface audit runs `check:versions`), `charon-agent`
 (the Rust MSRV), `charon-docs-sync` (routes a pin change here).

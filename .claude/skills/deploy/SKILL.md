@@ -1,6 +1,6 @@
 ---
-name: charon-deploy
-description: "Charon deployment, runtime configuration and the release pipeline: the environment-variable catalogue (.env.example), the split-role layout (web / endpoint@ / enforcer@ / worker@ / migrate under charon.target; the same roles as docker-compose services), nginx TLS termination with PQC-hybrid KEX and the render → stage → sudo-apply flow, the RHEL 9.5 installer and its PQC OpenSSL build, HA (setup-ha.sh, deploy/HA.md, standby-first updates), the ghcr image build, the in-app updater, and the first-run wizard. /charon-deploy is also the release pipeline for a finished worktree: it runs the docs-sync review itself, audits the deployment surfaces, verifies, commits, merges THIS worktree's branch to main and pushes — invoking it is the go-ahead for that merge and push. Run it when a task is done, when adding or changing an env var, or when a change touches deploy/, a Dockerfile, a compose file, docker-entrypoint.sh, a systemd unit, the nginx template, .env.example or a CI workflow."
+name: deploy
+description: "Charon deployment, runtime configuration and the release pipeline: the environment-variable catalogue (.env.example), the split-role layout (web / endpoint@ / enforcer@ / worker@ / migrate under charon.target; the same roles as docker-compose services), nginx TLS termination with PQC-hybrid KEX and the render → stage → sudo-apply flow, the RHEL 9.5 installer and its PQC OpenSSL build, HA (setup-ha.sh, deploy/HA.md, standby-first updates), the ghcr image build, the in-app updater, and the first-run wizard. /deploy is also the release pipeline for a finished worktree: it runs the docs-sync review itself, audits the deployment surfaces, verifies, commits, merges THIS worktree's branch to main and pushes — invoking it is the go-ahead for that merge and push. Run it when a task is done, when adding or changing an env var, or when a change touches deploy/, a Dockerfile, a compose file, docker-entrypoint.sh, a systemd unit, the nginx template, .env.example or a CI workflow."
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,7 @@ disable-model-invocation: true
 | every environment variable, its default and what it tunes | [references/env-vars.md](references/env-vars.md) (mirror of `.env.example`, which a running install reads — keep both in step) |
 | what moves together when a deploy artifact changes: roles → units → compose services, the image, nginx, HA, the installer | [references/cross-cutting-deployment.md](references/cross-cutting-deployment.md) |
 
-## The release pipeline — what /charon-deploy does, in order
+## The release pipeline — what /deploy does, in order
 
 Invoking this skill on a finished worktree is the user's go-ahead for everything below,
 **including the merge and the push**. Do not ask for the docs-sync review, the merge or the push

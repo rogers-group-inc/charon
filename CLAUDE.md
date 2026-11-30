@@ -38,8 +38,8 @@ invariants and "when changing this" checklists are what make a change land right
 | `charon-agent` | anything under `agent/`, enrollment, invitation codes, cert pins / rotation, posture reporting | auto |
 | `charon-tech-lifecycle` | EOL dates, a version pin or minimum, bumping Node / PostgreSQL / OpenSSL / Rust, `npm audit`, Dependabot, CodeQL | auto |
 | `charon-worktree-workflow` | the start of every coding task; "worktree", "lock", "dev environment", "merge", "push" | auto + `/charon-worktree-workflow` |
-| `charon-deploy` | a task is done: it runs docs-sync, audits deploy surfaces, commits, merges and pushes; env vars, systemd/nginx/Docker, the updater | `/charon-deploy` only |
-| `charon-docs-sync` | a commit made outside `/charon-deploy`; after `check:docs` fails | `/charon-docs-sync` only |
+| `deploy` | a task is done: it runs docs-sync, audits deploy surfaces, commits, merges and pushes; env vars, systemd/nginx/Docker, the updater | `/deploy` only |
+| `charon-docs-sync` | a commit made outside `/deploy`; after `check:docs` fails | `/charon-docs-sync` only |
 
 In-place references the skills point at: `.env.example` (runtime variables, with comments),
 `deploy/HA.md` (HA topology, failover, HA-aware updates), `agent/README.md`, `CONTRIBUTING.md`,
@@ -54,9 +54,9 @@ In-place references the skills point at: `.env.example` (runtime variables, with
    `WORKLOCK` file at its root (one line: ISO timestamp + purpose). A PreToolUse hook refuses
    Edit/Write inside the repo without one.
 2. **Finishing a task = delete `WORKLOCK`, then commit everything in the worktree.** Run
-   `/charon-docs-sync` first — or `/charon-deploy`, which runs it and carries on through
+   `/charon-docs-sync` first — or `/deploy`, which runs it and carries on through
    merge and push. The end-of-work commit does not wait for approval; merges and pushes do,
-   and `/charon-deploy` is that approval.
+   and `/deploy` is that approval.
 3. **A dev environment = a `DEVLOCK` file at the worktree root + one podman stack per worktree**
    (`podman compose -f compose.dev.yml -p charon-<slug>`; podman, never docker).
 4. **"merge"** → list every worktree WITHOUT a lock file as a numbered menu, merge the chosen
@@ -201,7 +201,7 @@ is correct for all of them, and cover each shape with a test.
   kind of change must refresh and runs `npm run check:docs`, which enforces the structural half
   (every model / service / job / route named, no `file:line` refs, every service has a touches
   entry, every referenced path exists).
-- **Never push without the user's explicit go-ahead.** "push" and `/charon-deploy` are that
+- **Never push without the user's explicit go-ahead.** "push" and `/deploy` are that
   go-ahead; both run the deployment-surface audit first.
 - **Human review required** for deployed code, enforcement enablement, crypto / auth / agent
   protocol changes, and anything customer-, vendor- or regulator-facing.

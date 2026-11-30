@@ -1,14 +1,14 @@
 # Push protocol
 
-Triggered by the user saying "push", or as the last stage of `/charon-deploy`. Those two are
+Triggered by the user saying "push", or as the last stage of `/deploy`. Those two are
 the go-ahead; nothing else is.
 
 ## 1. Pre-push audit
 
-Run the deployment-surface audit in `/charon-deploy` (README, `deploy/` scripts and units,
+Run the deployment-surface audit in `/deploy` (README, `deploy/` scripts and units,
 nginx template, Dockerfile / compose, `.env.example`, the image and agent CI workflows). Stage
 any fixes as their own commit — in a worktree, then merged, never directly on `main`. Inside
-`/charon-deploy` the audit already ran in the worktree (its step 2) — skip to the push. If
+`/deploy` the audit already ran in the worktree (its step 2) — skip to the push. If
 `main` is behind `origin/main`, stop and report — the user decides whether to merge or rebase.
 
 ## 2. Push
@@ -23,7 +23,7 @@ it lands — check the range's diff for them before pushing, not after.
 
 Candidates: every worktree merged in this session, plus any other `worktree-*` branch already
 fully merged into `main` (`git branch --merged main | grep '^  worktree-'`). **Inside
-`/charon-deploy` the only candidate is the invoking chat's own worktree** — other merged
+`/deploy` the only candidate is the invoking chat's own worktree** — other merged
 branches are left for a bare "push". For each:
 
 1. **Refuse** if `WORKLOCK` or `DEVLOCK` exists at its path — a lock means a chat may still be

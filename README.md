@@ -13,14 +13,21 @@ Fortinet estate (FortiManager + FortiGate) using dynamic, tag-driven firewall po
    persistent, mutually-authenticated telemetry connection. Agents can be installed by hand or
    push-deployed from the console over SSH / WinRM (optionally onboarding hosts through an
    Intune Remediation).
-2. The agent presents a **login GUI** whose authentication mode (local / SAML / OIDC) is
-   dictated by the server. The user authenticates for verification.
+2. A user is bound to the device with `charon-agent login` — a terminal prompt for local
+   accounts, a browser confirmation for SAML / OIDC; the mode is dictated by the server. The
+   agent has no GUI: it is a background service plus a command line (`charon-agent status`,
+   `tags`, `policies`, `firewall show`).
 3. The server resolves the user + device to **ZTNA tags** derived from directory group/OU
-   membership (Active Directory / Entra ID / Intune), app-defined custom groups, and device
-   posture.
+   membership (Active Directory / Entra ID / Intune), app-defined custom groups, device
+   posture, and the device itself (hostname, operating system, server or workstation, which
+   system manages it) — so servers nobody signs in to can be tagged too.
 4. The server **syncs those tags to FortiManager / FortiGate** as dynamic address-group
    members and maintains dynamic firewall policies that reference them — kept continuously
    up to date as users log in and out and as posture changes.
+5. The same tags drive **micro-segmentation**: policies of the form *source tag → destination
+   tag over named services* are delivered to each agent. Today the agent receives and reports
+   them and can read the host firewall (nftables, Windows Firewall); enforcing them on the
+   host is not implemented yet.
 
 ## Architecture (high level)
 
@@ -30,7 +37,8 @@ Fortinet estate (FortiManager + FortiGate) using dynamic, tag-driven firewall po
 - **Operator console:** role-based access with a per-function permission matrix; operators sign
   in with local accounts (TOTP / passkeys), LDAP, SAML, OIDC or Entra App Proxy, all optional
   and configured under Users → Authentication.
-- **Endpoint agent:** Tauri (Rust core + web GUI), small per-endpoint footprint, cross-platform.
+- **Endpoint agent:** a single static Go binary (service + CLI) for Linux, Windows and macOS.
+  The server builds it itself and installs it over SSH / WinRM.
 - **High availability:** primary/standby across datacenters via PostgreSQL streaming replication
   with application leader election; designed to sit behind an external GSLB.
 

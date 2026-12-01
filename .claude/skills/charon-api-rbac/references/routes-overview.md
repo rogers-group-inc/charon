@@ -25,8 +25,10 @@ Order inside `router.ts` matters:
 | 8 | `/groups` | `src/api/routes/groups.ts` | `groups` read |
 | 9 | `/tags` | `src/api/routes/tags.ts` | `tags` read |
 | 10 | `/policies` | `src/api/routes/policies.ts` | `policies` read |
+| 10a | `/service-objects` | `src/api/routes/serviceObjects.ts` | `policies` read (writes `policies` write) |
+| 10b | `/agent-login` | `src/api/routes/agentLogin.ts` | none beyond a signed-in SESSION (`requireSessionUser`; an API token is refused) — the browser half of `charon-agent login`, binds the caller's own identity (business rule 15) |
 | 11 | `/server-settings/maintenance` | `src/api/routes/maintenance.ts` | `serverSettingsData` read (inside the router) — mounted BEFORE `/server-settings` so its guard applies instead of serverSettingsSystem |
-| 11a | `/server-settings` | `src/api/routes/settings/{identification,webServer,maintenance,customization,credentials,apiTokens,ha}.ts` (default exports) | none at the mount — each route declares its own `requirePermission` (`serverSettingsSystem` / `serverSettingsData` / `credentials` / `apiTokens`). Mounted BEFORE the blanket `/server-settings` gate; a `router.use()` gate inside one of them would fire for every `/server-settings` path passing through it |
+| 11a | `/server-settings` | `src/api/routes/settings/{identification,webServer,maintenance,customization,credentials,apiTokens,ha,agents,agentUserBinding}.ts` (default exports) | none at the mount — each route declares its own `requirePermission` (`serverSettingsSystem` / `serverSettingsData` / `credentials` / `apiTokens`). Mounted BEFORE the blanket `/server-settings` gate; a `router.use()` gate inside one of them would fire for every `/server-settings` path passing through it |
 | 11b | `/credentials` | `src/api/routes/settings/credentials.ts` (`credentialsRouter`) | per route (`credentials`) |
 | 11c | `/api-tokens` | `src/api/routes/settings/apiTokens.ts` (`apiTokensRouter`) | per route (`apiTokens`) |
 | 11d | `/ha` | `src/api/routes/settings/ha.ts` (`haRouter`) | per route (`serverSettingsSystem` read / fullwrite) |

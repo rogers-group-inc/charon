@@ -3,8 +3,9 @@
  * (services/agentDeployService.ts) against a real database with FAKE host
  * transports (no SSH / WinRM is opened).
  *
- * Pins: an install mints a single-use, short-lived invitation code into the
- * preseed and the deployment waits in `enrolling`; enrolling with that code
+ * Pins: an install uploads the manifest binary with its digest and mints a
+ * single-use, short-lived invitation code into a private agent.conf, and the
+ * deployment waits in `enrolling`; enrolling with that code
  * links the Endpoint and flips the deployment `active`; the code cannot be
  * reused; a transport failure lands as `failed` with the reason; uninstall
  * revokes the bearer.
@@ -31,8 +32,20 @@ const { setCanonicalPin } = await import("../../src/services/certPinService.js")
 const { AGENT_DIST_DIR } = await import("../../src/utils/paths.js");
 
 const PIN = "c".repeat(64);
-const DEB = Buffer.from("fake deb bytes");
-const calls: Array<{ kind: string; files?: string[]; script?: string; preseed?: any }> = [];
+const BIN = Buffer.from("fake agent binary bytes");
+const BIN_NAME = "charon-agent-linux-amd64";
+const BIN_SHA = createHash("sha256").update(BIN).digest("hex");
+const calls: Array<{ kind: string; files?: Array<{ name: string; mode: number }>; script?: string; sha256?: string; conf?: Record<string, string> }> = [];
+
+/** agent.conf is `key = value` lines (agent/internal/config). */
+function parseConf(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const m = /^\s*([a-z_]+)\s*=\s*(.*)$/.exec(line);
+    if (m) out[m[1]] = m[2].trim();
+  }
+  return out;
+}
 let failNext: string | null = null;
 
 async function waitFor(id: string, statuses: string[]): Promise<any> {
@@ -49,20 +62,20 @@ let credentialId = "";
 beforeAll(async () => {
   if (!dbReachable) return;
   mkdirSync(join(AGENT_DIST_DIR, "0.2.0"), { recursive: true });
-  writeFileSync(join(AGENT_DIST_DIR, "0.2.0", "charon-agent_0.2.0_amd64.deb"), DEB);
+  writeFileSync(join(AGENT_DIST_DIR, "0.2.0", BIN_NAME), BIN);
   writeFileSync(join(AGENT_DIST_DIR, "manifest.json"), JSON.stringify({
     version: "0.2.0",
-    files: [{ platform: "linux", arch: "amd64", filename: "charon-agent_0.2.0_amd64.deb", sha256: createHash("sha256").update(DEB).digest("hex") }],
+    files: [{ platform: "linux", arch: "amd64", filename: BIN_NAME, sha256: BIN_SHA }],
   }));
   await setCanonicalPin(PIN);
   const cred = await createCredential({ name: `deploy-test-${Date.now()}`, type: "ssh", config: { username: "deployer", password: "pw" } });
   credentialId = cred.id;
   deploy.__setDeployTransportsForTests({
-    async probe({ os }) { return { os, arch: "x64", dpkg: true, rpm: false }; },
-    async unixRun(_host, _cred, files, script) {
+    async probe({ os }) { return { os, arch: "amd64" }; },
+    async unixRun(_host, _cred, files, script, sha256) {
       if (failNext) { const m = failNext; failNext = null; throw new Error(m); }
-      const pre = files.find((f) => f.name === "enroll.json");
-      calls.push({ kind: "unix", files: files.map((f) => f.name), script, preseed: pre ? JSON.parse(pre.body.toString("utf8")) : undefined });
+      const conf = files.find((f) => f.name === "agent.conf");
+      calls.push({ kind: "unix", files: files.map((f) => ({ name: f.name, mode: f.mode })), script, sha256, conf: conf ? parseConf(conf.body.toString("utf8")) : undefined });
     },
     async windowsRun() { calls.push({ kind: "windows" }); },
   });
@@ -85,12 +98,27 @@ dbDescribe("agent push deployment", () => {
     const row = await waitFor(created[0], ["enrolling", "failed"]);
     expect(row.lastError).toBeNull();
     expect(row.status).toBe("enrolling");
-    expect(row.installerFilename).toBe("charon-agent_0.2.0_amd64.deb");
+    expect(row.installerFilename).toBe(BIN_NAME);
 
-    expect(calls[0].files).toEqual(["agent-installer.deb", "install.sh", "enroll.json"]);
-    const pre = calls[0].preseed;
-    expect(pre.serverUrl).toBe("https://charon.example.com");
-    expect(pre.pins).toEqual([PIN]);
+    // The bare binary, the install script and a PRIVATE agent.conf — and the
+    // manifest digest the host must check before installing anything.
+    expect(calls[0].files).toEqual([
+      { name: "agent.bin", mode: 0o755 },
+      { name: "install.sh", mode: 0o700 },
+      { name: "agent.conf", mode: 0o600 },
+    ]);
+    expect(calls[0].script).toBe("install.sh");
+    expect(calls[0].sha256).toBe(BIN_SHA);
+    const conf = calls[0].conf!;
+    expect(conf.server_url).toBe("https://charon.example.com");
+    // The server's pins are bare hex; agent.conf spells them sha256:<hex>.
+    expect(conf.cert_fingerprint).toBe(`sha256:${PIN}`);
+    expect(conf.cert_fingerprints).toBe(`sha256:${PIN}`);
+    // No bearer and no endpoint id at install — the agent earns both by enrolling.
+    expect(conf.bearer_token).toBeUndefined();
+    expect(conf.agent_id).toBeUndefined();
+    const pre = { code: conf.enrollment_token };
+    expect(pre.code).toBeTruthy();
 
     const code = await prisma.invitationCode.findUnique({ where: { id: row.invitationCodeId! } });
     expect(code!.maxUses).toBe(1);
@@ -106,11 +134,11 @@ dbDescribe("agent push deployment", () => {
   });
 
   it("records a transport failure as failed with the reason", async () => {
-    failNext = "Installer exited 1: dpkg: error";
+    failNext = "install.sh exited 1: sha256 mismatch";
     const { created } = await deploy.createDeployments({ targets: [{ host: "pc-02.corp.example", osPlatform: "linux" }], transport: "ssh", credentialId }, "tester");
     const row = await waitFor(created[0], ["failed", "enrolling"]);
     expect(row.status).toBe("failed");
-    expect(row.lastError).toMatch(/dpkg: error/);
+    expect(row.lastError).toMatch(/sha256 mismatch/);
   });
 
   it("skips a host that already has a live deployment, and refuses WinRM for Linux", async () => {

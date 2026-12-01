@@ -27,6 +27,21 @@ wizard). `.github/workflows/docker.yml` computes the commit count, bakes it as
 `docker-compose.yml` runs the roles as services behind an `nginx` service
 (`deploy/nginx/Dockerfile.pqc` builds the PQC-capable nginx).
 
+**The image builds the endpoint agent itself.** A `golang:1.26-trixie` stage supplies the Go
+toolchain and pre-downloads the agent's modules; the runtime image carries `/usr/local/go`, the
+`agent/` source and the module cache (`GOMODCACHE`), so Integrations → Agents → Build needs no
+network. The Go pin moves with `agent/go.mod` (`check:versions` family `go`). On RHEL,
+`deploy/install-rhel.sh` installs `go-toolset` and warns when it is older than the agent needs;
+a host with no usable Go still runs — the Build card says why it cannot build. Built binaries
+land under `data/agents/` in the state dir. `compose.dev.yml` bind-mounts `./agent` read-only
+for the same purpose.
+
+**Agents must reach the server over HTTPS.** The agent refuses a plain-http `server_url` (no
+TLS means no certificate pin), so `compose.podman.yml` and `compose.dev.yml` — plain HTTP —
+cannot take a real agent without a TLS front. `charon-agent login` in SAML / OIDC mode prints
+a link built from `CHARON_PUBLIC_URL`, else from the origin the agent reached; set
+`CHARON_PUBLIC_URL` when agents and browsers reach the server by different names.
+
 ### nginx
 
 `deploy/nginx/charon.conf.template` (`{{TOKENS}}`) → `src/services/nginxRenderer.ts` →
@@ -70,8 +85,8 @@ agree across the script, the sudoers line and `CHARON_NGINX_APPLY_SCRIPT` (env-v
 `src/services/backupService.ts` streams `pg_dump` (client picked by server MAJOR,
 `src/utils/pgClientTools.ts`; credentials via PG* env, never argv, `src/utils/pgEnv.ts`) to
 `data/backups/` with owner-only modes (`src/utils/privateFiles.ts`), optionally AES-256-GCM
-under a passphrase. A database backup covers the **database only**: agent installers
-(`data/agents/`), the uploaded logo (`public/uploads/`), the TLS key and `.env`
+under a passphrase. A database backup covers the **database only**: the built agent binaries
+(`data/agents/`, rebuildable), the uploaded logo (`public/uploads/`), the TLS key and `.env`
 (`CHARON_DATA_KEY`) are files under the state dir and need a file-level backup. Device icons are
 in the DB and are covered. Scheduled backups (`src/jobs/scheduledBackup.ts`,
 leader-only, default off) can copy each finished backup to an off-host directory.

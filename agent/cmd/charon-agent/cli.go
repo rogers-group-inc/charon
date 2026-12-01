@@ -277,7 +277,7 @@ func cliFirewall(args []string) error {
 	}
 	fs, asJSON := jsonFlagSet("firewall show")
 	raw := fs.Bool("raw", false, "Linux: print the full `nft list ruleset` text")
-	all := fs.Bool("all", false, "Windows: list disabled rules too")
+	all := fs.Bool("all", false, "list everything: disabled rules (Windows), empty helper chains (Linux)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -317,6 +317,7 @@ func printFirewall(out io.Writer, inv *firewall.Inventory, raw, all bool) {
 		w.Flush()
 	}
 
+	emptyChains := 0
 	if len(inv.Tables) > 0 {
 		fmt.Fprintln(out)
 		w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
@@ -330,10 +331,20 @@ func printFirewall(out io.Writer, inv *firewall.Inventory, raw, all bool) {
 				fmt.Fprintf(w, "%s %s\t-\t-\t-\t0\t%s\n", t.Family, t.Name, owner)
 			}
 			for _, c := range t.Chains {
+				// firewalld creates dozens of empty helper chains; an empty
+				// chain that is not hooked filters nothing, so it is noise
+				// unless everything was asked for.
+				if c.Rules == 0 && c.Hook == "" && !all {
+					emptyChains++
+					continue
+				}
 				fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%d\t%s\n", t.Family, t.Name, c.Name, orDash(c.Hook), orDash(c.Policy), c.Rules, owner)
 			}
 		}
 		w.Flush()
+		if emptyChains > 0 {
+			fmt.Fprintf(out, "\n%d empty helper chain(s) hidden — add -all to list them.\n", emptyChains)
+		}
 	}
 
 	if len(inv.Rules) > 0 {

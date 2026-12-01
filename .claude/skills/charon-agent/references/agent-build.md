@@ -24,7 +24,8 @@ cd agent && cargo tauri build      # produces platform installers
 
 Icons (`src-tauri/icons/`) are expected from a CI bundle step.
 
-**State today:** `.github/workflows/agent.yml` runs `cargo check --all-targets` on Linux for
+**State today:** `.github/workflows/agent.yml` runs `cargo check --all-targets` and then
+`cargo test` (the `client.rs` pinning tests, which run a local TLS server on 127.0.0.1) on Linux for
 any push or PR touching `agent/` (Tauri's webkit2gtk 4.1 / GTK / xdo libraries installed, stable
 toolchain, a generated placeholder icon because `generate_context!` reads `bundle.icon` at
 compile time and the repo carries none). It is a compile gate for agent changes and Cargo

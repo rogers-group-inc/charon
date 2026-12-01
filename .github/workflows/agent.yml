@@ -68,3 +68,7 @@ jobs:
 
       - name: cargo check
         run: cargo check --all-targets
+
+      # Runs the client.rs pinning tests (local TLS server on 127.0.0.1; no network).
+      - name: cargo test
+        run: cargo test

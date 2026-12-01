@@ -22,7 +22,10 @@ dictates. Its trust model is business rule 4: **pin + bearer** — never system 
 - **The agent trusts only the pinned leaf SHA-256** (canonical ∪ staged), not system roots
   (`agent/src-tauri/src/client.rs`; server side the SHA-256 of the leaf DER, as
   `src/services/certInfo.ts → leafPin()` and `src/services/webServerService.ts → certFacts()`
-  compute it).
+  compute it). The pin replaces chain validation only: the verifier still checks the handshake
+  signature against the leaf's key, so a replayed public cert fails. An empty pin set trusts
+  nothing (no system-root fallback), so interactive `enroll` cannot reach a TLS server; push
+  deploy enrolls through the pinned preseed. The `client.rs` tests prove all three.
 - **Rotating the server cert without re-enrolling agents requires staging the new pin first**
   and letting every agent poll it in, then swapping, then retiring the old pin (rule 4). The
   swap refuses an unstaged pin; the last pin and the served cert's pin are never retired

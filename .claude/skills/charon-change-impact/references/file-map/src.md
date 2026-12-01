@@ -65,6 +65,7 @@ src/
 │   ├── integrations:         httpClient, integrationConfig, integrationService, integrationHealthService,
 │   │                         fortimanagerService, fmgWorker, fmgActivityService, fortigateService,
 │   │                         activeDirectoryService, ldapClient, entraIdService, directoryTypes,
+│   │                         azureArcService (Azure Arc machines over Azure Resource Manager; copied from polaris),
 │   │                         discoveryRunState (DiscoveryRun live state)
 │   ├── discovery/            directoryDiscovery (trigger / runDiscovery / mirror write / guarded sweep)
 │   ├── outbound trust:       sshHostKeyService (SshHostKey TOFU), tlsCertPinService (TlsCertPin TOFU)
@@ -77,7 +78,8 @@ src/
 │   │                         sshOffboardingScript
 │   │                         (the scripts + preseed, pure), windowsSshOnboardingService + sshOnboardingScript
 │   │                         (SSH Deployment card: deployment keypair, onboarding scripts), intunePublishService
-│   │                         (publish the onboarding pair to Intune, unassigned),
+│   │                         (publish the onboarding pair to Intune, unassigned), arcPublishService
+│   │                         (run the onboarding script on chosen Azure Arc machines via Run Command),
 │   │                         agentChannelService (agent WS sessions, refresh-config / refresh-state / revoke over NOTIFY)
 │   ├── infra:                leaderElection, certInfo, nginxRenderer, nginxApplyService, backupService, capacityService,
 │   │                         updateService, agentDistService
@@ -146,7 +148,10 @@ src/
 │   ├── safeRegex.ts          # operator regexes on re2js (moved from services/credentials/)
 │   ├── fortiosRequestGate.ts # per-FortiGate request pacing + 401 pause (FortiOS API-key lockout)
 │   ├── fortiosEnvelope.ts    # FortiOS response envelope parsing (system status, HA peers)
-│   ├── entraClientCredentials.ts # the client-credentials token request shape (Graph)
+│   ├── entraClientCredentials.ts # the client-credentials token request shape (Graph, Azure Resource Manager)
+│   ├── concurrency.ts        # mapWithConcurrency / mapSettledWithConcurrency: bounded parallel map (polaris)
+│   ├── num.ts                # toNonNegativeInt / toFiniteOrNull / parseFiniteOrNull (polaris)
+│   ├── sleep.ts              # sleep(ms, signal?) — abort resolves early, never rejects (polaris)
 │   ├── graphThrottle.ts      # throttleDelayMs(): Retry-After / quota-reset → backoff ms (polaris azureArcService)
 │   ├── mac.ts                # MAC normalization (polaris)
 │   ├── agentServerUrl.ts     # the script-safe agent server URL allowlist (polaris)

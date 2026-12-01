@@ -12,7 +12,7 @@ Fortinet estate (FortiManager + FortiGate) using dynamic, tag-driven firewall po
 1. An **endpoint agent** enrolls with the server using a one-time invitation code and opens a
    persistent, mutually-authenticated telemetry connection. Agents can be installed by hand or
    push-deployed from the console over SSH / WinRM (optionally onboarding hosts through an
-   Intune Remediation).
+   Intune Remediation or Azure Arc Run Command).
 2. A user is bound to the device with `charon-agent login` — a terminal prompt for local
    accounts, a browser confirmation for SAML / OIDC; the mode is dictated by the server. The
    agent has no GUI: it is a background service plus a command line (`charon-agent status`,
@@ -20,7 +20,7 @@ Fortinet estate (FortiManager + FortiGate) using dynamic, tag-driven firewall po
 3. The server resolves the user + device to **ZTNA tags** derived from directory group/OU
    membership (Active Directory / Entra ID / Intune), app-defined custom groups, device
    posture, and the device itself (hostname, operating system, server or workstation, which
-   system manages it) — so servers nobody signs in to can be tagged too.
+   system manages it, its Azure Arc tags and resource group) — so servers nobody signs in to can be tagged too.
 4. The server **syncs those tags to FortiManager / FortiGate** as dynamic address-group
    members and maintains dynamic firewall policies that reference them — kept continuously
    up to date as users log in and out and as posture changes.

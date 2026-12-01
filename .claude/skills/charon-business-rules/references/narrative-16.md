@@ -54,3 +54,12 @@ The directory computer object does not escape this: it is found by the reported 
   directory lookup runs only when used, a rename is audited, unchanged facts change nothing.
 - `agent/internal/devicefacts/*_test.go` — only known values are sent; "unmanaged" is an
   empty array.
+
+**2026-12-01 — Azure Arc sources.** `device_arc_tag` and `device_arc_resource_group` take
+their VALUE from Azure: an administrator on the host cannot edit the machine's Azure tags or
+move it to another resource group. That makes them stronger than `device_kind` or
+`device_managed_by`, but not independent of the agent — the endpoint is joined to its Arc
+record by the hostname it reports (`tagService → gatherDeviceDirectory()`), so a host that
+reports another machine's name takes that machine's Arc tags, exactly as it would take its
+directory group. The rule therefore still applies to them. Two Arc machines with the same
+short name match nothing rather than merging.

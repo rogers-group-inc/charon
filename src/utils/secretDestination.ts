@@ -50,6 +50,13 @@ export const DESTINATION_KEYS = [
   "fortigateVerifySsl",
   "useProxy",
   "mgmtInterface",
+  // Microsoft identity (Entra ID, Azure Arc): the host is fixed, so what
+  // decides where a client secret goes is the TENANT whose token endpoint it
+  // is posted to and the app registration (client id) it is presented for.
+  // Re-pointing either at one the caller controls would let a stored secret
+  // be tried against it.
+  "tenantId",
+  "clientId",
 ] as const;
 
 /**

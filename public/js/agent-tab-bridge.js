@@ -55,6 +55,16 @@
     scriptPublishIntune:       function (integrationId) {
       return a.post("/server-settings/agents/script-publish/intune", { integrationId: integrationId });
     },
+    arcMachines:               function (integrationId) {
+      return a.get("/server-settings/agents/script-publish/arc/machines?integrationId=" + q(integrationId));
+    },
+    arcRun:                    function (integrationId, armIds) {
+      return a.post("/server-settings/agents/script-publish/arc", { integrationId: integrationId, armIds: armIds });
+    },
+    arcRunResult:              function (integrationId, armId) {
+      return a.get("/server-settings/agents/script-publish/arc/result?integrationId=" + q(integrationId) +
+        "&armId=" + q(armId));
+    },
     sshHostKeysList:           function () { return a.get("/server-settings/agents/ssh-host-keys"); },
     sshHostKeyDelete:          function (id) { return a.del("/server-settings/agents/ssh-host-keys/" + q(id)); },
     tlsCertPinsList:           function () { return a.get("/server-settings/agents/tls-cert-pins"); },

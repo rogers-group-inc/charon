@@ -225,6 +225,30 @@ getOnboardingScript()`, Prisma `Integration`.
 
 ---
 
+## services/arcPublishService.ts
+
+**What it owns:** running the SSH onboarding script on Azure Arc machines through Run Command
+(ported from polaris) — the Arc twin of `intunePublishService`, shaped differently because a
+run command EXECUTES on creation: the review gate is the operator's explicit machine list.
+**Public API:** `listPublishTargets`, `listMachines`, `runOnboardingOnMachines`,
+`getMachineResult`; `ARC_RUN_COMMAND_NAME` (`charon-ssh-onboarding`),
+`MAX_TARGETS_PER_DISPATCH` (200).
+**Cross-service deps:** `azureArcService → listRunCommandTargets()` / `dispatchRunCommand()` /
+`readRunCommandResult()`, `integrationConfig → decryptConfig()`, `windowsSshOnboardingService →
+getOnboardingScript()`, `eventService → logEvent()`; Prisma `Integration` (read), `Endpoint`
+(read — the picker's Agent column, one query for the roster).
+**Used by:** `src/api/routes/settings/agents.ts` (dispatch: chained `integrations` fullwrite).
+**Invariants:** refuses unless the integration is `azurearc` with `allowRunCommand === true`;
+takes explicit ARM ids only, at most 200, each machine once; ids are resolved against the LIVE
+roster, never trusted from the request; writes ONE warning Event
+(`arc.run_command_executed`) per batch with the per-machine roll-up and never the script body;
+the Agent column is a hostname match for display — nothing is dispatched or skipped on it
+(rule 16).
+**When changing this:** `tests/unit/arcPublish.test.ts`, `arcPublishService.test.ts`,
+`arcPublishRoutes.test.ts`.
+
+---
+
 ## services/agentChannelService.ts
 
 **What it owns:** the agent WebSocket session map for THIS process (ported from polaris, keyed

@@ -50,6 +50,7 @@ AuthMode:            local | saml | oidc            // operator auth AND how `ch
 TagSourceKind:       directory_group | directory_ou | custom_group | posture            // the bound user + posture
                      | device_hostname | device_os | device_kind | device_managed_by
                      | device_directory_group | device_directory_ou | device_manual     // the device itself
+                     | device_arc_tag | device_arc_resource_group                       // its Azure Arc record
 DirectoryObjectKind: user | group | ou | device
 EnforcementMode:     dry_run | enforce              // per Integration; default dry_run
 SyncStatus:          pending | in_sync | drift | error | dry_run

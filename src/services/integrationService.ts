@@ -37,6 +37,7 @@ export const INTEGRATION_TYPES: readonly IntegrationType[] = [
   "fortigate",
   "activedirectory",
   "entraid",
+  "azurearc",
 ];
 
 function assertType(type: string): IntegrationType {

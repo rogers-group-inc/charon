@@ -9,6 +9,9 @@
  *     refused; a glob is never a regex);
  *   - a device source needs no bound user, and a user source still needs one;
  *   - the directory lookup runs only when a tag actually uses it;
+ *   - the Azure Arc sources read the machine's mirrored Arc record: the value
+ *     comes from Azure, the join is the reported hostname, and two Arc
+ *     machines with one name match nothing;
  *   - a change to the hostname / OS / facts reconciles, and a rename after
  *     enrollment is audited (business rule 16).
  */
@@ -48,13 +51,19 @@ vi.mock("../../src/services/osUserBindingService.js", () => ({ applyOsUsers: h.a
 
 import {
   matchDeviceSource, normalizeSourceRef, parseDeviceFacts, shortHostname, computeEffectiveTags, addSource,
-  isDeviceSourceKind, TAG_SOURCE_KINDS, type DeviceContext,
+  isDeviceSourceKind, splitArcTagRef, TAG_SOURCE_KINDS, type DeviceContext,
 } from "../../src/services/tagService.js";
 import { recordHeartbeat } from "../../src/services/agentHeartbeatService.js";
 
 const dev = (over: Partial<DeviceContext> = {}): DeviceContext => ({
   endpointId: "ep-1", hostname: "web01.corp.example.test", osPlatform: "linux", osVersion: "AlmaLinux 9.9",
-  facts: { kind: "server", managedBy: ["satellite"] }, directory: null, ...over,
+  facts: { kind: "server", managedBy: ["satellite"] }, directory: null, arc: null, ...over,
+});
+
+/** A mirrored Azure Arc machine row, as directoryDiscovery → arcDeviceObject stores it. */
+const arcRow = (name: string, resourceGroup: string, tags: Record<string, string>, extra: Record<string, unknown> = {}) => ({
+  kind: "device", name, identifier: `${name.toLowerCase()}.corp.example.test`, parentOu: null,
+  attributes: { source: "azurearc", resourceGroup, tags, osType: "linux", ...extra },
 });
 
 const tag = (id: string, name: string, sources: Array<{ kind: string; ref: string; customGroupId?: string }>) =>
@@ -115,6 +124,44 @@ describe("matchDeviceSource", () => {
     expect(matchDeviceSource("device_manual", "ep-1", dev())).toBe("assigned manually");
     expect(matchDeviceSource("device_manual", "ep-2", dev())).toBeNull();
   });
+
+  it("Arc tag: key case-insensitive, value exact; a key alone means 'has the tag'", () => {
+    const d = dev({ arc: { resourceGroup: "rg-Prod", tags: { Environment: "Production", owner: "" } } });
+    expect(matchDeviceSource("device_arc_tag", "Environment=Production", d)).toBe("Arc tag Environment=Production");
+    expect(matchDeviceSource("device_arc_tag", "environment=Production", d)).not.toBeNull(); // Azure tag NAMES are case-insensitive
+    expect(matchDeviceSource("device_arc_tag", "Environment=production", d)).toBeNull();     // ...tag VALUES are not
+    expect(matchDeviceSource("device_arc_tag", "Environment=Prod", d)).toBeNull();           // exact, never a prefix
+    expect(matchDeviceSource("device_arc_tag", "Environment=Prod*", d)).toBeNull();          // and never a glob
+    expect(matchDeviceSource("device_arc_tag", "ENVIRONMENT", d)).toBe("Arc tag ENVIRONMENT");
+    expect(matchDeviceSource("device_arc_tag", "owner", d)).not.toBeNull();                  // present with an empty value
+    expect(matchDeviceSource("device_arc_tag", "owner=", d)).not.toBeNull();                 // "owner=" is "owner is empty"
+    expect(matchDeviceSource("device_arc_tag", "Environment=", d)).toBeNull();
+    expect(matchDeviceSource("device_arc_tag", "CostCenter", d)).toBeNull();
+  });
+
+  it("Arc resource group: a case-insensitive exact name", () => {
+    const d = dev({ arc: { resourceGroup: "rg-Prod", tags: {} } });
+    expect(matchDeviceSource("device_arc_resource_group", "RG-PROD", d)).toBe("Arc resource group RG-PROD");
+    expect(matchDeviceSource("device_arc_resource_group", "rg-pro", d)).toBeNull();
+    expect(matchDeviceSource("device_arc_resource_group", "rg-*", d)).toBeNull();
+  });
+
+  it("the Arc sources match nothing for a device with no Arc record", () => {
+    // Agent-asserted "managed by arc" is NOT an Arc record: only the mirror is.
+    const d = dev({ facts: { kind: "server", managedBy: ["arc"] } });
+    expect(matchDeviceSource("device_arc_tag", "Environment", d)).toBeNull();
+    expect(matchDeviceSource("device_arc_resource_group", "rg-prod", d)).toBeNull();
+  });
+});
+
+describe("splitArcTagRef", () => {
+  it("splits on the FIRST '=' only, trimming the key and keeping the value verbatim", () => {
+    expect(splitArcTagRef("env=prod")).toEqual({ key: "env", value: "prod" });
+    expect(splitArcTagRef(" env ")).toEqual({ key: "env", value: null });
+    expect(splitArcTagRef("expr=a=b")).toEqual({ key: "expr", value: "a=b" });
+    expect(splitArcTagRef("env= prod ")).toEqual({ key: "env", value: " prod " });
+    expect(splitArcTagRef("env=")).toEqual({ key: "env", value: "" });
+  });
 });
 
 describe("normalizeSourceRef", () => {
@@ -125,19 +172,31 @@ describe("normalizeSourceRef", () => {
     expect(normalizeSourceRef("device_kind", "server")).toBe("server");
     expect(normalizeSourceRef("device_managed_by", "none")).toBe("none");
     expect(normalizeSourceRef("posture", "compliant")).toBe("compliant");
+    // Arc: the key is trimmed and keeps its case (it is compared without it);
+    // the value is kept as typed; a resource group keeps its spelling.
+    expect(normalizeSourceRef("device_arc_tag", " Environment =Production")).toBe("Environment=Production");
+    expect(normalizeSourceRef("device_arc_tag", "Environment")).toBe("Environment");
+    expect(normalizeSourceRef("device_arc_tag", "Cost Center=42")).toBe("Cost Center=42");
+    expect(normalizeSourceRef("device_arc_resource_group", " rg-Prod_(east).1 ")).toBe("rg-Prod_(east).1");
   });
 
   it.each([
     ["device_hostname", ""], ["device_hostname", "*"], ["device_hostname", "**"], ["device_hostname", "?.*"],
     ["device_hostname", "web 01"], ["device_hostname", "web;rm"], ["device_hostname", "(web|db)"], ["device_hostname", "a".repeat(254)],
     ["device_kind", "laptop"], ["device_managed_by", "puppet"], ["posture", "great"], ["device_os", "x".repeat(129)], ["device_os", "a\nb"],
+    ["device_arc_tag", ""], ["device_arc_tag", "=prod"], ["device_arc_tag", "a/b=1"], ["device_arc_tag", "a<b"], ["device_arc_tag", "a?=1"],
+    ["device_arc_tag", "k".repeat(513)], ["device_arc_tag", "k=" + "v".repeat(257)], ["device_arc_tag", "k=a\nb"],
+    ["device_arc_resource_group", ""], ["device_arc_resource_group", "rg prod"], ["device_arc_resource_group", "rg-prod."],
+    ["device_arc_resource_group", "rg/prod"], ["device_arc_resource_group", "rg-*"], ["device_arc_resource_group", "r".repeat(91)],
   ])("refuses %s %j", (kind, ref) => {
     expect(() => normalizeSourceRef(kind, ref)).toThrow();
   });
 
   it("the route's kind list and the device-kind test agree", () => {
-    expect(TAG_SOURCE_KINDS).toHaveLength(11);
+    expect(TAG_SOURCE_KINDS).toHaveLength(13);
     expect(isDeviceSourceKind("device_hostname")).toBe(true);
+    expect(isDeviceSourceKind("device_arc_tag")).toBe(true);
+    expect(isDeviceSourceKind("device_arc_resource_group")).toBe(true);
     expect(isDeviceSourceKind("posture")).toBe(false);
     expect(isDeviceSourceKind("directory_group")).toBe(false);
   });
@@ -206,6 +265,89 @@ describe("computeEffectiveTags with device sources", () => {
   });
 });
 
+describe("computeEffectiveTags with Azure Arc sources", () => {
+  const arcTags = () => [
+    tag("t-prod", "arc-prod", [{ kind: "device_arc_tag", ref: "Environment=Production" }]),
+    tag("t-rg", "arc-rg-web", [{ kind: "device_arc_resource_group", ref: "rg-web" }]),
+    tag("t-any", "arc-owned", [{ kind: "device_arc_tag", ref: "owner" }]),
+  ];
+
+  it("tags an endpoint from its Arc record's Azure tags and resource group, in one lookup", async () => {
+    h.state.endpoint = { ...h.state.endpoint, hostname: "WEB01.corp.example.test" };
+    h.state.devices = [arcRow("web01", "RG-Web", { environment: "Production", Owner: "infra" })];
+    h.state.tags = arcTags();
+    const out = await computeEffectiveTags("ep-1");
+    expect(out.map((t) => t.tagName).sort()).toEqual(["arc-owned", "arc-prod", "arc-rg-web"]);
+    expect(out.find((t) => t.tagName === "arc-prod")!.reasons).toEqual(["Arc tag Environment=Production"]);
+    // ONE query serves the directory view and the Arc view.
+    expect(h.prisma.directoryObject.findMany).toHaveBeenCalledTimes(1);
+    expect(h.prisma.directoryObject.findMany.mock.calls[0][0].where).toMatchObject({ kind: "device", name: { equals: "web01", mode: "insensitive" } });
+  });
+
+  it("does not look anything up while no tag has a directory or Arc source", async () => {
+    h.state.devices = [arcRow("web01", "rg-web", { owner: "infra" })];
+    h.state.tags = [tag("t-web", "web-servers", [{ kind: "device_hostname", ref: "web*" }])];
+    await computeEffectiveTags("ep-1");
+    expect(h.prisma.directoryObject.findMany).not.toHaveBeenCalled();
+  });
+
+  it("two Arc machines sharing the name match NOTHING — tags are never merged across machines", async () => {
+    // e.g. the same short name in two subscriptions. Merging would hand this
+    // host the Azure tags of a different machine.
+    h.state.devices = [
+      arcRow("web01", "rg-web", { Environment: "Production" }),
+      arcRow("WEB01", "rg-lab", { owner: "lab" }),
+    ];
+    h.state.tags = arcTags();
+    expect(await computeEffectiveTags("ep-1")).toEqual([]);
+  });
+
+  it("an AD / Entra computer object is not an Arc record, and an Arc record is not a computer object", async () => {
+    h.state.devices = [
+      // A directory row that happens to carry Arc-looking attributes but no source marker.
+      { kind: "device", name: "web01", identifier: "CN=WEB01,OU=Servers,DC=corp,DC=example,DC=test", parentOu: null, attributes: { memberOf: ["CN=Web Servers,DC=corp,DC=example,DC=test"], resourceGroup: "rg-web", tags: { owner: "x" } } },
+    ];
+    h.state.tags = [...arcTags(), tag("t-grp", "web-group", [{ kind: "device_directory_group", ref: "CN=Web Servers,DC=corp,DC=example,DC=test" }])];
+    expect((await computeEffectiveTags("ep-1")).map((t) => t.tagName)).toEqual(["web-group"]);
+
+    // The reverse: an Arc row alone grants no directory group / OU.
+    h.state.devices = [arcRow("web01", "rg-web", { owner: "infra" }, { memberOf: ["CN=Web Servers,DC=corp,DC=example,DC=test"] })];
+    h.state.tags = [
+      tag("t-grp", "web-group", [{ kind: "device_directory_group", ref: "CN=Web Servers,DC=corp,DC=example,DC=test" }]),
+      tag("t-ou", "server-ou", [{ kind: "device_directory_ou", ref: "DC=corp,DC=example,DC=test" }]),
+      tag("t-any", "arc-owned", [{ kind: "device_arc_tag", ref: "owner" }]),
+    ];
+    expect((await computeEffectiveTags("ep-1")).map((t) => t.tagName)).toEqual(["arc-owned"]);
+  });
+
+  it("one Arc record beside one computer object: each feeds its own sources", async () => {
+    h.state.devices = [
+      { kind: "device", name: "web01", identifier: "CN=WEB01,OU=Servers,DC=corp,DC=example,DC=test", parentOu: null, attributes: { memberOf: [] } },
+      arcRow("web01", "rg-web", { Environment: "Production" }),
+    ];
+    h.state.tags = [
+      tag("t-ou", "server-ou", [{ kind: "device_directory_ou", ref: "OU=Servers,DC=corp,DC=example,DC=test" }]),
+      tag("t-prod", "arc-prod", [{ kind: "device_arc_tag", ref: "Environment=Production" }]),
+    ];
+    expect((await computeEffectiveTags("ep-1")).map((t) => t.tagName).sort()).toEqual(["arc-prod", "server-ou"]);
+  });
+
+  it("the join is the hostname the agent REPORTS (business rule 16): a renamed host takes the other machine's Arc tags", async () => {
+    // Pinned so the limit of this source is explicit, not accidental.
+    h.state.devices = [arcRow("db01", "rg-db", { Environment: "Production" })];
+    h.state.tags = arcTags();
+    expect(await computeEffectiveTags("ep-1")).toEqual([]);
+    h.state.endpoint = { ...h.state.endpoint, hostname: "db01" };
+    expect((await computeEffectiveTags("ep-1")).map((t) => t.tagName)).toEqual(["arc-prod"]);
+  });
+
+  it("tolerates a malformed mirrored row", async () => {
+    h.state.devices = [{ kind: "device", name: "web01", identifier: null, parentOu: null, attributes: { source: "azurearc", tags: ["not", "a", "map"], resourceGroup: 7 } }];
+    h.state.tags = arcTags();
+    expect(await computeEffectiveTags("ep-1")).toEqual([]);
+  });
+});
+
 describe("addSource validation", () => {
   beforeEach(() => { h.state.tags = [tag("t1", "web-servers", [])]; });
 
@@ -224,6 +366,15 @@ describe("addSource validation", () => {
     h.state.endpoints.add("ep-9");
     await addSource("t1", { kind: "device_manual", ref: "ep-9" });
     expect(h.state.sources.at(-1)).toMatchObject({ kind: "device_manual", ref: "ep-9" });
+  });
+
+  it("stores the Arc sources in canonical form and refuses a malformed one", async () => {
+    await addSource("t1", { kind: "device_arc_tag", ref: " Environment =Production" }, "admin");
+    expect(h.state.sources.at(-1)).toMatchObject({ kind: "device_arc_tag", ref: "Environment=Production" });
+    await addSource("t1", { kind: "device_arc_resource_group", ref: " rg-web " }, "admin");
+    expect(h.state.sources.at(-1)).toMatchObject({ kind: "device_arc_resource_group", ref: "rg-web" });
+    await expect(addSource("t1", { kind: "device_arc_tag", ref: "=x" })).rejects.toMatchObject({ httpStatus: 400 });
+    await expect(addSource("t1", { kind: "device_arc_resource_group", ref: "rg web" })).rejects.toMatchObject({ httpStatus: 400 });
   });
 });
 

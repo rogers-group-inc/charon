@@ -1,10 +1,11 @@
 /**
  * public/js/integrations.js — Integrations page.
  *
- * Ported from polaris's integrations UI, cut to Charon's four types:
+ * Ported from polaris's integrations UI, cut to Charon's five types:
  * FortiManager and FortiGate (enforcement targets — no discovery), Active
  * Directory and Microsoft Entra ID (directory sources; Intune is a flag on the
- * Entra integration, config.enableIntune). polaris's inventory and monitoring
+ * Entra integration, config.enableIntune), and Azure Arc (mirrors Arc machines
+ * as devices; optionally runs the onboarding script through Run Command). polaris's inventory and monitoring
  * features (DHCP / quarantine push, SD-WAN, description sync, geo, the class
  * monitor subtabs, auto-monitor, agent deploy, script publishing tabs other
  * than Intune's, directory search/sync) have no Charon counterpart and are gone.
@@ -39,6 +40,7 @@
     fortigate: "FortiGate",
     entraid: "Microsoft Entra ID",
     activedirectory: "Active Directory",
+    azurearc: "Azure Arc",
   };
   // Short card badges.
   var BADGES = {
@@ -46,17 +48,19 @@
     fortigate: "FortiGate",
     entraid: "Entra ID",
     activedirectory: "Active Directory",
+    azurearc: "Azure Arc",
   };
   // Type-picker subtitles, in picker order.
-  var TYPE_ORDER = ["fortimanager", "fortigate", "entraid", "activedirectory"];
+  var TYPE_ORDER = ["fortimanager", "fortigate", "entraid", "activedirectory", "azurearc"];
   var TYPE_DESC = {
     fortimanager: "Enforcement across managed FortiGates via JSON-RPC",
     fortigate: "Enforcement on a standalone FortiGate via REST",
     entraid: "Users, groups & devices via Microsoft Graph (+ Intune)",
     activedirectory: "Users, groups, computers & OUs via LDAP",
+    azurearc: "Arc-enabled servers, their resource groups & Azure tags",
   };
   // Directory sources run discovery; the Fortinet pair are enforcement targets.
-  var DIRECTORY_TYPES = { activedirectory: 1, entraid: 1 };
+  var DIRECTORY_TYPES = { activedirectory: 1, entraid: 1, azurearc: 1 };
   var ENFORCE_TYPES = { fortimanager: 1, fortigate: 1 };
 
   var perms = { write: false, fullwrite: false, enforceRead: false, enforceWrite: false };
@@ -415,6 +419,18 @@
         detailRow("Include Disabled", c.includeDisabled === false ? "No (skipped)" : "Yes (as disabled)") +
         detailRow("Publish to Intune", c.publishToIntune ? "Allowed (unassigned only)" : "Off") +
         filterRow("Devices", c.deviceInclude, c.deviceExclude);
+    }
+    if (intg.type === "azurearc") {
+      var subs = (c.subscriptionInclude || []).length;
+      return monoRow("Tenant ID", c.tenantId) +
+        monoRow("Client ID", c.clientId) +
+        detailRow("Subscriptions", subs ? subs + " listed" : "Every readable subscription") +
+        detailRow("Read path", c.useResourceGraph === false ? "Per-subscription list" : "Resource Graph") +
+        detailRow("Include Disconnected", c.includeDisconnected === false ? "No (skipped)" : "Yes") +
+        detailRow("Run onboarding script", c.allowRunCommand ? "Allowed (chosen machines only)" : "Off") +
+        filterRow("Resource groups", c.resourceGroupInclude, c.resourceGroupExclude) +
+        filterRow("Machines", c.deviceInclude, c.deviceExclude) +
+        filterRow("Azure tags", c.tagInclude, c.tagExclude);
     }
     // activedirectory
     return monoRow("Host", (c.host || "-") + ":" + (c.port || (c.useLdaps === false ? 389 : 636))) +
@@ -943,6 +959,143 @@
     };
   }
 
+  // ─── Azure Arc form ──────────────────────────────────────────────────────────
+  //
+  // polaris's azureArcFormHTML / arcScriptPublishingFormHTML / getArcFormConfig
+  // (integrations-forms.js, integrations-feature-tabs.js), wording kept. Cut:
+  // the sections that only feed polaris's Asset model (decommission, VMware /
+  // SQL / Kubernetes resources, Azure-tag import, installed software). The
+  // name / secret / filter / interval rows use this file's shared helpers.
+
+  function azureArcGeneralHTML(d) {
+    return nameField(d, "e.g. Azure Arc — Production") +
+      infoBox("Connects to " + strong("Azure Arc") + " through an Entra app registration using the client-credentials flow against " + strong("Azure Resource Manager") + ". Discovers Arc-enabled servers (<code>Microsoft.HybridCompute/machines</code>) into Charon's directory mirror as devices, with their resource group and Azure tags — the facts the Azure Arc tag sources match on. " + strong("No Microsoft Graph permissions are needed") + " — this is an ARM-only integration, which is the step most often carried over by mistake from an Entra ID setup.") +
+      formDivider() +
+      sectionHeading("Azure Setup") +
+      '<p class="hint" style="margin:0 0 0.5rem 0">Complete these in the Azure portal before testing the connection:</p>' +
+      '<ul style="margin:0 0 0.75rem 1.2rem;padding:0;font-size:0.85rem;line-height:1.6">' +
+        '<li>Register an application under <strong>Entra ID &rarr; App registrations</strong>, and copy its <strong>Directory (tenant) ID</strong> and <strong>Application (client) ID</strong>.</li>' +
+        '<li>Under <strong>Certificates &amp; secrets &rarr; New client secret</strong>, create a secret and copy the <strong>Value</strong> (not the Secret ID — the Value is shown only once). ' +
+          'Note its <strong>expiry date</strong> and set yourself a reminder: when it lapses, discovery stops with an authentication error that never mentions expiry.</li>' +
+        '<li>Assign that app\'s service principal the <strong>Reader</strong> role &mdash; on the management group above your subscriptions for full coverage, or on each subscription individually. ' +
+          'The service principal is the app\'s entry under <strong>Entra ID &rarr; Enterprise applications</strong>; when selecting it in <strong>Access control (IAM)</strong>, search by the <strong>Application (client) ID</strong> rather than the display name, which can collide.</li>' +
+        '<li>Confirm the <strong><code>Microsoft.HybridCompute</code></strong> resource provider is registered in each subscription (<strong>Subscription &rarr; Settings &rarr; Resource providers</strong>).</li>' +
+        '<li>Paste the three values below, then press <strong>Test Connection</strong> — it reports how many subscriptions this app can actually see.</li>' +
+      '</ul>' +
+      calloutHTML("warning", "Partial Reader means a partial roster",
+        "Azure returns only the resources this app is allowed to read, so a missing role assignment yields <em>fewer machines</em> — never an access-denied error. If Test Connection reports fewer subscriptions than you expect, check the Reader assignment first; nothing else will tell you.") +
+      (d.allowRunCommand === true
+        ? calloutHTML("warning", "This integration can write to Azure",
+            "Script publishing is <strong>on</strong>, so this is no longer a read-only integration: Charon can create Run Commands, which execute as root/SYSTEM on machines you select. Discovery itself still needs only <strong>Reader</strong> — the additional role that grants execution is described on the <strong>Script Publishing</strong> tab. Turn that toggle off and Reader alone is sufficient again.")
+        : calloutHTML("tip", "Read-only unless you enable script publishing",
+            "As configured, Charon only reads from Azure and <strong>Reader</strong> is sufficient — don't grant anything broader. The one exception is the <strong>Script Publishing</strong> tab: turning it on lets Charon run the onboarding script on Arc machines, which needs an additional role and is described there.")) +
+      formDivider() +
+      sectionHeading("Connection Settings") +
+      '<div class="form-group"><label>Tenant ID *</label><input type="text" id="f-tenantId" value="' + esc(d.tenantId || "") + '" placeholder="e.g. 00000000-0000-0000-0000-000000000000"><p class="hint">Directory (tenant) ID from Azure portal &gt; Entra ID &gt; Overview</p></div>' +
+      '<div class="form-group"><label>Client ID *</label><input type="text" id="f-clientId" value="' + esc(d.clientId || "") + '" placeholder="e.g. 00000000-0000-0000-0000-000000000000"><p class="hint">Application (client) ID from App Registrations &gt; Overview</p></div>' +
+      secretInput("f-clientSecret", "Client Secret *", isStored(d.clientSecret), "Secret value", "Leave blank to keep current secret",
+        "This is a separate secret from any Entra ID integration — reuse one app registration only if you have granted it both Graph and ARM access. Changing the tenant or client ID requires entering the secret again.") +
+      '<div class="form-group"><label>Subscriptions</label><textarea id="f-subscriptionIds" rows="3" placeholder="One subscription ID per line — e.g.&#10;00000000-0000-0000-0000-000000000000">' + esc((d.subscriptionInclude || []).join("\n")) + '</textarea><p class="hint">One subscription ID per line; the app needs the <strong>Reader</strong> role on each. Leave empty to discover every subscription the app can see — listing them explicitly keeps each run bounded and predictable.</p></div>' +
+      checkboxRow("f-useResourceGraph", "Query via Azure Resource Graph", d.useResourceGraph !== false) +
+      '<p class="hint">One query covers every subscription instead of one call each — much lighter on a large tenant. Charon falls back to a per-subscription list automatically if Resource Graph is unavailable. Resource Graph is an indexed snapshot that can trail Azure by a minute or two, which does not matter on a multi-hour discovery interval.</p>' +
+      checkboxRow("f-includeDisconnected", "Include disconnected machines", d.includeDisconnected !== false) +
+      '<p class="hint">A <em>Disconnected</em> or <em>Expired</em> Arc agent means Azure stopped hearing from the host — a reachability signal, not a lifecycle one. Charon keeps those machines in the mirror; it never removes a machine on this signal.</p>' +
+      checkboxRow("f-fetchNetworkProfile", "Fetch IP addresses for each machine", d.fetchNetworkProfile === true) +
+      '<p class="hint" style="color:var(--color-warning)">Costs <strong>one extra Azure request per machine</strong> — on a large fleet that is thousands of calls per discovery run against a rate-limited API. Charon caps the concurrency and stops the pass at a deadline (reporting what it skipped), but leave this off unless you actually need Arc-sourced IPs.</p>' +
+      enabledRow(d) +
+      checkboxRow("f-autoDiscover", "Enable auto-discovery", d.autoDiscover !== false) +
+      hoursField(d, "How often to re-query Azure Resource Manager for Arc machine updates");
+  }
+
+  function azureArcFiltersHTML(d) {
+    return sectionHeading("Resource Group Filter") +
+      filterBlock("f-rgMode", "f-rgNames", d.resourceGroupInclude, d.resourceGroupExclude,
+        "these resource groups",
+        "One per line — e.g.&#10;rg-prod-*&#10;*-lab",
+        "Leave empty to sync machines in every resource group. Wildcards supported: <code>rg-prod-*</code>, <code>*-lab</code>, <code>*sql*</code>") +
+      formDivider() +
+      sectionHeading("Machine Filter") +
+      filterBlock("f-deviceMode", "f-deviceNames", d.deviceInclude, d.deviceExclude,
+        "these machines by name",
+        "One per line — e.g.&#10;SRV-*&#10;*-lab",
+        "Matched against the machine's Azure display name. Leave empty to sync every machine.") +
+      formDivider() +
+      sectionHeading("Tag Filter") +
+      filterBlock("f-tagMode", "f-tagFilters", d.tagInclude, d.tagExclude,
+        "machines carrying these Azure tags",
+        "One per line — key=value&#10;e.g. env=prod&#10;managedBy=*",
+        "Each line is <code>key=value</code>; use <code>key=*</code> to match any value of that tag, and wildcards work on the value (<code>env=prod*</code>). <strong>Include</strong> keeps only machines matching at least one line; <strong>Exclude</strong> drops machines matching any. This filter decides which machines are discovered.");
+  }
+
+  // The Arc twin of the Entra tab, but the warning is stronger and different:
+  // an Intune Remediation is inert until assigned, whereas an Arc run command
+  // EXECUTES on creation. There is no unassigned state to hand a reviewer, so
+  // the tab has to be explicit that enabling this means Charon can run code as
+  // root/SYSTEM on machines you pick.
+  function azureArcPublishHTML(d) {
+    return '<section style="margin-bottom:1.5rem">' +
+        sectionHeading("Run deployment scripts on Arc machines") +
+        '<p class="hint" style="margin:0 0 0.75rem 0">' +
+          'Lets Charon run the SSH onboarding script (Integrations &rarr; Agents &rarr; SSH Deployment) ' +
+          'directly on Arc-connected machines via <strong>Run Command</strong>. This is how Linux and Windows ' +
+          'Server get onboarded &mdash; Intune deploys scripts to neither.' +
+        '</p>' +
+        checkboxRow("f-allowRunCommand", "Allow Charon to run deployment scripts", d.allowRunCommand === true) +
+        formDivider() +
+        sectionHeading("Required in Azure before this works") +
+          '<ol class="hint" style="margin:0 0 0.5rem 0;padding-left:1.2rem">' +
+            '<li>Discovery needs only <strong>Reader</strong>. Running scripts additionally needs all three of ' +
+              '<code>Microsoft.HybridCompute/machines/read</code>, ' +
+              '<code>Microsoft.HybridCompute/machines/runCommands/write</code> and ' +
+              '<code>Microsoft.HybridCompute/machines/runCommands/read</code>. ' +
+              'The last one is easy to miss and reads back the exit code and output &mdash; without it the script ' +
+              'dispatches but no result ever comes back.</li>' +
+            '<li>A <strong>custom role</strong> with exactly those three actions is the least-privilege option. The ' +
+              'built-in <strong>Azure Connected Machine Resource Administrator</strong> also covers them, but it can ' +
+              'additionally modify and delete Arc machine resources.</li>' +
+            '<li>Assign it to this service principal at the <strong>subscription or resource-group scope</strong> ' +
+              'covering the machines you intend to onboard. The principal is the app\'s entry under ' +
+              '<strong>Entra ID &rarr; Enterprise applications</strong> &mdash; search by <strong>Application (client) ID</strong>. ' +
+              '<strong>Keep the existing Reader assignment</strong>; Azure roles are additive and discovery still needs it.</li>' +
+            '<li>Allow a few minutes for the assignment to propagate. A 403 immediately after assigning usually means ' +
+              '&ldquo;not yet&rdquo;, not &ldquo;wrong role&rdquo; &mdash; re-check only if it persists.</li>' +
+          '</ol>' +
+          '<p class="hint" style="margin:0">' +
+            'Note this is an <strong>Azure RBAC role assignment</strong>, not a Graph API permission &mdash; a ' +
+            'different mechanism from the Entra/Intune side, and a common point of confusion.' +
+          '</p>' +
+        calloutHTML("warning", "A run command executes immediately",
+          'Unlike an Intune Remediation there is no unassigned ' +
+          'state to review first &mdash; creating one runs the script as root/SYSTEM on that machine. Charon will ' +
+          'only ever target machines you explicitly select, and asks for confirmation with the count, but the ' +
+          'selection you make IS the review step. The script grants administrative SSH access to every machine it ' +
+          'runs on.') +
+      '</section>';
+  }
+
+  function readAzureArcForm() {
+    var rg = readFilter("f-rgMode", "f-rgNames");
+    var dev = readFilter("f-deviceMode", "f-deviceNames");
+    var tag = readFilter("f-tagMode", "f-tagFilters");
+    var subsEl = document.getElementById("f-subscriptionIds");
+    return {
+      tenantId: val("f-tenantId"),
+      clientId: val("f-clientId"),
+      clientSecret: val("f-clientSecret"),
+      subscriptionInclude: subsEl ? subsEl.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean) : [],
+      useResourceGraph: checked("f-useResourceGraph"),
+      includeDisconnected: checked("f-includeDisconnected"),
+      fetchNetworkProfile: checked("f-fetchNetworkProfile"),
+      resourceGroupInclude: rg.include,
+      resourceGroupExclude: rg.exclude,
+      deviceInclude: dev.include,
+      deviceExclude: dev.exclude,
+      tagInclude: tag.include,
+      tagExclude: tag.exclude,
+      allowRunCommand: checked("f-allowRunCommand"),
+    };
+  }
+
   // ─── Active Directory form ───────────────────────────────────────────────────
 
   function activeDirectoryGeneralHTML(d) {
@@ -1016,13 +1169,14 @@
     });
   }
 
-  // ─── The one shape, for all four types ───────────────────────────────────────
+  // ─── The one shape, for all five types ───────────────────────────────────────
 
   var FORM_READERS = {
     fortimanager: readFortiManagerForm,
     fortigate: readFortiGateForm,
     entraid: readEntraIdForm,
     activedirectory: readActiveDirectoryForm,
+    azurearc: readAzureArcForm,
   };
 
   // [fieldId, label, secret?] — secrets are dropped on Edit, where a stored
@@ -1032,6 +1186,7 @@
     fortigate: [["f-host", "host"], ["f-apiToken", "API token", true]],
     entraid: [["f-tenantId", "tenant ID"], ["f-clientId", "client ID"], ["f-clientSecret", "client secret", true]],
     activedirectory: [["f-host", "host"], ["f-bindDn", "bind DN"], ["f-bindPassword", "bind password", true], ["f-baseDn", "base DN"]],
+    azurearc: [["f-tenantId", "tenant ID"], ["f-clientId", "client ID"], ["f-clientSecret", "client secret", true]],
   };
 
   var SECRET_FIELDS = {
@@ -1039,6 +1194,7 @@
     fortigate: ["apiToken"],
     entraid: ["clientSecret"],
     activedirectory: ["bindPassword"],
+    azurearc: ["clientSecret"],
   };
 
   function requiredFor(type, mode) {
@@ -1061,6 +1217,13 @@
         { key: "general", label: "General", html: entraIdGeneralHTML(d) },
         { key: "filters", label: "Filters", html: entraIdFiltersHTML(d) },
         { key: "publish", label: "Script Publishing", html: entraIdPublishHTML(d) },
+      ];
+    }
+    if (type === "azurearc") {
+      return [
+        { key: "general", label: "General", html: azureArcGeneralHTML(d) },
+        { key: "filters", label: "Filters", html: azureArcFiltersHTML(d) },
+        { key: "publish", label: "Script Publishing", html: azureArcPublishHTML(d) },
       ];
     }
     return [
@@ -1385,6 +1548,7 @@
     else if (intg.type === "fortigate") openFgtQueryModal(intg.id, c.vdom || "root");
     else if (intg.type === "entraid") openEntraQueryModal(intg.id);
     else if (intg.type === "activedirectory") openAdQueryModal(intg.id);
+    else if (intg.type === "azurearc") openArcQueryModal(intg.id);
   }
 
   // ── FortiManager ──
@@ -1550,6 +1714,40 @@
       var path = val("entra-path");
       if (!/^\/(v1\.0|beta)\//.test(path)) { toast("The path must begin with /v1.0/ or /beta/", "error"); return null; }
       return { path: path, query: parseQueryLines(document.getElementById("entra-query").value) };
+    });
+  }
+
+  // ── Azure Arc / Azure Resource Manager ──
+  // polaris's openArcApiQueryModal: the operator's only self-service way to
+  // answer "why didn't machine X get discovered?". The backend pins the host to
+  // management.azure.com, requires an api-version, and permits POST only to
+  // the Resource Graph endpoint; this console sends GET, as polaris's does.
+  var ARC_PRESETS = [
+    { name: "All Arc machines in a subscription", path: "/subscriptions/<subscription-id>/providers/Microsoft.HybridCompute/machines", query: "api-version=2024-07-10" },
+    { name: "Arc machines in one resource group", path: "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.HybridCompute/machines", query: "api-version=2024-07-10" },
+    { name: "Single machine (full detail)", path: "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.HybridCompute/machines/<machine-name>", query: "api-version=2024-07-10" },
+    { name: "Subscriptions this app can see", path: "/subscriptions", query: "api-version=2022-12-01" },
+  ];
+  var arcStore = makeSavedQueryStore("charon-arc-queries", 1, ARC_PRESETS);
+
+  function openArcQueryModal(id) {
+    var formHtml =
+      '<div class="form-group"><label>Path <span ' + LABEL_NOTE + ">(GET only — must begin with <code>/subscriptions/</code> or <code>/providers/</code>)</span></label>" +
+        '<input type="text" id="arc-path" value="/subscriptions" placeholder="/subscriptions/&lt;id&gt;/providers/Microsoft.HybridCompute/machines" ' + CONSOLE_FIELD + "></div>" +
+      '<div class="form-group"><label>Query Parameters <span ' + LABEL_NOTE + ">(one per line — <code>key=value</code>)</span></label>" +
+        '<textarea id="arc-query" rows="4" ' + CONSOLE_FIELD + ' placeholder="api-version=2024-07-10&#10;$top=25">api-version=2022-12-01</textarea>' +
+        '<p class="hint"><code>api-version</code> is <strong>required</strong> on every ARM call — a missing one is rejected before the request leaves Charon. Host is fixed to <code>management.azure.com</code>.</p></div>';
+    openModal("Azure Arc / Resource Manager Query", consoleHTML("arc", formHtml), '<button class="btn btn-secondary" data-close>Close</button>', { wide: true });
+    wireSavedQueryConsole(arcStore, "arc",
+      function () { return { path: val("arc-path"), query: document.getElementById("arc-query").value }; },
+      function (q) {
+        document.getElementById("arc-path").value = q.path || "";
+        document.getElementById("arc-query").value = q.query || "";
+      });
+    wireConsoleSend("arc", id, function () {
+      var path = val("arc-path");
+      if (!path) { toast("Enter a path (e.g. /subscriptions)", "error"); return null; }
+      return { method: "GET", path: path, query: parseQueryLines(document.getElementById("arc-query").value) };
     });
   }
 

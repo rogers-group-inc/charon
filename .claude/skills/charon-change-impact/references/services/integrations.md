@@ -309,3 +309,34 @@ when an administrator confirms that exact fingerprint (`trustPendingCert`); one 
 per NEW certificate; a CA-verified connection is never pinned.
 **When changing this:** `tests/integration/tlsCertPin.test.ts`,
 `tests/integration/tlsPinnedDispatcher.test.ts` (need a `*_test` DB).
+
+---
+
+## services/azureArcService.ts
+
+**What it owns:** the Azure Resource Manager client for Azure Arc — a copy of polaris's
+`azureArcService.ts` (only `azureTagsToAssetTags` cut): the client-credentials token for
+`management.azure.com`, the machine roster (Resource Graph, per-subscription fallback),
+filters, the connection test, the API-console proxy, and the Run Command dispatch + result
+read. No database access.
+**Public API (what Charon calls):** `testConnection`, `discoverMachines`,
+`arcSweepBlockedReason`, `arcHostnameCandidates`, `normalizeSubscriptionId`, `proxyQuery`,
+`listRunCommandTargets`, `dispatchRunCommand`, `readRunCommandResult`; types `AzureArcConfig`,
+`DiscoveredArcMachine`, `ArcDiscoveryResult`, `ArcRunCommandTarget`. It also exports polaris
+readers Charon does not call (VM-instance / SQL / cluster normalizers and queries, the
+observed-blob builders, `inferArcAssetType`, `fetchArcSoftware` against Log Analytics).
+**Cross-service deps:** `utils/entraClientCredentials.ts`, `utils/concurrency.ts`,
+`utils/integrationFilter.ts`, `utils/num.ts`, `utils/sleep.ts`; global `fetch` with system TLS.
+**Used by:** `discovery/directoryDiscovery.ts` (preflight, `readDirectory()`),
+`arcPublishService.ts`, `src/api/routes/integrations.ts` (config schema, the console).
+**Invariants:** only GUID-validated subscription ids are interpolated into Resource Graph
+KQL; `proxyQuery()` is GET plus POST to the Resource Graph endpoint only, host fixed to
+`management.azure.com`, `api-version` required; `dispatchRunCommand()` refuses unless
+`config.allowRunCommand === true`, sends each machine the script for its own OS and SKIPS a
+machine whose OS is unknown; the polaris enrichment paths stay unreachable because the config
+schema strips their toggles.
+**When changing this:** keep it diffable against polaris — port a fix from there rather than
+rewriting here. `tests/unit/azureArcService.test.ts`, `arcRunCommand.test.ts`,
+`arcSoftwareReaders.test.ts` (all copied from polaris) and `azureArcRequests.test.ts` (the
+request shapes, against a mocked fetch). None of it has been run against a real tenant from
+Charon.

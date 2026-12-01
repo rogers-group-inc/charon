@@ -25,6 +25,20 @@ describe("integration config schemas", () => {
 
     const ad = parseConfig("activedirectory", { host: "dc1", bindDn: "cn=x", bindPassword: "p", baseDn: "dc=x", ouInclude: ["*OU=Staff*"], searchScope: "one" });
     expect(ad).toMatchObject({ ouInclude: ["*OU=Staff*"], searchScope: "one" });
+
+    const arcIn = {
+      tenantId: "t", clientId: "c", clientSecret: "s", useResourceGraph: false,
+      subscriptionInclude: ["11111111-1111-1111-1111-111111111111"],
+      resourceGroupInclude: ["rg-prod*"], resourceGroupExclude: ["rg-lab"], deviceInclude: ["web*"], deviceExclude: ["*-old"],
+      tagInclude: ["env=prod"], tagExclude: ["decom=*"], includeDisconnected: false, fetchNetworkProfile: true, allowRunCommand: true,
+    };
+    expect(parseConfig("azurearc", arcIn)).toEqual(arcIn);
+  });
+
+  it("Azure Arc: strips the polaris Asset-model toggles (the copied service still reads them, so they must never be settable), and keeps allowRunCommand a real boolean", () => {
+    expect(parseConfig("azurearc", { tenantId: "t", pullSoftware: true, logAnalyticsWorkspaceIds: ["33333333-3333-3333-3333-333333333333"], enableVmInstances: true, enableSqlServer: true, enableKubernetes: true, importAzureTags: true, azureTagKeys: ["*"], decommissionMissing: true, host: "evil.example.test" }))
+      .toEqual({ tenantId: "t" });
+    expect(() => parseConfig("azurearc", { allowRunCommand: "yes" })).toThrow();
   });
 
   it("strips polaris-only inventory / monitoring fields", () => {
@@ -42,6 +56,6 @@ describe("integration config schemas", () => {
 
   it("does not accept a removed type", () => {
     expect(() => parseConfig("intune", {})).toThrow(/Unknown integration type/);
-    expect(() => parseConfig("azurearc", {})).toThrow(/Unknown integration type/);
+    expect(() => parseConfig("vcenter", {})).toThrow(/Unknown integration type/);
   });
 });

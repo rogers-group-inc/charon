@@ -204,3 +204,34 @@ for use by `decryptConfig()`. A GET never returns a plaintext secret.
 Shape `{ "all": [Condition…], "any": [Condition…] }`, `Condition = { attr, op: eq|neq|contains|in, value }`.
 A user matches when ALL `all` conditions hold AND (no `any`, or ANY `any` condition holds);
 `attr` is read from the user's `DirectoryObject.attributes` or the top-level identifier/name.
+
+## Azure Arc (`type: "azurearc"`)
+
+An Arc integration is a directory source that mirrors **machines only**: each Arc-enabled
+server (`Microsoft.HybridCompute/machines`) becomes one DirectoryObject of kind `device`
+(`discovery/directoryDiscovery.ts → arcDeviceObject()`). No users, groups or OUs.
+
+| DirectoryObject field | Value |
+|---|---|
+| `externalId` | the lower-cased ARM resource id |
+| `name` | the machine's resource name — what the endpoint lookup matches (short hostname, case-insensitive) |
+| `identifier` | the FQDN Arc reports (`dnsFqdn`, else `adFqdn`) when it has a dot; else the short name |
+| `attributes.source` | `"azurearc"` — how `tagService` tells an Arc record from an AD / Entra computer object |
+| `attributes.resourceGroup`, `attributes.subscriptionId`, `attributes.location` | where the machine resource sits in Azure (`location` is the Azure region of the RECORD, not the host) |
+| `attributes.tags` | the Azure resource tags, `{ key: value }` |
+| `attributes.osType` / `osName` / `osVersion` | `windows` / `linux`, and Arc's OS name and version |
+| `attributes.status` | the Connected Machine agent's state (`Connected`, `Disconnected`, `Expired`) |
+| `attributes.ipAddresses` | filled only when `config.fetchNetworkProfile` is on |
+| `attributes.agentVersion` | the Connected Machine agent version |
+
+Config (`src/api/routes/integrations.ts → CONFIG_SCHEMAS.azurearc`): `tenantId`, `clientId`,
+`clientSecret` (the one secret — `integrationConfig.SECRET_FIELDS`), `useResourceGraph`
+(default true), `subscriptionInclude[]`, `resourceGroupInclude[]` / `resourceGroupExclude[]`,
+`deviceInclude[]` / `deviceExclude[]`, `tagInclude[]` / `tagExclude[]`, `includeDisconnected`
+(default true), `fetchNetworkProfile` (default false), `allowRunCommand` (default false — the
+opt-in that lets `arcPublishService` run the onboarding script). `azureArcService` is a copy
+of the polaris file and its `AzureArcConfig` still declares polaris's Asset-model toggles
+(`enableVmInstances`, `enableSqlServer`, `enableKubernetes`, `importAzureTags`,
+`decommissionMissing`, `pullSoftware`, `logAnalyticsWorkspaceIds`): the schema does not list
+them, so they are stripped on create and update and can never be set. Keep it that way unless
+the feature behind one is ported.

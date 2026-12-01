@@ -11,6 +11,8 @@
  *   Active Directory → users (memberOf DNs), groups, OUs, computers (`device`)
  *   Entra ID         → users (transitive group ids), groups, devices
  *                      (+ Intune compliance / serial / MAC when enableIntune)
+ *   Azure Arc        → Arc-enabled machines (`device`) with their resource
+ *                      group and Azure tags — the device_arc_* tag sources
  *
  * Persistence is chunked upserts in transactions (scale: 2000 endpoints, tens
  * of thousands of users). Objects the read no longer returns are REMOVED — a
@@ -39,11 +41,12 @@ import * as fmg from "../fortimanagerService.js";
 import * as fgt from "../fortigateService.js";
 import * as ad from "../activeDirectoryService.js";
 import * as entra from "../entraIdService.js";
+import * as arc from "../azureArcService.js";
 
 export type DirectoryKind = DiscoveredDirectoryObject["kind"];
 
 /** Integration types that run discovery (mirror a directory). */
-export const DISCOVERABLE_TYPES: ReadonlySet<string> = new Set(["activedirectory", "entraid"]);
+export const DISCOVERABLE_TYPES: ReadonlySet<string> = new Set(["activedirectory", "entraid", "azurearc"]);
 
 export function isDirectorySource(type: string): boolean {
   return DISCOVERABLE_TYPES.has(type);
@@ -66,6 +69,7 @@ export async function runPreflightTest(integration: { id?: string; type: string;
     case "fortigate": return fgt.testConnection(config as any);
     case "activedirectory": return ad.testConnection(config as any);
     case "entraid": return entra.testConnection(config as any);
+    case "azurearc": return arc.testConnection(config as any);
     default: return { ok: false, message: `Unknown integration type: ${integration.type}` };
   }
 }
@@ -85,7 +89,7 @@ export async function triggerDiscovery(integrationId: string, actor: string): Pr
     throw new AppError(400, `${integration.name} is an enforcement target, not a directory source — there is nothing to discover`);
   }
   const config = integration.config as Record<string, unknown>;
-  if (integration.type === "entraid") {
+  if (integration.type === "entraid" || integration.type === "azurearc") {
     if (!config.tenantId) throw new AppError(400, "Integration has no tenant ID configured");
     if (!config.clientId) throw new AppError(400, "Integration has no client ID configured");
     if (!config.clientSecret) throw new AppError(400, "Integration has no client secret configured");
@@ -170,7 +174,9 @@ export async function runDiscovery(integrationId: string, actor: string): Promis
       resourceName: name,
       actor,
       message:
-        `Discovered ${counts.user} users, ${counts.group} groups, ${counts.ou} OUs, ${counts.device} devices from "${name}"` +
+        (type === "azurearc"
+          ? `Discovered ${counts.device} Arc machine(s) from "${name}"`
+          : `Discovered ${counts.user} users, ${counts.group} groups, ${counts.ou} OUs, ${counts.device} devices from "${name}"`) +
         (swept.removed > 0 ? `; removed ${swept.removed} object(s) no longer in the directory` : ""),
       details: { counts, removed: swept.removed, sweepSkipped: swept.skipped },
     });
@@ -219,6 +225,14 @@ async function readDirectory(
       objects: [...dir.objects, ...dev.devices.map(adDeviceObject)],
       completeKinds: { user: dir.complete, group: dir.complete, ou: dir.complete, device: devicesOk },
     };
+  }
+  if (type === "azurearc") {
+    const res = await arc.discoverMachines(config as unknown as arc.AzureArcConfig, signal, log);
+    const blocked = arcMirrorSweepBlockedReason(res);
+    if (blocked) log("discover.arc.sweep", "info", `Azure Arc: machines no longer returned are kept this run — ${blocked}`);
+    // Arc mirrors machines only: no users, groups or OUs, so only the device
+    // kind is ever swept for this integration.
+    return { objects: res.machines.map(arcDeviceObject), completeKinds: { device: blocked === null } };
   }
   const cfg = config as unknown as entra.EntraIdConfig;
   const dir = await entra.discoverDirectory(cfg, signal, log);
@@ -274,6 +288,60 @@ function entraDeviceObject(d: entra.DiscoveredEntraDevice): DiscoveredDirectoryO
       wifiMacAddress: d.wifiMacAddress,
       lastSyncDateTime: d.lastSyncDateTime,
       approximateLastSignInDateTime: d.approximateLastSignInDateTime,
+    },
+  };
+}
+
+/**
+ * `attributes.source` on a mirrored Arc machine — how tagService tells an Arc
+ * record from an AD / Entra computer object when it resolves the device_arc_*
+ * tag sources.
+ */
+export const ARC_DEVICE_SOURCE = "azurearc";
+
+/**
+ * Why this Arc read must not remove mirrored machines, or null when it may.
+ *
+ * azureArcService → arcSweepBlockedReason() covers the whole-tenant cases
+ * (cancelled, capped, empty, nothing readable). Polaris then decides machine
+ * by machine with arcResourceWasRead(); Charon's sweep is per KIND, all or
+ * nothing, so a run that lost ANY in-scope subscription blocks it — a machine
+ * in a subscription the app registration can no longer see is not gone, and
+ * one lost subscription can be a few machines, far under planSweep's cap.
+ */
+export function arcMirrorSweepBlockedReason(res: Pick<arc.ArcDiscoveryResult, "absence" | "subscriptionsQueried">): string | null {
+  const blocked = arc.arcSweepBlockedReason(res);
+  if (blocked) return blocked;
+  const missed = res.subscriptionsQueried - (res.absence?.subscriptionsRead.length ?? 0);
+  return missed > 0 ? `${missed} subscription(s) in scope could not be read` : null;
+}
+
+/**
+ * One Arc machine as a `device` row. `attributes` is a deliberately tight
+ * shape (documented in charon-domain-model → integrations-directory.md):
+ * identity, OS, connection state, where it sits in Azure, and its Azure tags.
+ * `name` is the machine's resource name — the short hostname the endpoint
+ * lookup matches on; `identifier` is the FQDN when Arc reports a real one.
+ */
+export function arcDeviceObject(m: arc.DiscoveredArcMachine): DiscoveredDirectoryObject {
+  const host = arc.arcHostnameCandidates(m);
+  return {
+    kind: "device",
+    externalId: m.armId,
+    name: m.name || host.short || m.armId,
+    identifier: host.fqdn || host.short || m.name,
+    attributes: {
+      source: ARC_DEVICE_SOURCE,
+      osType: m.osType || undefined,
+      osName: m.osName || m.osSku || undefined,
+      osVersion: m.osVersion || undefined,
+      status: m.status || undefined,
+      location: m.azureRegion || undefined,
+      resourceGroup: m.resourceGroup,
+      subscriptionId: m.subscriptionId,
+      tags: m.tags,
+      ipAddresses: m.ipAddresses,
+      agentVersion: m.agentVersion || undefined,
     },
   };
 }

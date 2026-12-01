@@ -1,8 +1,8 @@
 /**
  * src/api/routes/integrations.ts — Integration CRUD, test, discovery, API console.
  *
- * Ported from polaris's integrations router, cut to Charon's four types
- * (FortiManager, FortiGate, Active Directory, Entra ID + Intune). Mounted
+ * Ported from polaris's integrations router, cut to Charon's five types
+ * (FortiManager, FortiGate, Active Directory, Entra ID + Intune, Azure Arc). Mounted
  * behind requirePermission("integrations", "read"); writes require "write".
  * Secrets are masked on read and preserved-on-unchanged (only while their
  * destination is unchanged) by integrationConfig. Discovery is read-only
@@ -33,6 +33,7 @@ import * as fortimanager from "../../services/fortimanagerService.js";
 import * as fortigate from "../../services/fortigateService.js";
 import * as entraId from "../../services/entraIdService.js";
 import * as activeDirectory from "../../services/activeDirectoryService.js";
+import * as azureArc from "../../services/azureArcService.js";
 import { logEvent } from "../../services/eventService.js";
 import { isBlockedOutboundHost } from "../../utils/netGuard.js";
 import { AppError } from "../../utils/errors.js";
@@ -102,6 +103,41 @@ const EntraIdFields = z.object({
   publishToIntune: z.boolean(),
 }).partial();
 
+// Azure Arc. Like Entra it has no host / port / verifySsl (the endpoints are
+// fixed: login.microsoftonline.com and management.azure.com) and therefore no
+// .superRefine(refineConfigHost).
+const AzureArcFields = z.object({
+  tenantId: z.string().trim().max(255),
+  clientId: z.string().trim().max(255),
+  clientSecret: z.string().max(4096),
+  // Resource Graph = one query across every readable subscription. Falls back
+  // to a per-subscription list automatically when ARG is unavailable.
+  useResourceGraph: z.boolean(),
+  // Explicit subscription ids; empty = every subscription the app can see.
+  subscriptionInclude: patterns,
+  // Wildcard filters. Resource group, name and tags are three independent axes.
+  resourceGroupInclude: patterns,
+  resourceGroupExclude: patterns,
+  deviceInclude: patterns,
+  deviceExclude: patterns,
+  // "key=value" / "key=*" lines matched against the Azure resource tags.
+  tagInclude: patterns,
+  tagExclude: patterns,
+  // A Disconnected agent is a reachability statement, not a lifecycle one.
+  includeDisconnected: z.boolean(),
+  // ONE EXTRA GET PER MACHINE — opt-in, concurrency-capped, deadline-bounded.
+  fetchNetworkProfile: z.boolean(),
+  // Opt-in WRITE capability: lets Charon dispatch the SSH onboarding script to
+  // Arc machines via Run Command (arcPublishService). Off by default —
+  // discovery needs only the Reader role, while this needs one carrying
+  // Microsoft.HybridCompute/machines/runCommands/write, assigned at a
+  // subscription or resource-group scope. That is an Azure RBAC ROLE
+  // ASSIGNMENT, not a Graph API permission like the Intune side. Unlike an
+  // Intune Remediation there is no unassigned state: a run command EXECUTES on
+  // creation, so the review gate is the operator's target selection.
+  allowRunCommand: z.boolean(),
+}).partial();
+
 const ActiveDirectoryFields = z.object({
   host: z.string().trim().max(255),
   port: z.number().int().min(1).max(65535),
@@ -121,6 +157,7 @@ const CONFIG_SCHEMAS = {
   fortigate: FortiGateFields.superRefine(refineConfigHost),
   entraid: EntraIdFields,
   activedirectory: ActiveDirectoryFields.superRefine(refineConfigHost),
+  azurearc: AzureArcFields,
 } as const;
 
 /** A new integration's defaults — secure by default (TLS verification ON). */
@@ -129,6 +166,7 @@ const CREATE_DEFAULTS: Record<keyof typeof CONFIG_SCHEMAS, Record<string, unknow
   fortigate: { host: "", port: 443, apiUser: "", apiToken: "", vdom: "root", verifySsl: true, mgmtInterface: "" },
   entraid: { tenantId: "", clientId: "", clientSecret: "", enableIntune: false, includeDisabled: true, deviceInclude: [], deviceExclude: [], publishToIntune: false },
   activedirectory: { host: "", port: 636, useLdaps: true, verifyTls: true, bindDn: "", bindPassword: "", baseDn: "", searchScope: "sub", ouInclude: [], ouExclude: [], includeDisabled: true },
+  azurearc: { tenantId: "", clientId: "", clientSecret: "", useResourceGraph: true, subscriptionInclude: [], resourceGroupInclude: [], resourceGroupExclude: [], deviceInclude: [], deviceExclude: [], tagInclude: [], tagExclude: [], includeDisconnected: true, fetchNetworkProfile: false, allowRunCommand: false },
 };
 
 /** Parse a submitted config with its type's schema (unknown keys stripped). Exported for tests. */
@@ -186,6 +224,12 @@ const FgtQuerySchema = z.object({
 const GraphQuerySchema = z.object({
   path: z.string().min(1).max(2048),
   query: z.record(z.string(), z.string()).optional(),
+});
+const AzureArcQuerySchema = z.object({
+  method: z.enum(["GET", "POST"]).optional().default("GET"),
+  path: z.string().min(1).max(2048),
+  query: z.record(z.string(), z.string()).optional(),
+  body: z.unknown().optional(),
 });
 const LdapQuerySchema = z.object({
   filter: z.string().max(4096).optional(),
@@ -356,6 +400,16 @@ router.post("/:id/query", requirePermission("integrations", "fullwrite"), async 
       const q = GraphQuerySchema.parse(req.body);
       audit(`Graph GET ${q.path}`, { path: q.path });
       sendProxyJson(res, await entraId.proxyQuery(integ.config as any, q.path, q.query));
+      return;
+    }
+    if (integ.type === "azurearc") {
+      // Azure Resource Manager surface only. proxyQuery pins the host to
+      // management.azure.com, requires an api-version, and allows POST ONLY
+      // to the Resource Graph query endpoint — otherwise the console would
+      // be a general-purpose ARM write tool.
+      const { method, path, query, body } = AzureArcQuerySchema.parse(req.body);
+      audit(`ARM ${method} ${path}`, { method, path });
+      sendProxyJson(res, await azureArc.proxyQuery(integ.config as any, method, path, query, body));
       return;
     }
     if (integ.type === "activedirectory") {

@@ -14,7 +14,9 @@ mirror. FortiManager / FortiGate are enforcement targets (test only — no disco
 | `activedirectory` | directory source | `src/services/activeDirectoryService.ts` (+ `ldapClient.ts`; PAGED searches — AD's 1000-entry page limit) |
 | `entraid` | directory source; Intune is `config.enableIntune` | `src/services/entraIdService.ts` (Graph; host-pinned, 401/403 re-mint, 429 backoff via `utils/graphThrottle.ts`) |
 
-There is no `intune` type (Intune is a flag on `entraid`, as in polaris) and no Azure Arc.
+| `azurearc` | directory source (machines only); optional Run Command onboarding (`config.allowRunCommand`) | `src/services/azureArcService.ts` (Azure Resource Manager, copied from polaris; client-credentials token for `management.azure.com`; Resource Graph first, per-subscription list as fallback; 401 re-mint, 429 backoff) |
+
+There is no `intune` type (Intune is a flag on `entraid`, as in polaris).
 The authoritative list is `src/services/integrationService.ts → INTEGRATION_TYPES`. Adding a
 type: `INTEGRATION_TYPES` + `integrationConfig.SECRET_FIELDS` + the
 `discovery/directoryDiscovery.ts → runPreflightTest()` dispatch (and `readDirectory()` for a
@@ -28,7 +30,8 @@ Create AND update parse the config with the type's schema (`parseConfig`); unkno
 stripped on both paths. Host-bearing schemas refuse loopback / link-local / metadata /
 multicast hosts (`utils/netGuard.ts`, SSRF). Secrets: `integrationConfig.writeConfig()`
 encrypts; a masked / blank secret is reused ONLY while the destination is unchanged
-(`utils/secretDestination.ts` — host, port, TLS mode, FMG's direct-mode leg); otherwise the
+(`utils/secretDestination.ts` — host, port, TLS mode, FMG's direct-mode leg, and for Entra ID /
+Azure Arc the `tenantId` and `clientId`); otherwise the
 save is refused until the secret is re-entered. With TLS verification off, the leaf
 certificate is trust-on-first-use pinned (`TlsCertPin`, via `utils/tlsDispatcher.ts`).
 
@@ -40,6 +43,7 @@ certificate is trust-on-first-use pinned (`TlsCertPin`, via `utils/tlsDispatcher
 |---|---|---|---|---|
 | Active Directory | `attributes.memberOf` = group DNs | DN in `identifier` | yes | computer objects (`kind: device`) |
 | Entra ID | `attributes.memberOf` = transitive group object ids | id in `identifier` | — | Entra devices, + Intune compliance / serial / MAC with `enableIntune` |
+| Azure Arc | — | — | — | Arc-enabled servers (`attributes.source = "azurearc"`, with `resourceGroup` and Azure `tags`) |
 
 A `directory_group` tag source's `ref` is what the user's `memberOf` holds: a group DN for AD,
 a group object id for Entra (`tagService` compares them directly). Entra membership is read
@@ -70,3 +74,23 @@ reap a run whose worker heartbeat is > 3 min old.
 `integrationService → runHealthChecks()` — sequential (FMG drops parallel sessions), skipping
 any integration with an active discovery run, stamping `lastTestAt` / `lastTestOk` and writing
 `integration.test.recovered` / `integration.test.failed` Events on a state change.
+
+## Azure Arc
+
+`azureArcService → discoverMachines()` resolves the subscriptions in scope (the configured
+list, else every subscription the app registration can enumerate), reads the machine roster
+with ONE Resource Graph query (paged by `$skipToken` in the request body, 1000 rows a page),
+and falls back to a per-subscription list when Resource Graph is off or refused. Resource
+group, name and tag filters are applied client-side; the only operator text that reaches the
+query language is a GUID-validated subscription id (`normalizeSubscriptionId()`). Reading
+needs only the Azure **Reader** role — an Azure RBAC role assignment, not a Graph permission.
+
+The removal sweep for the Arc `device` kind runs only on a whole read:
+`directoryDiscovery → arcMirrorSweepBlockedReason()` blocks it when the run was cancelled or
+capped, came back empty, read no subscription, or lost ANY subscription in scope — a machine
+in a subscription the app can no longer see is not gone. `planSweep()`'s own share cap still
+applies after that.
+
+Run Command (`arcPublishService`, opt-in per integration through `allowRunCommand`) is the one
+write: it runs the SSH onboarding script on machines an operator picks. See `charon-agent` →
+agent-build.md.

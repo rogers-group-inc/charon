@@ -114,7 +114,14 @@ reachable; `src/services/sshOffboardingScript.ts` generates the matching offboar
 (`GET /server-settings/agents/windows-ssh/script?kind=offboarding`), which remove only what
 carries the onboarding marker. Intune publishing ships the Windows onboarding pair as an
 UNASSIGNED Remediation. These deliver the onboarding script, never the agent — the agent is
-always installed by the push above. Azure Arc publishing is not ported yet.
+always installed by the push above. Azure Arc is the second vehicle (`arcPublishService`, opt-in per Azure Arc integration through
+`allowRunCommand`): the card's Azure Arc block lists the integration's machines, the operator
+ticks the ones to onboard (nothing is preselected; at most 200 a run), and Charon sends each
+the script for its own OS through Arc Run Command. Unlike an Intune Remediation a run command
+executes as root / SYSTEM the moment it is created, so the selection is the review step. It
+delivers the onboarding script only — the agent is still installed by the push above. The
+Azure side needs a role carrying `Microsoft.HybridCompute/machines/runCommands/write` (and
+`/read` to see the outcome) on top of Reader.
 
 ## Not verified
 

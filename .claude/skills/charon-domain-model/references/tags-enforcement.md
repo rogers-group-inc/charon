@@ -14,9 +14,16 @@
     tagged: `device_hostname` (a glob), `device_os` (a platform or a glob on the OS name),
     `device_kind` (server | workstation), `device_managed_by` (intune | ad | satellite | arc |
     none), `device_directory_group` / `device_directory_ou` (the device's computer object,
-    matched by short hostname), `device_manual` (`ref` = an Endpoint id). All but
-    `device_manual` rest on what the agent reports (business rule 16). Refs are validated and
-    canonicalized when added (`tagService → normalizeSourceRef()`).
+    matched by short hostname), `device_manual` (`ref` = an Endpoint id), and the two Azure
+    Arc sources: `device_arc_tag` (`ref` = `key=value`, or `key` alone for "has the tag" —
+    the key compared case-insensitively, the value exactly) and `device_arc_resource_group`
+    (`ref` = the resource group name, case-insensitive). The Arc sources read the machine's
+    mirrored Arc record (a DirectoryObject of kind `device` with `attributes.source =
+    "azurearc"`), matched by short hostname, and only when exactly ONE Arc record carries the
+    name. All but `device_manual` rest on what the agent reports (business rule 16) — for the
+    Arc sources the VALUE is Azure's, but the join to the record is still the reported
+    hostname. Refs are validated and canonicalized when added (`tagService →
+    normalizeSourceRef()`).
 - **EndpointTag** — the materialized effective tag set for an endpoint, with `reasons` (audit
   breadcrumb of contributing sources). The row exists while the endpoint holds the tag. It is
   written only by the reconciler (`src/services/tagReconciler.ts → reconcileEndpoint()`) —

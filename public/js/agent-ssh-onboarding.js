@@ -308,6 +308,7 @@
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:0.75rem">' +
           '<button class="btn btn-sm btn-secondary" id="wssh-show-remediation">Onboarding script</button>' +
           '<button class="btn btn-sm btn-secondary" id="wssh-show-detection">Detection script</button>' +
+          '<button class="btn btn-sm btn-secondary" id="wssh-show-offboarding" title="Removes what the onboarding script put on a host: the key, the account it created, the sudo drop-in and the firewall rule. Uninstall the agent from Charon first.">Offboarding script</button>' +
           '<span style="flex:1"></span>' +
           '<button class="btn btn-sm btn-secondary" id="wssh-copy">Copy</button>' +
           '<button class="btn btn-sm btn-primary" id="wssh-download">Download ' + (_platform === "linux" ? ".sh" : ".ps1") + '</button>' +
@@ -418,6 +419,8 @@
     if (showRem) showRem.addEventListener("click", function () { loadScript("remediation"); });
     var showDet = el("wssh-show-detection");
     if (showDet) showDet.addEventListener("click", function () { loadScript("detection"); });
+    var showOff = el("wssh-show-offboarding");
+    if (showOff) showOff.addEventListener("click", function () { loadScript("offboarding"); });
 
     var copy = el("wssh-copy");
     if (copy) copy.addEventListener("click", onCopy);
@@ -486,6 +489,8 @@
     var detBtn = el("wssh-show-detection");
     if (remBtn) remBtn.classList.toggle("btn-primary", kind === "remediation");
     if (detBtn) detBtn.classList.toggle("btn-primary", kind === "detection");
+    var offBtn = el("wssh-show-offboarding");
+    if (offBtn) offBtn.classList.toggle("btn-primary", kind === "offboarding");
 
     var ck = scriptCacheKey(_platform, kind);
     if (_scripts[ck]) {

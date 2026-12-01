@@ -11,6 +11,8 @@
  *   server-url             the URL a deployed agent calls back to
  *   installed(-summary)    push-deployed agents + versions vs the manifest
  *   upgrade-all            upgrade every outdated push-deployed agent
+ *   build/*, prune         build the agent binaries on this server
+ *   signing, auto-build    optional Windows code signing; the auto-build switch
  *
  * Mounted BEFORE the blanket /server-settings gate (src/api/router.ts); every
  * route declares its own requirePermission. Routes that act on hosts or a
@@ -74,7 +76,9 @@ router.post(
 // when no keypair exists yet — the fix is an action on this same card.
 router.get("/agents/windows-ssh/script", requirePermission("serverSettingsSystem", "read"), async (req, res, next) => {
   try {
-    const kind = req.query.kind === "detection" ? "detection" : "remediation";
+    // "offboarding" is the script that removes what the onboarding script
+    // installed — same read gate: it carries only the public key.
+    const kind = req.query.kind === "detection" ? "detection" : req.query.kind === "offboarding" ? "offboarding" : "remediation";
     const platform = req.query.platform === "linux" ? "linux" : "windows";
     const { getOnboardingScript } = await import("../../../services/windowsSshOnboardingService.js");
     res.json(await getOnboardingScript(platform, kind));
@@ -215,5 +219,131 @@ router.post(
     } catch (err) { next(err); }
   },
 );
+
+// ─── Agent build (services/agentBuildService.ts) ────────────────────────────
+//
+// Reading the build state is serverSettingsSystem:read. Starting, cancelling
+// and pruning are serverSettingsSystem:write: a build runs the Go toolchain on
+// this server and decides which bytes every later push deployment installs.
+// (Installing them on hosts is a separate grant — endpoints fullwrite.)
+
+const BuildIdSchema = z.string().uuid();
+
+router.get("/agents/build/inventory", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
+  try {
+    const { getInventory } = await import("../../../services/agentBuildService.js");
+    res.json(await getInventory());
+  } catch (err) { next(err); }
+});
+
+router.get("/agents/build/current", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
+  try {
+    const { getCurrentBuildAndQueue } = await import("../../../services/agentBuildService.js");
+    res.json(getCurrentBuildAndQueue());
+  } catch (err) { next(err); }
+});
+
+router.get("/agents/build/:buildId", requirePermission("serverSettingsSystem", "read"), async (req, res, next) => {
+  try {
+    const buildId = BuildIdSchema.parse(req.params.buildId);
+    const { getBuild } = await import("../../../services/agentBuildService.js");
+    const build = getBuild(buildId);
+    if (!build) throw new AppError(404, "Build not found (it may have finished more than an hour ago, or run on another node)");
+    res.json(build);
+  } catch (err) { next(err); }
+});
+
+router.post("/agents/build", requirePermission("serverSettingsSystem", "write"), adminActionLimiter, async (req, res, next) => {
+  try {
+    const { startBuild } = await import("../../../services/agentBuildService.js");
+    res.status(202).json(await startBuild({ actor: actorOf(req) }));
+  } catch (err) { next(err); }
+});
+
+router.delete("/agents/build/:buildId", requirePermission("serverSettingsSystem", "write"), async (req, res, next) => {
+  try {
+    const buildId = BuildIdSchema.parse(req.params.buildId);
+    const { cancelBuild } = await import("../../../services/agentBuildService.js");
+    await cancelBuild(buildId, actorOf(req));
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+router.post("/agents/prune", requirePermission("serverSettingsSystem", "write"), adminActionLimiter, async (req, res, next) => {
+  try {
+    const { pruneOldAgentVersions } = await import("../../../services/agentBuildService.js");
+    const { logEvent } = await import("../../../services/eventService.js");
+    const result = await pruneOldAgentVersions();
+    if (result.removed.length > 0) {
+      await logEvent({ action: "agent.versions.pruned", actor: actorOf(req), resourceType: "agent-build", message: `Pruned ${result.removed.length} old agent version(s)`, details: { removed: result.removed, trigger: "manual" } });
+    }
+    res.json(result);
+  } catch (err) { next(err); }
+});
+
+// The auto-build switch (jobs/autoBuildAgents.ts). Default on.
+router.get("/agents/auto-build", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
+  try {
+    const { prisma } = await import("../../../db.js");
+    const { AUTO_BUILD_SETTING_KEY } = await import("../../../jobs/autoBuildAgents.js");
+    const row = await prisma.setting.findUnique({ where: { key: AUTO_BUILD_SETTING_KEY } });
+    res.json({ enabled: (row?.value as { enabled?: boolean } | null)?.enabled !== false });
+  } catch (err) { next(err); }
+});
+
+router.put("/agents/auto-build", requirePermission("serverSettingsSystem", "write"), async (req, res, next) => {
+  try {
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body ?? {});
+    const { prisma } = await import("../../../db.js");
+    const { AUTO_BUILD_SETTING_KEY } = await import("../../../jobs/autoBuildAgents.js");
+    const { logEvent } = await import("../../../services/eventService.js");
+    await prisma.setting.upsert({ where: { key: AUTO_BUILD_SETTING_KEY }, create: { key: AUTO_BUILD_SETTING_KEY, value: { enabled } }, update: { value: { enabled } } });
+    await logEvent({ action: "agent.auto_build.changed", actor: actorOf(req), resourceType: "setting", resourceName: AUTO_BUILD_SETTING_KEY, message: `Agent auto-build ${enabled ? "enabled" : "disabled"}` });
+    res.json({ enabled });
+  } catch (err) { next(err); }
+});
+
+// ─── Code signing of the Windows agent binaries (optional) ──────────────────
+
+const SigningSchema = z.object({
+  enabled: z.boolean().optional(),
+  keystorePath: z.string().max(1024).optional(),
+  // The mask echoed back means "keep the stored password".
+  keystorePassword: z.string().max(1024).optional(),
+  alias: z.string().max(256).optional(),
+  tsaUrl: z.string().max(512).optional(),
+}).strict();
+
+router.get("/agents/signing", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
+  try {
+    const { getSigningConfigMasked, signingAvailability, getSigningAlert } = await import("../../../services/agentSigningService.js");
+    const [config, availability, alert] = await Promise.all([getSigningConfigMasked(), signingAvailability(), getSigningAlert()]);
+    // jarPath is a server filesystem path the UI has no use for.
+    const { jarPath, ...avail } = availability;
+    res.json({ config, availability: { ...avail, jarFound: !!jarPath }, lastFailure: alert.failure });
+  } catch (err) { next(err); }
+});
+
+router.put("/agents/signing", requirePermission("serverSettingsSystem", "write"), adminActionLimiter, async (req, res, next) => {
+  try {
+    const body = SigningSchema.parse(req.body ?? {});
+    const { updateSigningConfig } = await import("../../../services/agentSigningService.js");
+    const { logEvent } = await import("../../../services/eventService.js");
+    const config = await updateSigningConfig(body);
+    await logEvent({
+      level: "warning", action: "agent.signing.changed", actor: actorOf(req), resourceType: "setting", resourceName: "agent.codeSigning",
+      message: `Agent code signing ${config.enabled ? "enabled" : "disabled"}${body.keystorePassword && !/^•+$/.test(body.keystorePassword) ? " (keystore password changed)" : ""}`,
+      details: { enabled: config.enabled, keystorePath: config.keystorePath, alias: config.alias, tsaUrl: config.tsaUrl },
+    });
+    res.json({ config });
+  } catch (err) { next(err); }
+});
+
+router.post("/agents/signing/test", requirePermission("serverSettingsSystem", "write"), adminActionLimiter, async (_req, res, next) => {
+  try {
+    const { testSigningSetup } = await import("../../../services/agentSigningService.js");
+    res.json(await testSigningSetup());
+  } catch (err) { next(err); }
+});
 
 export default router;

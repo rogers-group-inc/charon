@@ -6,10 +6,10 @@
   // Ported from polaris public/js/agent-build.js (installed summary, upgrade-all,
   // server URL), and rendered where polaris renders it: the Integrations page's
   // Agents tab (polaris "Polaris Agents"). Polaris's Discovery Rules card has no
-  // Charon counterpart. Charon builds no installers on the server — they are
-  // built in CI and dropped under data/agents/<version>/ with a manifest — so
-  // polaris's Build, Clean up, auto-build / auto-upgrade, code-signing and
-  // cert-pin rotation panes are gone (cert-pin rotation lives on the Web
+  // Charon counterpart. The server builds the agent itself, as polaris does:
+  // the Build / Clean up / auto-build / code-signing section is
+  // agent-build.js, rendered into this card. Polaris's auto-upgrade and
+  // cert-pin rotation panes are not here (cert-pin rotation lives on the Web
   // Server tab).
   //
   // The Integrations page is a Charon-layer page (api.js); the port-layer
@@ -19,7 +19,8 @@
   //
   // Sections and the gate each one's route checks (the page gate is only
   // integrations:read, so every section checks its own):
-  //   Installers        GET /server-settings/maintenance/agents   serverSettingsData:read
+  //   Build             agent-build.js (/agents/build/*)          serverSettingsSystem:read / write
+  //   Binaries          GET /server-settings/maintenance/agents   serverSettingsData:read
   //   Push-deployed     GET /agents/installed-summary            endpoints:read
   //     Upgrade all     POST /agents/upgrade-all                 serverSettingsSystem:write + endpoints:fullwrite
   //   Agent server URL  GET/PUT /agents/server-url               serverSettingsSystem:read / write
@@ -45,9 +46,12 @@
     slot.innerHTML =
       '<div class="settings-card" id="agent-card">' +
         '<h4>Charon Agent</h4>' +
-        '<p class="hint" style="margin-bottom:0.75rem">Installers are built in CI and placed under ' +
-          '<code>data/agents/&lt;version&gt;/</code> with a <code>manifest.json</code>; push deployment and upgrades ' +
-          'install the manifest&rsquo;s version. Deployments are listed on <a href="/endpoints.html#deployments">Endpoints</a>.</p>' +
+        '<p class="hint" style="margin-bottom:0.75rem">This server builds the agent: one binary per operating system and ' +
+          'architecture, with a SHA-256 each. Push deployment and upgrades install the built version. Deployments are ' +
+          'listed on <a href="/endpoints.html#deployments">Endpoints</a>.</p>' +
+        (permAtLeast("serverSettingsSystem", "read")
+          ? '<div id="agent-build-body" style="margin-bottom:0.75rem"><p class="empty-state" style="padding:0.5rem 0;margin:0">Loading...</p></div>'
+          : '') +
         (permAtLeast("serverSettingsData", "read")
           ? '<div id="agent-installers-body"><p class="empty-state" style="padding:0.5rem 0;margin:0">Loading...</p></div>'
           : '') +
@@ -68,6 +72,10 @@
     loadAgentInstallers();
     refreshAgentInstalledSummary();
     loadAgentServerUrl();
+    // A finished build changes the binaries table and the "outdated" count.
+    if (window.CharonAgentBuild) {
+      window.CharonAgentBuild.init({ onBuilt: function () { loadAgentInstallers(); refreshAgentInstalledSummary(); } });
+    }
     if (showSsh && window.CharonAgentSshOnboarding) window.CharonAgentSshOnboarding.init();
   }
 
@@ -78,8 +86,8 @@
       var manifest = r && r.manifest;
       var present = (r && r.present) || [];
       if (!manifest) {
-        body.innerHTML = '<p class="empty-state" style="padding:0.5rem 0;margin:0">No installers available &mdash; no ' +
-          '<code>manifest.json</code> under <code>data/agents/</code>. Push deployment and upgrades need one.</p>';
+        body.innerHTML = '<p class="empty-state" style="padding:0.5rem 0;margin:0">No agent binaries yet &mdash; build the ' +
+          'agent above. Push deployment and upgrades need a built version.</p>';
         return;
       }
       var files = manifest.files || [];
@@ -102,7 +110,7 @@
       }).join("");
       body.innerHTML =
         '<div class="db-info-grid" style="margin-bottom:0.5rem">' +
-          '<div class="db-info-label">Manifest version</div>' +
+          '<div class="db-info-label">Binaries</div>' +
           '<div class="db-info-value">v' + escapeHtml(manifest.version || "?") + '</div>' +
         '</div>' +
         (files.length
@@ -113,9 +121,9 @@
                 '<th style="padding:4px 8px;text-align:center;font-weight:600;color:var(--color-text-secondary)">SHA-256</th>' +
                 '<th style="padding:4px 8px;text-align:center;font-weight:600;color:var(--color-text-secondary)">On disk</th>' +
               '</tr></thead><tbody>' + rows + '</tbody></table>'
-          : '<p class="empty-state" style="padding:0.5rem 0;margin:0">The manifest lists no installer files.</p>');
+          : '<p class="empty-state" style="padding:0.5rem 0;margin:0">The manifest lists no agent binaries.</p>');
     }).catch(function (err) {
-      body.innerHTML = '<p class="empty-state" style="padding:0.5rem 0;margin:0">Could not load the installers: ' +
+      body.innerHTML = '<p class="empty-state" style="padding:0.5rem 0;margin:0">Could not load the agent binaries: ' +
         escapeHtml((err && err.message) || "unknown error") + '</p>';
     });
   }
@@ -160,7 +168,7 @@
       ? (outdated
           ? '<strong>' + outdated + '</strong> agent' + (outdated === 1 ? '' : 's') + ' not on v' + escapeHtml(s.currentVersion) + '.'
           : 'Every active agent runs v' + escapeHtml(s.currentVersion) + ' (current).')
-      : 'No installer manifest, so there is no current version to compare against.';
+      : 'The agent has not been built, so there is no current version to compare against.';
     var btn = "";
     if (canUpgrade && outdated > 0 && upgrading === 0 && s.currentVersion) {
       btn = '<button class="btn btn-sm btn-secondary" id="btn-agent-upgrade-all">Upgrade all</button>';
@@ -182,7 +190,7 @@
       var n = s.outdated || 0;
       showConfirm(
         "Upgrade " + n + " push-deployed agent" + (n === 1 ? "" : "s") + " to v" + s.currentVersion + "?\n\n" +
-        "Charon connects to each host over SSH / WinRM with its deployment credential and runs the new installer as " +
+        "Charon connects to each host over SSH / WinRM with its deployment credential and replaces the agent binary as " +
         "root / Administrator. Each host briefly restarts its agent; the agent keeps its bearer and certificate pins, " +
         "so no re-enrollment is needed."
       ).then(function (ok) {

@@ -63,7 +63,7 @@ export interface WindowsOnboardingScriptOptions {
 }
 
 /** Firewall rule DisplayName — also the key for idempotent replacement. */
-const FIREWALL_RULE_NAME = "Charon SSH (TCP 22)";
+export const FIREWALL_RULE_NAME = "Charon SSH (TCP 22)";
 
 /**
  * The rule WINDOWS creates when the OpenSSH Server capability installs, matched
@@ -78,14 +78,14 @@ const FIREWALL_RULE_NAME = "Charon SSH (TCP 22)";
  * a Private network has port 22 open to every host on it. Firewall rules are
  * additive allows, so no amount of scoping on the Charon rule narrows that.
  */
-const OPENSSH_BUILTIN_RULE_NAME = "OpenSSH-Server-In-*";
+export const OPENSSH_BUILTIN_RULE_NAME = "OpenSSH-Server-In-*";
 
 /**
  * Well-known SIDs rather than names. "Administrators" and "SYSTEM" are
  * LOCALIZED — on a German or French Windows install the literal strings don't
  * resolve and both the group-membership check and the ACL write fail.
  */
-const SID_ADMINISTRATORS = "S-1-5-32-544";
+export const SID_ADMINISTRATORS = "S-1-5-32-544";
 const SID_SYSTEM = "S-1-5-18";
 
 // ─── Input validation ─────────────────────────────────────────────────────
@@ -218,7 +218,7 @@ function assertNoControlChars(value: string): void {
  * doubling an embedded quote. Validation above already excludes quotes; this
  * is belt-and-braces so a future regex loosening can't become an injection.
  */
-function psLiteral(value: string): string {
+export function psLiteral(value: string): string {
   assertNoControlChars(value);
   // PowerShell treats U+2018, U+2019, U+201A and U+201B as single quotes too,
   // so each is doubled exactly like an ASCII one; escaping only `'` left a
@@ -237,7 +237,7 @@ function psLiteral(value: string): string {
  * deliberately ignores the trailing comment, so re-running after a comment
  * change doesn't append a duplicate line.
  */
-const CHARON_PS_HELPERS = `
+export const CHARON_PS_HELPERS = `
 function Test-CharonKeyPresent {
   param([string[]] $Lines, [string] $Key)
   $wantParts = @($Key.Trim() -split '\\s+')
@@ -882,7 +882,7 @@ export function buildWindowsOnboardingDetectionScript(opts: {
 // SSH is not one this script was delivered to. It detects and reports instead.
 
 /** Sudoers drop-in path. Also the detection key. */
-const LINUX_SUDOERS_PATH = "/etc/sudoers.d/charon-agent";
+export const LINUX_SUDOERS_PATH = "/etc/sudoers.d/charon-agent";
 
 /**
  * Shared shell helpers, emitted into BOTH Linux scripts from one place so the
@@ -892,7 +892,7 @@ const LINUX_SUDOERS_PATH = "/etc/sudoers.d/charon-agent";
  * Matches on the key BODY (algorithm + base64) and ignores the comment, so a
  * comment change does not append a duplicate line.
  */
-const CHARON_SH_HELPERS = `
+export const CHARON_SH_HELPERS = `
 charon_key_body() {
   # "<type> <base64>" — the comment is deliberately dropped.
   awk '{ print $1 " " $2 }' <<< "$1"
@@ -1088,7 +1088,7 @@ echo "firewall: not modified (no Charon server address configured)"
 `.trim();
 
 /** Shell single-quoted literal; validated input, so the escape is belt-and-braces. */
-function shLiteral(value: string): string {
+export function shLiteral(value: string): string {
   assertNoControlChars(value);
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }

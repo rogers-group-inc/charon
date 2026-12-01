@@ -9,11 +9,10 @@
 # .env (incl. the AES-256-GCM data key), applies migrations + seeds, installs
 # the per-role systemd units, renders nginx, and handles firewalld + SELinux.
 #
-# Usage: sudo ./install-rhel.sh [--server-name charon.example.com] [--build-agent] [--help]
+# Usage: sudo ./install-rhel.sh [--server-name charon.example.com] [--help]
 set -euo pipefail
 
 SERVER_NAME=""
-BUILD_AGENT=0
 APP_DIR=/opt/charon
 CHARON_USER=charon
 DB_NAME=charon
@@ -31,7 +30,6 @@ usage() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --server-name) SERVER_NAME="$2"; shift 2 ;;
-    --build-agent) BUILD_AGENT=1; shift ;;
     --help|-h) usage ;;
     *) die "unknown arg: $1 (try --help)" ;;
   esac
@@ -43,6 +41,21 @@ done
 # ── 1. Packages ────────────────────────────────────────────────────────────────
 log "Installing base packages…"
 dnf install -y curl git policycoreutils-python-utils firewalld >/dev/null
+
+# Go, for the in-app agent build (Integrations → Agents → Build). The agent's
+# go.mod needs Go 1.26+. How new go-toolset is depends on the host's AppStream,
+# so an older (or missing) Go is reported and never fatal: nothing else in
+# Charon needs Go, and the Agents card says exactly what is missing.
+if command -v go >/dev/null 2>&1 && go version | grep -qE 'go1\.(2[6-9]|[3-9][0-9])'; then
+  log "Go $(go version | awk '{print $3}') already installed"
+else
+  log "Installing Go (go-toolset)…"
+  dnf install -y go-toolset >/dev/null 2>&1 || warn "Could not install go-toolset — building the agent needs Go 1.26+ (https://go.dev/dl/)"
+  if command -v go >/dev/null 2>&1 && ! go version | grep -qE 'go1\.(2[6-9]|[3-9][0-9])'; then
+    warn "Go $(go version | awk '{print $3}') is older than the agent's go 1.26: agent builds are refused until Go 1.26+ is installed"
+    warn "  (from https://go.dev/dl/, or a newer AppStream). Everything else in Charon works without it."
+  fi
+fi
 
 # Floor 22 (undici 8 needs >= 22.19, pg-boss 12 >= 22.12); provisions 24. A host
 # already on 22 is left alone; one below the floor is moved to 24 in place —
@@ -204,7 +217,5 @@ if echo | "$OSSL" s_client -connect "localhost:443" -groups X25519MLKEM768 -tls1
 else
   warn "Could not confirm X25519MLKEM768 — check the nginx OpenSSL build (ssl_ecdh_curve)."
 fi
-
-[[ $BUILD_AGENT -eq 1 ]] && warn "--build-agent: install the Rust/Tauri toolchain separately and run 'cargo tauri build' in $APP_DIR/agent (heavy; usually done in CI)."
 
 log "Done. Charon is at https://${SERVER_NAME:-<host>}/  (first-run setup if .env was absent)."

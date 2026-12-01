@@ -1,4 +1,4 @@
-// Package pinned implements a TLS verifier that pins Polaris's HTTPS leaf
+// Package pinned implements a TLS verifier that pins the Charon server's HTTPS leaf
 // cert by SHA-256 fingerprint. The agent does NOT trust system root CAs —
 // the fingerprint is baked into agent.conf at install time and is the only
 // thing the agent will accept on the wire.
@@ -6,10 +6,10 @@
 // This is a stronger guarantee than typical "TLS with public CA trust":
 //
 //   - A compromised public CA can't forge a cert the agent will trust.
-//   - An attacker who somehow swaps Polaris's hostname (DNS hijack, proxy
+//   - An attacker who somehow swaps the server's hostname (DNS hijack, proxy
 //     interception) can't substitute a different leaf — the pin won't match.
 //   - The only way to rotate the pin is for an operator to re-run install
-//     against a re-keyed Polaris server, which writes a fresh agent.conf.
+//     against a re-keyed Charon server, which writes a fresh agent.conf.
 //
 // Fingerprint format: "sha256:<lowercase-hex>" — same format the server
 // emits from httpsManager.getServerCertFingerprint().

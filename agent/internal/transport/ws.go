@@ -1,16 +1,16 @@
-// WebSocket client for the agent → Polaris pull side. Held open by the
-// main loop; the server pushes `refresh-config` and `commands-pending` frames
-// down it, and the agent treats refresh-config as a signal to call
-// FetchConfig immediately.
+// WebSocket client for the agent → Charon pull side. Held open by the
+// main loop; the server pushes `refresh-config` and `refresh-state` frames
+// down it, and the agent treats them as signals to call FetchConfig /
+// FetchState immediately.
 //
 // Auth: bearer rides in `Sec-WebSocket-Protocol` as
-// `polaris-agent.v1.bearer.<token>`. Keeps the token out of URL query
+// `bearer.<token>`. Keeps the token out of URL query
 // strings (which would land in access logs). The server reads the
 // subprotocol for auth and doesn't echo it back; our client accepts the
 // no-protocol response by default.
 //
 // Reconnect: exponential backoff with a cap. We never give up — the
-// agent's job is to be there when Polaris asks, and the operator's WAN
+// agent's job is to be there when Charon asks, and the operator's WAN
 // link IS allowed to flap.
 
 package transport
@@ -30,7 +30,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/polaris/agent/internal/pinned"
+	"github.com/charon/agent/internal/pinned"
 )
 
 const (
@@ -82,6 +82,10 @@ type WSDialer struct {
 	wssURL string
 	bearer string
 	dialer *websocket.Dialer
+
+	// OnState, when set, is told each time the session comes up (true) or
+	// goes away (false) — `charon-agent status` reports it.
+	OnState func(connected bool)
 }
 
 // NewWSDialer builds a dialer with TLS pinned to ANY fingerprint in certPins.
@@ -107,7 +111,7 @@ func NewWSDialer(baseURL string, certPins []string, bearer string) (*WSDialer, e
 		dialer: &websocket.Dialer{
 			HandshakeTimeout: wsHandshakeTimeout,
 			TLSClientConfig:  pinned.TLSConfig(certPins),
-			Subprotocols:     []string{"polaris-agent.v1.bearer." + bearer},
+			Subprotocols:     []string{"bearer." + bearer},
 		},
 	}, nil
 }
@@ -221,7 +225,13 @@ func (d *WSDialer) RunWithReconnect(ctx context.Context, handler FrameHandler) {
 		}
 		attempt = 0
 		log.Println("ws: connected")
+		if d.OnState != nil {
+			d.OnState(true)
+		}
 		err = conn.Run(ctx, handler)
+		if d.OnState != nil {
+			d.OnState(false)
+		}
 		if err != nil && ctx.Err() == nil {
 			log.Printf("ws: session ended: %v", err)
 		}
@@ -229,7 +239,7 @@ func (d *WSDialer) RunWithReconnect(ctx context.Context, handler FrameHandler) {
 }
 
 func backoffFor(attempt int) time.Duration {
-	// Cap at ~60s; full jitter to avoid thundering herd if Polaris bounces.
+	// Cap at ~60s; full jitter to avoid thundering herd if Charon bounces.
 	max := math.Min(math.Pow(2, float64(attempt)), float64(wsBackoffMaxSec))
 	if max < wsBackoffMinSec {
 		max = wsBackoffMinSec

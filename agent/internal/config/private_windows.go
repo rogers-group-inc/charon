@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Business rule 117: on Windows os.Chmod(0o600) only clears the read-only
+// On Windows os.Chmod(0o600) only clears the read-only
 // bit, so agent.conf (it holds the bearer) inherited %ProgramData%'s
 // "Users: read" entry. These descriptors are protected (no inheritance from
 // above) and grant only SYSTEM and Administrators — plus OWNER RIGHTS on the
@@ -38,15 +38,15 @@ func setProtectedDACL(path, sddl string) error {
 // restrictConfigDir protects the canonical %ProgramData%\Polaris\agent
 // directory before a tempfile is created in it, so the file never exists
 // readable. It leaves any other directory alone: an operator pointing -conf
-// at their own folder must not be locked out of it. Best-effort — installs
-// predating rule 117 may lack the right to rewrite a folder another account
+// at their own folder must not be locked out of it. Best-effort — a hand-made install
+// may lack the right to rewrite a folder another account
 // owns; the installer fixes ownership, and the file itself is still protected.
 func restrictConfigDir(dir string) {
 	base := os.Getenv("ProgramData")
 	if base == "" {
 		base = `C:\ProgramData`
 	}
-	want := filepath.Join(base, "Polaris", "agent")
+	want := filepath.Join(base, "Charon", "agent")
 	if !strings.EqualFold(filepath.Clean(dir), filepath.Clean(want)) {
 		return
 	}

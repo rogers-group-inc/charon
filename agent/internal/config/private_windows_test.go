@@ -13,9 +13,9 @@ import (
 // Administrators and the owner only — never the Users read entry a file in
 // %ProgramData% would otherwise inherit.
 func TestSave_WindowsProtectedDACL(t *testing.T) {
-	p := writeAgentConf(t, "server_url       = https://polaris.example.com\n"+
+	p := writeAgentConf(t, "server_url       = https://charon.example.test\n"+
 		"cert_fingerprint = "+canonPin+"\n"+
-		"bearer_token     = polaris_xyz\n")
+		"bearer_token     = charon_xyz\n")
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatalf("load: %v", err)

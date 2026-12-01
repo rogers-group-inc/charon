@@ -1,6 +1,6 @@
 //go:build windows
 
-// Windows Service Control Manager integration for the Polaris Agent.
+// Windows Service Control Manager integration for the Charon Agent.
 //
 // When the agent.exe is registered as a Windows Service (the WINDOWS_INSTALL_PS
 // installer template does this via New-Service), the SCM launches the process
@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 )
 
-const windowsServiceName = "polaris-agent"
+const windowsServiceName = "charon-agent"
 
 // tryRunAsWindowsService returns true if we were launched by the Windows
 // Service Control Manager and have completed the lifecycle (Stop request
@@ -44,14 +44,14 @@ func tryRunAsWindowsService(confPath string) bool {
 	if !isService {
 		return false
 	}
-	handler := &polarisService{confPath: confPath}
+	handler := &charonService{confPath: confPath}
 	if err := svc.Run(windowsServiceName, handler); err != nil {
 		log.Fatalf("svc.Run(%q): %v", windowsServiceName, err)
 	}
 	return true
 }
 
-type polarisService struct {
+type charonService struct {
 	confPath string
 }
 
@@ -60,7 +60,7 @@ type polarisService struct {
 // The contract: report StartPending immediately, kick the workload, then
 // report Running. On a Stop / Shutdown request, cancel the workload, wait
 // for it to drain, then report Stopped and return.
-func (p *polarisService) Execute(_ []string, r <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
+func (p *charonService) Execute(_ []string, r <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	status <- svc.Status{State: svc.StartPending}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -90,7 +90,7 @@ func (p *polarisService) Execute(_ []string, r <-chan svc.ChangeRequest, status 
 				status <- svc.Status{State: svc.Stopped}
 				return false, 0
 			default:
-				log.Printf("polaris-agent: unexpected SCM control request: %v", req.Cmd)
+				log.Printf("charon-agent: unexpected SCM control request: %v", req.Cmd)
 			}
 		case <-done:
 			// runAgent returned on its own — config error, fatal log,

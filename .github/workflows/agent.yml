@@ -1,8 +1,10 @@
 name: Agent
 
-# Compile-checks the Tauri endpoint agent (agent/) so Cargo Dependabot PRs and
-# agent changes get a real build signal. This is NOT the release build: it
-# produces no installers (see charon-agent -> agent-build.md).
+# Checks the Go endpoint agent (agent/): formatting, vet and tests on Linux,
+# vet and tests on Windows (the agent has Windows-only code — the service
+# handler, named-pipe IPC, the firewall COM reader — and tests for it).
+# This is NOT the release build: the Charon server builds the agent binaries
+# itself (charon-agent -> agent-build.md).
 
 on:
   push:
@@ -17,8 +19,8 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: cargo check (Linux)
+  linux:
+    name: gofmt, vet, test (Linux)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -27,48 +29,53 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Tauri v2's Linux prerequisites (webkit2gtk 4.1, GTK, xdo for menus).
-      - name: Install system libraries
-        working-directory: .
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev \
-            libayatana-appindicator3-dev pkg-config build-essential
-
-      - name: Rust toolchain (stable)
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustc --version
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The Go version comes from agent/go.mod, the same line the server's
+      # in-app build is held to.
+      - name: Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          workspaces: "agent -> target"
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
 
-      # tauri::generate_context!() reads bundle.icon at compile time, and the
-      # repo carries no icons (the release bundle step supplies them). A 32x32
-      # RGBA placeholder is enough to compile.
-      - name: Placeholder icon
+      - name: gofmt
         run: |
-          mkdir -p src-tauri/icons
-          python3 - <<'PY'
-          import struct, zlib
-          w = h = 32
-          raw = b"".join(b"\x00" + b"\x1f\x6f\xeb\xff" * w for _ in range(h))
-          def chunk(t, d):
-              return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-          png = (b"\x89PNG\r\n\x1a\n"
-                 + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-                 + chunk(b"IDAT", zlib.compress(raw))
-                 + chunk(b"IEND", b""))
-          open("src-tauri/icons/icon.png", "wb").write(png)
-          PY
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
 
-      - name: cargo check
-        run: cargo check --all-targets
+      - name: go vet
+        run: go vet ./...
 
-      # Runs the client.rs pinning tests (local TLS server on 127.0.0.1; no network).
-      - name: cargo test
-        run: cargo test
+      # Cross-compile checks: the build tags differ per OS, so a file that only
+      # compiles for the host would otherwise go unnoticed until the server
+      # builds all six targets.
+      - name: go vet (windows, darwin)
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+          GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+  windows:
+    name: vet, test (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      # gofmt is not run here: a Windows checkout may carry CRLF line endings,
+      # which gofmt reports for every file.
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...

@@ -27,9 +27,9 @@ func writeAgentConf(t *testing.T, body string) string {
 // `cert_fingerprint` line. Load should project that into a one-element
 // pin set so callers reading Pins() always get a non-empty slice.
 func TestLoad_LegacySinglePinConfig(t *testing.T) {
-	p := writeAgentConf(t, "server_url       = https://polaris.example.com\n"+
+	p := writeAgentConf(t, "server_url       = https://charon.example.test\n"+
 		"cert_fingerprint = "+canonPin+"\n"+
-		"bearer_token     = polaris_xyz\n")
+		"bearer_token     = charon_xyz\n")
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -47,9 +47,9 @@ func TestLoad_LegacySinglePinConfig(t *testing.T) {
 // populates the set; CertFingerprint is set to the first element for
 // legacy-reader compat.
 func TestLoad_DualPinConfig(t *testing.T) {
-	p := writeAgentConf(t, "server_url        = https://polaris.example.com\n"+
+	p := writeAgentConf(t, "server_url        = https://charon.example.test\n"+
 		"cert_fingerprints = "+canonPin+","+stagedA+","+stagedB+"\n"+
-		"bearer_token      = polaris_xyz\n")
+		"bearer_token      = charon_xyz\n")
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -69,10 +69,10 @@ func TestLoad_DualPinConfig(t *testing.T) {
 // When BOTH legacy + dual-pin keys are present, dual-pin wins (Phase 2
 // installer writes both for downgrade safety).
 func TestLoad_BothKeys_DualPinWins(t *testing.T) {
-	p := writeAgentConf(t, "server_url        = https://polaris.example.com\n"+
+	p := writeAgentConf(t, "server_url        = https://charon.example.test\n"+
 		"cert_fingerprint  = "+canonPin+"\n"+
 		"cert_fingerprints = "+canonPin+","+stagedA+"\n"+
-		"bearer_token      = polaris_xyz\n")
+		"bearer_token      = charon_xyz\n")
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -84,9 +84,9 @@ func TestLoad_BothKeys_DualPinWins(t *testing.T) {
 }
 
 func TestLoad_DualPinTolerantOfWhitespace(t *testing.T) {
-	p := writeAgentConf(t, "server_url        = https://polaris.example.com\n"+
+	p := writeAgentConf(t, "server_url        = https://charon.example.test\n"+
 		"cert_fingerprints =   "+canonPin+" , , "+stagedA+",\n"+
-		"bearer_token      = polaris_xyz\n")
+		"bearer_token      = charon_xyz\n")
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -153,10 +153,10 @@ func TestSaveLoadRoundTrip_PreservesDualPinSet(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "agent.conf")
 	cfg := &Config{
 		path:             p,
-		ServerURL:        "https://polaris.example.com",
+		ServerURL:        "https://charon.example.test",
 		CertFingerprint:  canonPin,
 		CertFingerprints: []string{canonPin, stagedA},
-		BearerToken:      "polaris_xyz",
+		BearerToken:      "charon_xyz",
 	}
 	if err := cfg.Save(); err != nil {
 		t.Fatalf("save: %v", err)
@@ -182,9 +182,9 @@ func TestSaveLoadRoundTrip_PreservesDualPinSet(t *testing.T) {
 
 func TestValidate_RequiresAtLeastOnePin(t *testing.T) {
 	cfg := &Config{
-		ServerURL:       "https://polaris.example.com",
+		ServerURL:       "https://charon.example.test",
 		CertFingerprint: "",
-		EnrollmentToken: "polaris_e1",
+		EnrollmentToken: "charon_e1",
 	}
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected Validate to fail with no pin")

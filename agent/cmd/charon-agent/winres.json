@@ -3,10 +3,10 @@
     "#1": {
       "0409": {
         "identity": {
-          "name": "PolarisAgent",
+          "name": "CharonAgent",
           "version": "0.0.0.0"
         },
-        "description": "Polaris Agent — host monitoring agent for the Polaris IP management server",
+        "description": "Charon Agent — ZTNA endpoint agent for the Charon server",
         "execution-level": "asInvoker"
       }
     }
@@ -20,12 +20,12 @@
         },
         "info": {
           "0409": {
-            "CompanyName": "Polaris",
-            "FileDescription": "Polaris Agent — host monitoring agent",
-            "InternalName": "polaris-agent",
-            "LegalCopyright": "© Polaris contributors",
-            "OriginalFilename": "polaris-agent.exe",
-            "ProductName": "Polaris Agent"
+            "CompanyName": "Charon",
+            "FileDescription": "Charon Agent — ZTNA endpoint agent",
+            "InternalName": "charon-agent",
+            "LegalCopyright": "© Charon contributors",
+            "OriginalFilename": "charon-agent.exe",
+            "ProductName": "Charon Agent"
           }
         }
       }

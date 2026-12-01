@@ -34,6 +34,9 @@ a disagreement. Values shown are placeholders or defaults — never real secrets
 | Variable | Default | Meaning |
 |---|---|---|
 | `CHARON_STATE_DIR` | unset → the project root | redirects all state (`.env`, `.setup-complete`, `data/backups/`, `data/agents/`, `public/uploads/`) under one directory; the Docker image pins `/app/state` (`src/utils/paths.ts → STATE_DIR`). Also read as a container signal by `src/services/haService.ts → isContainer()` |
+| `CHARON_AGENT_SRC_DIR` | unset → `agent/` beside the app | where the Go agent source is for the in-app build; when set it is the only place looked (`agentBuildService → getAgentSourceDir()`) |
+| `CHARON_AGENT_KEEP_VERSIONS` | 3 | how many newest agent versions pruning keeps (besides the current one and any a live deployment reports) |
+| `CHARON_JSIGN_JAR` | unset | absolute path to `jsign.jar` for optional Windows agent signing; otherwise fixed candidate paths are tried |
 | `CHARON_IN_DOCKER` | unset (the Dockerfile sets `1`) | container signal for `src/utils/deploymentContext.ts → runtimeIsContainer()` (with `/.dockerenv`) — picks container help text and the image updater path |
 | `KUBERNETES_SERVICE_HOST` | set by Kubernetes | same container signal, never set by hand |
 

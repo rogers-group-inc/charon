@@ -30,14 +30,16 @@ src/
 │       ├── roles.ts          # role CRUD + /roles/functions catalogue
 │       ├── groupMappings.ts  # IdP group → role mappings (users:fullwrite)
 │       ├── agent.ts          # GET /agent/auth-config (public)
-│       ├── agents.ts         # agentsEnrollRouter (POST /agents/enroll) + agentsRouter (heartbeat, posture, config [records delivered pins], login, logout)
+│       ├── agents.ts         # agentsEnrollRouter (POST /agents/enroll) + agentsRouter (heartbeat, posture, config [records delivered pins], state, login [+TOTP], login/start, login/poll, logout)
+│       ├── agentLogin.ts     # /agent-login: the browser half of `charon-agent login` (session only; request, confirm)
 │       ├── agentsWs.ts       # telemetry WebSocket (/agents/ws)
 │       ├── endpoints.ts      # endpoints + /invitations + revoke
 │       ├── integrations.ts   # CRUD, test, discover, enforcement toggle + state
 │       ├── directory.ts      # read-only DirectoryObject listing
 │       ├── groups.ts         # custom groups + members
 │       ├── tags.ts           # tags + sources + reconcile
-│       ├── policies.ts       # Charon-managed policies
+│       ├── policies.ts       # segmentation policies (tag → tag over services)
+│       ├── serviceObjects.ts # /service-objects: the protocol/port objects policies reference (policies key)
 │       ├── serverSettings.ts # ha (summary), identification
 │       ├── maintenance.ts    # agent installers only (/server-settings/maintenance/agents)
 │       ├── agentDeploy.ts    # /agent-deployments: list (endpoints read); deploy / retry / upgrade / uninstall / delete (endpoints FULLWRITE)
@@ -51,6 +53,7 @@ src/
 │           ├── credentials.ts    # credentialsRouter (/credentials: winrm / ssh / restapi); manufacturer-aliases
 │           ├── apiTokens.ts      # api-docs; apiTokensRouter (/api-tokens)
 │           ├── ha.ts             # haRouter (/ha); haEnrollRouter (/ha/enroll, PUBLIC)
+│           ├── agentUserBinding.ts # /server-settings/agents/user-binding: login vs os-user binding (authentication key)
 │           └── agents.ts         # /server-settings/agents/*: SSH Deployment (windows-ssh), Intune publish, pinned SSH keys / TLS certs, server URL, installed, upgrade-all
 ├── services/                 # see references/services/*.md — one entry per file
 │   ├── crypto/identity:      apiTokenService, agentTokenService, authService, verificationService, eventService
@@ -65,13 +68,17 @@ src/
 │   │                         discoveryRunState (DiscoveryRun live state)
 │   ├── discovery/            directoryDiscovery (trigger / runDiscovery / mirror write / guarded sweep)
 │   ├── outbound trust:       sshHostKeyService (SshHostKey TOFU), tlsCertPinService (TlsCertPin TOFU)
-│   ├── tags/enforcement:     customGroupService, tagService, tagReconciler, policyService, fortinetEnforcementService
-│   ├── agent/posture:        invitationCodeService, agentEnrollmentService, postureService, certPinService
-│   ├── agent deploy:         agentDeployService (push install / upgrade / uninstall lifecycle), agentInstallScripts
+│   ├── tags/enforcement:     customGroupService, tagService, tagReconciler, policyService, serviceObjectService, fortinetEnforcementService
+│   ├── agent/posture:        invitationCodeService, agentEnrollmentService, postureService, certPinService,
+│   │                         agentHeartbeatService, agentStateService (GET /agents/state), agentLoginService (browser sign-in),
+│   │                         osUserBindingService (Setting agent.userBinding)
+│   ├── agent deploy:         agentDeployService (push install / upgrade / uninstall lifecycle), agentInstallScripts,
+│   │                         agentBuildService (in-app Go build + manifest), agentSigningService (optional Windows signing),
+│   │                         sshOffboardingScript
 │   │                         (the scripts + preseed, pure), windowsSshOnboardingService + sshOnboardingScript
 │   │                         (SSH Deployment card: deployment keypair, onboarding scripts), intunePublishService
 │   │                         (publish the onboarding pair to Intune, unassigned),
-│   │                         agentChannelService (agent WS sessions, refresh-config / revoke over NOTIFY)
+│   │                         agentChannelService (agent WS sessions, refresh-config / refresh-state / revoke over NOTIFY)
 │   ├── infra:                leaderElection, certInfo, nginxRenderer, nginxApplyService, backupService, capacityService,
 │   │                         updateService, agentDistService
 │   ├── settings (web):       webServerService, proxyConfigService, trustedCaService, webAccessSettingsService
@@ -83,6 +90,7 @@ src/
 │   └── credentials/          credentialService, credentialProbeService, manufacturerAliasService,
 │                             manufacturerNormalize, probeTarget (see services/server-settings.md)
 ├── jobs/
+│   ├── autoBuildAgents.ts    # leader-only one-shot: build the agent when agent/VERSION ≠ the manifest
 │   ├── integrationHealthCheck.ts  # leader schedules every 10 min; worker consumes
 │   ├── directoryDiscoveryJob.ts   # leader: 15-min due-check scheduler + 60-s stale-run reaper; worker: charon.directory-sync consumer
 │   ├── tagReconcileJob.ts         # enqueueReconcile(); worker consumer
@@ -142,6 +150,7 @@ src/
 │   ├── graphThrottle.ts      # throttleDelayMs(): Retry-After / quota-reset → backoff ms (polaris azureArcService)
 │   ├── mac.ts                # MAC normalization (polaris)
 │   ├── agentServerUrl.ts     # the script-safe agent server URL allowlist (polaris)
+│   ├── agentUnit.ts          # the Linux agent systemd unit as pure text (root + CAP_NET_ADMIN, Restart=always)
 │   ├── agentSilence.ts       # silence window + cutoff with the listening-since / fleet-dark guards (polaris)
 │   ├── cidr.ts               # urlHost / bareHost / isIpv6Address (moved from services/credentials/)
 │   ├── trimTrailing.ts       # regex-free trailing trim (moved from services/credentials/)
@@ -159,7 +168,7 @@ src/
 
 prisma/      schema.prisma, migrations/, seed.ts (dev entry → src/cli/seed.ts)
 public/      vanilla JS + HTML, no build step (see charon-ui-canon)
-agent/       Tauri endpoint agent: src-tauri/ (Rust core), ui/ (web GUI) (see charon-agent)
+agent/       Go endpoint agent — service + CLI, forked from the Polaris agent: cmd/charon-agent/, internal/{config,pinned,transport,state,ipc,firewall,posture,osuser,collectors} (see charon-agent)
 deploy/      install-rhel.sh, setup-ha.sh, HA.md, systemd/, nginx/, scripts/ (see the `deploy` skill)
 scripts/     check-docs.mjs, check-versions.mjs, next-rule-number.mjs, copy-build-assets.mjs
 tests/       setup.ts (dotenv), unit/, integration/ (DB-backed; _helpers.ts skips unless DATABASE_URL names a *_test DB), helpers/ (tlsFixtures.ts: throwaway self-signed TLS certs minted in memory — no key is ever committed)

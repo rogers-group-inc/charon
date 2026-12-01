@@ -1,13 +1,13 @@
 /**
- * src/api/routes/maintenance.ts — prebuilt agent-installer distribution.
+ * src/api/routes/maintenance.ts — agent-binary listing and download.
  *
  * Mounted at /server-settings/maintenance. Capacity, backup/restore/history,
  * the in-app updater and restart moved to the polaris-shaped routes in
  * src/api/routes/settings/maintenance.ts (Server Settings → Maintenance tab);
- * what remains is the Charon-only installer listing/download. Unlike polaris
- * (which builds its Go agent on the server), Charon's Tauri installers are
- * built in CI and dropped under data/agents/<version>/ with a manifest
- * (services/agentDistService.ts) — so there is no on-server Build card.
+ * what remains is the listing/download of the agent binaries the server
+ * built (services/agentBuildService.ts), served strictly from the manifest
+ * (services/agentDistService.ts). The Build card itself lives on
+ * Integrations → Agents (routes/settings/agents.ts).
  */
 
 import { basename } from "node:path";

@@ -18,8 +18,8 @@ Schema/Notes for a field.
 |---|---|
 | Role, User, GroupMapping, ApiToken | [references/identity-rbac.md](references/identity-rbac.md) |
 | Integration, Credential, DirectoryObject, CustomGroup | [references/integrations-directory.md](references/integrations-directory.md) |
-| InvitationCode, Endpoint, VerificationSession | [references/endpoints-agent.md](references/endpoints-agent.md) |
-| Tag, TagSource, EndpointTag, Policy, EnforcementState | [references/tags-enforcement.md](references/tags-enforcement.md) |
+| InvitationCode, Endpoint, AgentDeployment, VerificationSession, AgentLoginRequest | [references/endpoints-agent.md](references/endpoints-agent.md) |
+| Tag, TagSource, EndpointTag, Policy, ServiceObject, EnforcementState | [references/tags-enforcement.md](references/tags-enforcement.md) |
 | Setting (and every key the code reads), Event | [references/platform.md](references/platform.md) |
 | AssetTag, AssetTypeDef, DeviceIcon, HaEnrollment, ManufacturerAlias (Server Settings) | [references/server-settings.md](references/server-settings.md) |
 
@@ -46,11 +46,17 @@ Schema/Notes for a field.
 ```
 EndpointStatus:      pending | enrolled | online | offline | revoked
 PostureState:        unknown | compliant | noncompliant
-AuthMode:            local | saml | oidc            // operator auth AND the agent login GUI
-TagSourceKind:       directory_group | directory_ou | custom_group | posture
+AuthMode:            local | saml | oidc            // operator auth AND how `charon-agent login` signs in
+TagSourceKind:       directory_group | directory_ou | custom_group | posture            // the bound user + posture
+                     | device_hostname | device_os | device_kind | device_managed_by
+                     | device_directory_group | device_directory_ou | device_manual     // the device itself
 DirectoryObjectKind: user | group | ou | device
 EnforcementMode:     dry_run | enforce              // per Integration; default dry_run
 SyncStatus:          pending | in_sync | drift | error | dry_run
+PolicyAction:        allow | deny
+PolicyTargets:       host | fortinet | both         // where a Policy is enforced
+ServiceProtocol:     tcp | udp | icmp | any
+HostEnforcementMode: monitor | enforce              // per Endpoint; default monitor
 ```
 
 Two state flows carry most behaviour: an Endpoint's `status` (pending → enrolled → online ⇄

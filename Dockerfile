@@ -2,13 +2,28 @@
 #
 # Builder compiles TypeScript + the Prisma client; the runtime stage ships only
 # dist/ + production deps on a slim base with postgresql-client (pg_dump/psql
-# for backups) and tini (PID 1 / signal forwarding). The Tauri/Rust toolchain
-# is intentionally ABSENT — agent installers come from CI artifacts.
+# for backups) and tini (PID 1 / signal forwarding), plus the Go toolchain and
+# the agent's source: the server builds the Charon Agent itself
+# (Integrations → Agents → Build; src/services/agentBuildService.ts).
 #
 # PQC note: nginx (the TLS-terminating service in docker-compose) is where
 # hybrid KEX is offered; that image needs OpenSSL 3.5+/oqs-provider (see
 # deploy/nginx/Dockerfile.pqc). This app image's Node uses its bundled OpenSSL
 # for OUTBOUND TLS (to FortiGate/Graph), hybrid where the peer supports it.
+
+# ── Go toolchain ──────────────────────────────────────────────────────────────
+# Source of the Go toolchain copied into the runtime stage for the in-app agent
+# build, and of the pre-downloaded module cache. Pinned to major.minor so it
+# follows upstream Go security patches; must satisfy agent/go.mod's `go` line.
+# The official image rather than the distro package: Debian trixie ships a Go
+# older than the agent needs.
+FROM golang:1.26-trixie AS gotoolchain
+WORKDIR /agent
+COPY agent/go.mod agent/go.sum ./
+# Fetch the agent's modules at image-build time so a build inside the running
+# container needs no network access (GOFLAGS=-mod=mod is NOT set: go.sum stays
+# authoritative).
+RUN GOMODCACHE=/gomodcache go mod download
 
 # ── Builder ───────────────────────────────────────────────────────────────────
 FROM node:24-trixie AS builder
@@ -58,6 +73,13 @@ COPY deploy ./deploy
 # Platform Lifecycle card (services/platformLifecycleService.ts).
 COPY scripts/data ./scripts/data
 COPY docker-entrypoint.sh ./
+
+# Go + the agent's Go source + its module cache, for the in-app agent build.
+# GOTOOLCHAIN=local: never download a different toolchain at build time.
+COPY --from=gotoolchain /usr/local/go /usr/local/go
+COPY --from=gotoolchain /gomodcache /opt/charon/gomodcache
+ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local GOMODCACHE=/opt/charon/gomodcache GOFLAGS=-modcacherw
+COPY agent ./agent
 
 # State dirs (bind-mounted in compose); pre-create so first run doesn't race.
 RUN mkdir -p /app/state/data/backups /app/state/data/agents /app/state/public/uploads /app/state/certs \

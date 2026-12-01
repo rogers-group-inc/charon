@@ -1,0 +1,34 @@
+{
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "CharonAgent",
+          "version": "0.0.0.0"
+        },
+        "description": "Charon Agent — ZTNA endpoint agent for the Charon server",
+        "execution-level": "asInvoker"
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "CompanyName": "Charon",
+            "FileDescription": "Charon Agent — ZTNA endpoint agent",
+            "InternalName": "charon-agent",
+            "LegalCopyright": "© Charon contributors",
+            "OriginalFilename": "charon-agent.exe",
+            "ProductName": "Charon Agent"
+          }
+        }
+      }
+    }
+  }
+}

@@ -38,8 +38,8 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 
 /**
  * Postgres NOTIFY channel. Payload: a comma-separated endpoint id list (push
- * refresh-config), "*" (refresh every attached agent), or "revoke:<ids>"
- * (close those endpoints' sockets).
+ * refresh-config), "*" (refresh every attached agent), "revoke:<ids>" (close
+ * those endpoints' sockets), or "state:<ids>" (push refresh-state).
  */
 export const CFG_REFRESH_CHANNEL = "charon_agent_cfg_refresh";
 
@@ -162,6 +162,18 @@ export function refreshAllConfigs(): number {
   return n;
 }
 
+/**
+ * Tell one attached agent its state (tags / policies / bound user / mode)
+ * changed. The frame is only a nudge: the agent fetches GET /agents/state
+ * over its pinned HTTP client, so nothing sensitive rides the socket.
+ */
+export function refreshState(endpointId: string): boolean {
+  const session = sessions.get(endpointId);
+  if (!session) return false;
+  safeSend(session.ws, { type: "refresh-state", id: "", payload: {} });
+  return true;
+}
+
 /** Close an endpoint's live socket (bearer revoked). */
 export function disconnect(endpointId: string, reason: string): boolean {
   return detach(endpointId, reason);
@@ -193,6 +205,41 @@ export async function publishConfigRefresh(endpointIds: readonly string[] | "*")
     for (const c of chunks) await prisma.$executeRaw`SELECT pg_notify(${CFG_REFRESH_CHANNEL}, ${c})`;
   } catch (err) {
     logger.debug({ err }, "agent config-refresh NOTIFY failed (agents still poll /config)");
+  }
+}
+
+/**
+ * Ask every process holding agent sessions to push refresh-state to the given
+ * endpoints. Same shape as publishConfigRefresh: applies locally at once, then
+ * NOTIFYs the other processes ("state:<ids>"). Best-effort; never throws — an
+ * agent that misses the push converges on its periodic state poll.
+ */
+export async function publishStateRefresh(endpointIds: readonly string[]): Promise<void> {
+  const ids = [...new Set(endpointIds.filter(Boolean))];
+  if (!ids.length) return;
+  for (const id of ids) refreshState(id);
+  try {
+    for (const c of chunkIds(ids, 7000)) await prisma.$executeRaw`SELECT pg_notify(${CFG_REFRESH_CHANNEL}, ${`state:${c}`})`;
+  } catch (err) {
+    logger.debug({ err }, "agent state-refresh NOTIFY failed (agents still poll /state)");
+  }
+}
+
+/**
+ * Push refresh-state to every endpoint holding one of `tagIds` — the fan-out
+ * behind a policy or service-object edit. One query with a tight select and
+ * one NOTIFY batch, however many endpoints hold the tags (a tag held by 2000
+ * endpoints is ~74 KB of ids, eleven NOTIFY chunks). Null / undefined ids
+ * (a policy side that is "any") are ignored.
+ */
+export async function publishStateRefreshForTags(tagIds: ReadonlyArray<string | null | undefined>): Promise<void> {
+  const ids = [...new Set(tagIds.filter((id): id is string => Boolean(id)))];
+  if (!ids.length) return;
+  try {
+    const rows = await prisma.endpointTag.findMany({ where: { tagId: { in: ids } }, select: { endpointId: true }, distinct: ["endpointId"] });
+    await publishStateRefresh(rows.map((r) => r.endpointId));
+  } catch (err) {
+    logger.debug({ err }, "agent state-refresh fan-out failed (agents still poll /state)");
   }
 }
 
@@ -246,6 +293,10 @@ async function connectListener(): Promise<void> {
     if (msg.payload === "*") { refreshAllConfigs(); return; }
     if (msg.payload.startsWith("revoke:")) {
       for (const id of msg.payload.slice("revoke:".length).split(",")) if (id) disconnect(id, "revoked");
+      return;
+    }
+    if (msg.payload.startsWith("state:")) {
+      for (const id of msg.payload.slice("state:".length).split(",")) if (id) refreshState(id);
       return;
     }
     for (const id of msg.payload.split(",")) if (id) refreshConfig(id);

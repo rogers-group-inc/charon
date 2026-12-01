@@ -217,6 +217,9 @@ app.use(async (req, res, next) => {
 const protectedPages = [
   "/", "/index.html", "/endpoints.html", "/tags.html", "/groups.html",
   "/integrations.html", "/users.html", "/account.html", "/server-settings.html", "/events.html",
+  // The browser half of `charon-agent login`. Protected so an unauthenticated
+  // visit bounces through the ordinary sign-in (any mode) and comes back.
+  "/agent-login.html",
 ];
 app.use(async (req, res, next) => {
   if (!protectedPages.includes(req.path)) return next();
@@ -330,6 +333,9 @@ function startSchedulers(cfg: RoleConfig): void {
   void import("./jobs/ouiRefresh.js").then((m) => m.scheduleOuiRefresh());
   // Scheduled database backups (Server Settings → Maintenance; default off).
   void import("./jobs/scheduledBackup.js").then((m) => m.scheduleScheduledBackups());
+  // Agent binaries: one check, a minute after taking the lock — rebuild when
+  // agent/VERSION is ahead of the manifest (no-op without a prior build or Go).
+  void import("./jobs/autoBuildAgents.js").then((m) => m.scheduleAutoBuildAgents());
   // Fresh install: adopt the bootstrap cert's pin as the canonical agent pin
   // (no-op once any canonical pin exists).
   void import("./services/webServerService.js")
@@ -345,6 +351,7 @@ function stopSchedulers(): void {
   void import("./jobs/retentionPrune.js").then((m) => m.stopRetentionPrune());
   void import("./jobs/ouiRefresh.js").then((m) => m.stopOuiRefresh());
   void import("./jobs/scheduledBackup.js").then((m) => m.stopScheduledBackups());
+  void import("./jobs/autoBuildAgents.js").then((m) => m.stopAutoBuildAgents());
 }
 
 async function startConsumers(cfg: RoleConfig): Promise<void> {

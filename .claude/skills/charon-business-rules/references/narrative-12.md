@@ -59,3 +59,28 @@ covers the lifecycle with fake transports: single-use code, `enrolling → activ
 failure capture, and uninstall revoking the bearer. `tests/unit/remoteStaging.test.ts`,
 `tests/unit/agentServerUrl.test.ts`. The install and onboarding scripts run as root on customer
 hosts — they need human and security review before production.
+
+### 2026-12-01 — bare binaries, built by the server
+
+The Tauri packages are gone: the agent is now a Go binary forked from Polaris's, and the
+deployment stack returned to Polaris's shape (branch `worktree-go-agent-phase1`). What changed
+under this rule, and what did not:
+
+- **The installer is a bare binary the server built itself** (`agentBuildService`), not a
+  package from a CI release. Its digest is computed at build time from the bytes published,
+  checked again on the server before upload and on the host before install — on Windows too,
+  which is stricter than Polaris (it relies on the pinned download alone).
+  `selectInstaller()` became `selectAgentBinary()`.
+- **The enrollment code rides in `agent.conf`** (`enrollment_token`) instead of a separate
+  `enroll.json` preseed; the file and its directory keep the root / SYSTEM-only rule, and the
+  agent deletes the code from the file once it has a bearer.
+- **The Linux agent is a root service.** Polaris runs its agent as an unprivileged
+  `DynamicUser`; Charon's must reach nftables over netlink. The unit therefore runs as root
+  with the capability bounding set cut to `CAP_NET_ADMIN` and `NoNewPrivileges`
+  (`utils/agentUnit.ts`), which is what makes "root" here unable to override file
+  permissions, change ownership or trace processes.
+- **Signing** of the Windows binaries is optional and fail-open; the jsign jar is never
+  settable from the UI and the keystore password never follows a changed keystore path.
+
+Tests: `tests/unit/agentInstallScripts.test.ts`, `tests/unit/agentUnit.test.ts`,
+`tests/unit/agentBuildService.test.ts`, `tests/unit/agentDeployService.test.ts`.

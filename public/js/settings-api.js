@@ -1511,6 +1511,9 @@ const api = {
     // The endpoint agent's sign-in mode (local / saml / oidc).
     agentMode: () => request("GET", "/auth/agent-mode"),
     updateAgentMode: (body) => request("PUT", "/auth/agent-mode", body),
+    // Whether the agent's OS-session report may bind a user (login / os-user).
+    agentUserBinding: () => request("GET", "/server-settings/agents/user-binding"),
+    updateAgentUserBinding: (body) => request("PUT", "/server-settings/agents/user-binding", body),
     oidcConfig: () => request("GET", "/auth/oidc/config"),
     oidcSettings: () => request("GET", "/auth/oidc/settings"),
     updateOidcSettings: (body) => request("PUT", "/auth/oidc/settings", body),

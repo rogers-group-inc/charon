@@ -57,3 +57,22 @@
 
 /* Lock glyph in the Add-Integration modal header (secrets-encrypted hint). */
 .modal-lock { display: inline-flex; align-items: center; color: var(--color-accent); margin-right: 0.5rem; }
+
+/* Sign in a device (agent-login.html) — the browser half of `charon-agent login`. */
+#agent-login-card { max-width: 34rem; }
+.agent-login-hint { font-size: 0.85rem; color: var(--color-text-secondary); margin-bottom: 0.75rem; }
+/* Two classes deep so the global input rule does not win (it sets the font). */
+#agent-login-card .agent-login-code {
+  font-family: "Roboto Mono", monospace; font-size: 1.25rem; letter-spacing: 0.15em;
+  text-transform: uppercase; max-width: 14rem;
+}
+.agent-login-device { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0 0 0.9rem; font-size: 0.9rem; }
+.agent-login-device dt { color: var(--color-text-tertiary); }
+.agent-login-device dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.agent-login-warning {
+  font-size: 0.85rem; margin-bottom: 0.9rem; padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border); border-left: 3px solid var(--color-warning); border-radius: var(--radius-md);
+}
+.agent-login-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.agent-login-success { color: var(--color-success); font-weight: 600; margin-bottom: 0.5rem; }
+.agent-login-error { color: var(--color-danger); font-size: 0.85rem; margin: 0.75rem 0 0; }

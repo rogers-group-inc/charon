@@ -16,6 +16,7 @@ import { computeEffectiveTags } from "./tagService.js";
 import { publish, QUEUES } from "../jobs.js";
 import { logEvent } from "./eventService.js";
 import { startTagReconcileTimer } from "../metrics.js";
+import { publishStateRefresh } from "./agentChannelService.js";
 
 export interface ReconcileResult {
   endpointId: string;
@@ -65,6 +66,8 @@ export async function reconcileEndpoint(endpointId: string): Promise<ReconcileRe
       });
       // Hand the delta to the enforcer (dry-run unless enforce is ON).
       await publish(QUEUES.enforcementSync, { endpointId, added, removed }).catch(() => {});
+      // The agent's own view (tags + the policies they pull in) just changed.
+      await publishStateRefresh([endpointId]);
     }
 
     return { endpointId, added, removed, unchanged: desired.size - added.length };

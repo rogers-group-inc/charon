@@ -13,7 +13,7 @@
  *   .env
  *   .setup-complete
  *   data/backups/
- *   data/agents/          prebuilt Tauri installers (MSI/pkg/AppImage) + manifest
+ *   data/agents/          agent binaries the server built (per version) + manifest
  *   public/uploads/       branding logo, etc.
  */
 
@@ -31,8 +31,8 @@ export const SETUP_COMPLETE_MARKER = resolve(STATE_DIR, ".setup-complete");
 export const BACKUP_DIR = resolve(STATE_DIR, "data", "backups");
 export const UPLOADS_DIR = resolve(STATE_DIR, "public", "uploads");
 
-// Prebuilt endpoint-agent installers. Unlike polaris (which compiles its Go
-// agent in-app), Charon's Tauri agent is built in CI/release; the release
-// tarball drops per-platform installers under data/agents/<version>/ plus a
-// manifest.json the Maintenance tab serves from. Preserved across self-updates.
+// Endpoint-agent binaries. Like polaris, Charon compiles its Go agent in-app
+// (src/services/agentBuildService.ts): each build lands under
+// data/agents/<version>/ and data/agents/manifest.json names the files —
+// with their SHA-256 — that may be served and deployed.
 export const AGENT_DIST_DIR = resolve(STATE_DIR, "data", "agents");

@@ -39,6 +39,9 @@ import { agentsEnrollRouter, agentsRouter } from "./routes/agents.js";
 import agentBinaryRouter from "./routes/agentBinary.js";
 import agentDeployRouter from "./routes/agentDeploy.js";
 import settingsAgentsRouter from "./routes/settings/agents.js";
+import settingsAgentUserBindingRouter from "./routes/settings/agentUserBinding.js";
+import agentLoginRouter from "./routes/agentLogin.js";
+import serviceObjectsRouter from "./routes/serviceObjects.js";
 import userTimezoneRouter from "./routes/userTimezone.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
@@ -88,6 +91,13 @@ router.use("/directory", requirePermission("directory", "read"), directoryRouter
 router.use("/groups", requirePermission("groups", "read"), groupsRouter);
 router.use("/tags", requirePermission("tags", "read"), tagsRouter);
 router.use("/policies", requirePermission("policies", "read"), policiesRouter);
+// The protocol/port objects policies reference ride the same function key.
+router.use("/service-objects", requirePermission("policies", "read"), serviceObjectsRouter);
+// The browser half of `charon-agent login`: a signed-in person confirms the
+// code their terminal shows. No function key — it binds the caller's OWN
+// identity to a device, so every signed-in user may do it (session only; the
+// route file refuses API tokens).
+router.use("/agent-login", agentLoginRouter);
 // Maintenance mounts BEFORE the blanket /server-settings gate so its
 // serverSettingsData guard applies instead of serverSettingsSystem.
 router.use("/server-settings/maintenance", maintenanceRouter);
@@ -98,7 +108,7 @@ router.use("/server-settings/maintenance", maintenanceRouter);
 for (const r of [
   settingsIdentificationRouter, settingsWebServerRouter,
   settingsMaintenanceRouter, settingsCustomizationRouter, settingsCredentialsRouter,
-  settingsApiTokensRouter, settingsHaRouter, settingsAgentsRouter,
+  settingsApiTokensRouter, settingsHaRouter, settingsAgentsRouter, settingsAgentUserBindingRouter,
 ]) router.use("/server-settings", r);
 router.use("/credentials", credentialsRouter);
 router.use("/api-tokens", apiTokensRouter);

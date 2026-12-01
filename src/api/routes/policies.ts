@@ -1,6 +1,10 @@
 /**
- * src/api/routes/policies.ts — Charon-managed FortiGate policies (charon-*).
- * Gated by requirePermission("policies", ...).
+ * src/api/routes/policies.ts — Segmentation policies (tag → tag over services).
+ * Mounted at /policies behind policies:read; writes need policies:write.
+ *
+ * A policy here is intent: creating one writes no firewall. Host enforcement
+ * is per-endpoint and off (monitor) by default; Fortinet enforcement is
+ * per-integration and dry-run by default.
  */
 
 import { Router } from "express";
@@ -8,15 +12,23 @@ import { z } from "zod";
 import { listPolicies, createPolicy, updatePolicy, deletePolicy } from "../../services/policyService.js";
 import { requirePermission } from "../middleware/permissions.js";
 
-const router = Router();
+const tagRef = z.string().min(1).max(64).nullable().optional();
+const fields = {
+  description: z.string().max(500).nullable().optional(),
+  // null = "any" on that side. At least one side must name a tag (the service checks).
+  srcTagId: tagRef,
+  dstTagId: tagRef,
+  // Empty / omitted = any service.
+  serviceIds: z.array(z.string().min(1).max(64)).max(64).optional(),
+  action: z.enum(["allow", "deny"]).optional(),
+  targets: z.enum(["host", "fortinet", "both"]).optional(),
+  priority: z.number().int().min(1).max(65535).optional(),
+  enabled: z.boolean().optional(),
+};
+const createSchema = z.object({ name: z.string().min(1).max(63), ...fields });
+const updateSchema = z.object(fields);
 
-const specSchema = z.object({
-  srcintf: z.string().optional(),
-  dstintf: z.string().optional(),
-  service: z.array(z.string()).optional(),
-  action: z.enum(["accept", "deny"]).optional(),
-  tagRole: z.enum(["src", "dst"]).optional(),
-}).optional();
+const router = Router();
 
 router.get("/", async (_req, res, next) => {
   try { res.json({ policies: await listPolicies() }); } catch (err) { next(err); }
@@ -24,20 +36,21 @@ router.get("/", async (_req, res, next) => {
 
 router.post("/", requirePermission("policies", "write"), async (req, res, next) => {
   try {
-    const body = z.object({ name: z.string().min(1), tagId: z.string().min(1), description: z.string().optional(), spec: specSchema }).parse(req.body);
-    res.status(201).json(await createPolicy(body, req.session.username));
+    res.status(201).json(await createPolicy(createSchema.parse(req.body), req.session.username ?? req.apiToken?.name));
   } catch (err) { next(err); }
 });
 
 router.put("/:id", requirePermission("policies", "write"), async (req, res, next) => {
   try {
-    const body = z.object({ description: z.string().optional(), spec: specSchema, enabled: z.boolean().optional() }).parse(req.body);
-    res.json(await updatePolicy(String(req.params.id), body, req.session.username));
+    res.json(await updatePolicy(String(req.params.id), updateSchema.parse(req.body), req.session.username ?? req.apiToken?.name));
   } catch (err) { next(err); }
 });
 
 router.delete("/:id", requirePermission("policies", "write"), async (req, res, next) => {
-  try { await deletePolicy(String(req.params.id), req.session.username); res.json({ ok: true }); } catch (err) { next(err); }
+  try {
+    await deletePolicy(String(req.params.id), req.session.username ?? req.apiToken?.name);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
 });
 
 export default router;

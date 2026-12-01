@@ -60,9 +60,14 @@ const FAMILIES = [
     ],
   },
   {
-    id: "rust-msrv", agree: "minor", eolId: null,
+    // The agent is built by the server itself, so the toolchain the images
+    // ship and the floor the build service enforces must match agent/go.mod.
+    id: "go", agree: "minor", eolId: null,
     sites: [
-      { file: "agent/src-tauri/Cargo.toml", label: "rust-version", kind: "floor", re: /^rust-version\s*=\s*"(\d+\.\d+)/m },
+      { file: "agent/go.mod", label: "go directive", kind: "floor", re: /^go (\d+\.\d+)/m },
+      { file: "src/services/agentBuildService.ts", label: "GO_MINIMUM", kind: "floor", re: /GO_MINIMUM\s*=\s*"(\d+\.\d+)"/ },
+      { file: "Dockerfile", label: "golang image", kind: "pin", re: /FROM golang:(\d+\.\d+)/ },
+      { file: "Dockerfile.dev", label: "golang image", kind: "pin", re: /golang:(\d+\.\d+)/ },
     ],
   },
 ];

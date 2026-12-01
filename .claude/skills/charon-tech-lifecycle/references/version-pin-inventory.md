@@ -80,11 +80,24 @@ install_ssldirs`. Without the rpath `bin/openssl` loads the system `libcrypto.so
 3.0/3.2; trixie's own 3.5.x), so the installer's cert and X25519MLKEM768 checks test the wrong
 library. Without `install_ssldirs` there is no `openssl.cnf` and `openssl req` fails.
 
-## Rust (agent MSRV)
+## Go (the agent toolchain)
 
-**Floor 1.85**, 1 checked site: `agent/src-tauri/Cargo.toml` `rust-version = "1.85"`. Rust
-supports only the latest stable toolchain, so there is no EOL track; the MSRV moves when a
-dependency demands it (1.85 is `reqwest` 0.13's `rust-version`).
+**1.26**, 4 checked sites that must agree on major.minor — the server builds the agent itself,
+so the toolchain the images ship and the floor the build service enforces must match the
+module:
+
+| Site | Kind |
+|---|---|
+| `agent/go.mod` `go 1.26.0` | floor |
+| `src/services/agentBuildService.ts` `GO_MINIMUM = "1.26"` | floor |
+| `Dockerfile` `FROM golang:1.26-trixie AS gotoolchain` | pin |
+| `Dockerfile.dev` `COPY --from=golang:1.26-trixie` | pin |
+
+Unchecked, keep in step by hand: `deploy/install-rhel.sh` (the `go1\.(2[6-9]|…)` version test
+and the "Go 1.26+" text; it installs `go-toolset`, which may lag on older AppStreams — the
+installer warns and the build card says so). `.github/workflows/agent.yml` reads the version
+from `agent/go.mod`. No dataset id: Go supports the two newest minors, so the pin follows the
+module rather than an EOL date. The Rust MSRV pin went away with the Tauri agent.
 
 ## Family index
 
@@ -93,7 +106,7 @@ dependency demands it (1.85 is `reqwest` 0.13's `rust-version`).
 | `node-major` | major | 22 → 24 | `node` |
 | `postgres-major` | major | — → 17 | `postgres` |
 | `openssl-minor` | major.minor | — → 3.5 | `openssl` |
-| `rust-msrv` | major.minor | 1.85 → — | — |
+| `go` | major.minor | 1.26 → 1.26 | — |
 
 ## Things that are NOT pins
 

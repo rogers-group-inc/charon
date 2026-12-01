@@ -7,7 +7,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { listTags, createTag, updateTag, deleteTag, addSource, removeSource } from "../../services/tagService.js";
+import { listTags, createTag, updateTag, deleteTag, addSource, removeSource, TAG_SOURCE_KINDS } from "../../services/tagService.js";
 import { reconcileAll } from "../../services/tagReconciler.js";
 import { requirePermission } from "../middleware/permissions.js";
 
@@ -38,8 +38,8 @@ router.delete("/:id", requirePermission("tags", "write"), async (req, res, next)
 });
 
 const sourceSchema = z.object({
-  kind: z.enum(["directory_group", "directory_ou", "custom_group", "posture"]),
-  ref: z.string().optional(),
+  kind: z.enum(TAG_SOURCE_KINDS),
+  ref: z.string().max(1024).optional(),
   customGroupId: z.string().optional(),
 });
 

@@ -19,14 +19,14 @@ updates:
           - "minor"
           - "patch"
 
-  # Endpoint agent (Rust / Cargo) — Tauri app
-  - package-ecosystem: "cargo"
+  # Endpoint agent (Go modules)
+  - package-ecosystem: "gomod"
     directory: "/agent"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
     groups:
-      cargo-minor-patch:
+      gomod-minor-patch:
         update-types:
           - "minor"
           - "patch"

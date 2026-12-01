@@ -4,8 +4,9 @@
  * Ported from polaris's agentInstallService orchestration (install / retry /
  * upgrade / upgrade-all / uninstall / bulk, over SSH or WinRM with a
  * Credentials-tab credential), keyed to an AgentDeployment target instead of a
- * polaris Asset, and installing Charon's Tauri packages
- * (services/agentInstallScripts.ts) instead of a Go binary.
+ * polaris Asset. What it installs is what polaris installs: the bare Go
+ * agent binary the server built (services/agentBuildService.ts), an
+ * `agent.conf` and a service definition (services/agentInstallScripts.ts).
  *
  * Lifecycle (AgentDeployment.status):
  *   pending → uploading → enrolling → active      (install / retry / reinstall)
@@ -17,15 +18,18 @@
  *
  * Trust on the way (business rules 11, 12): the SSH host key and the WinRM TLS
  * certificate are pinned on first use and a changed one is refused BEFORE the
- * credential is sent (utils/remoteExec, utils/winrm); the installer's SHA-256
- * is checked on the host before it runs; Windows pulls it from this server
- * pinning the agent certificate pins; the enrollment preseed is root / SYSTEM
- * only. Every run is audited.
+ * credential is sent (utils/remoteExec, utils/winrm); the binary's SHA-256
+ * is checked on the host before it is installed; Windows pulls it from this
+ * server pinning the agent certificate pins; the single-use enrollment code
+ * rides in an agent.conf that only root / SYSTEM + Administrators can read.
+ * An upgrade swaps the binary and never touches agent.conf. Every run is
+ * audited.
  *
  * Runs are detached (the route answers 202) and bounded: a bulk deploy runs
  * BULK_POOL hosts at a time, so 2000 targets never open 2000 SSH sessions.
  */
 
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import { prisma } from "../db.js";
@@ -48,9 +52,9 @@ import { revokeBearer } from "./agentTokenService.js";
 import { logEvent } from "./eventService.js";
 import {
   type AgentOsPlatform, type AgentTransport, type ManifestFile, AGENT_OS_PLATFORMS,
-  selectInstaller, installerKindOf, stagedInstallerName, renderEnrollmentPreseed,
-  unixInstallScript, unixUninstallScript, UNIX_PROBE_COMMAND, parseUnixProbe,
-  WINDOWS_PROBE_PS, windowsInstallPs, windowsUninstallPs, normalizeArch, assertSha256,
+  selectAgentBinary, renderAgentConf,
+  unixInstallScript, unixUpgradeScript, unixUninstallScript, UNIX_PROBE_COMMAND, parseUnixProbe,
+  WINDOWS_PROBE_PS, windowsInstallPs, windowsUpgradePs, windowsUninstallPs, normalizeArch, assertSha256,
 } from "./agentInstallScripts.js";
 
 /** Hosts worked on at once by a bulk deploy / upgrade-all (polaris BULK_INSTALL_POOL). */
@@ -115,7 +119,7 @@ export async function setAgentServerUrlOverride(url: string | null, actor: strin
 
 // ─── Transports (a seam for tests) ──────────────────────────────────────────
 
-export interface HostFacts { os: AgentOsPlatform; arch: string | null; dpkg: boolean; rpm: boolean }
+export interface HostFacts { os: AgentOsPlatform; arch: string | null }
 
 export interface DeployTransports {
   probe(target: { host: string; os: AgentOsPlatform; transport: AgentTransport; cred: Record<string, unknown> }): Promise<HostFacts>;
@@ -130,13 +134,13 @@ const realTransports: DeployTransports = {
         ? await winrmRunPowershell(winrmConnectionFromCred(host, cred), WINDOWS_PROBE_PS)
         : await withSshClient(host, cred, (c) => sshExec(c, `powershell.exe -NoProfile -NonInteractive -Command "${WINDOWS_PROBE_PS.replace(/"/g, '\\"')}"`, SHORT_TIMEOUT_MS));
       if (out.exitCode !== 0) throw new AppError(502, `Host probe failed: ${truncate(out.stderr || out.stdout, 200)}`);
-      return { os, arch: normalizeArch(out.stdout), dpkg: false, rpm: false };
+      return { os, arch: normalizeArch(out.stdout) };
     }
     const out = await withSshClient(host, cred, (c) => sshExec(c, UNIX_PROBE_COMMAND, SHORT_TIMEOUT_MS));
     if (out.exitCode !== 0) throw new AppError(502, `Host probe failed: ${truncate(out.stderr || out.stdout, 200)}`);
     const p = parseUnixProbe(out.stdout);
     if (p.os && p.os !== os) throw new AppError(409, `The host reports ${p.os}, not ${os} — fix the deployment's OS`);
-    return { os, arch: p.arch, dpkg: p.dpkg, rpm: p.rpm };
+    return { os, arch: p.arch };
   },
   async unixRun(host, cred, files, script, sha256) {
     await withSshClient(host, cred, async (client) => {
@@ -325,11 +329,11 @@ async function runInstall(id: string, actor: string): Promise<void> {
     await prisma.agentDeployment.update({ where: { id }, data: { lastAttemptAt: new Date(), lastError: null } });
 
     const serverUrl = await inferAgentServerUrl();
-    if (!serverUrl) throw new AppError(409, "No agent server URL — set CHARON_PUBLIC_URL or the override under Server Settings → Agents");
+    if (!serverUrl) throw new AppError(409, "No agent server URL — set CHARON_PUBLIC_URL or the override under Integrations → Agents");
     const pins = await getAgentCertPins();
 
     const facts = await transports.probe({ host: row.host, os, transport, cred });
-    const { file, sha256, version } = pickInstaller(facts);
+    const { file, sha256, version } = pickBinary(facts);
 
     // A fresh single-use code per run: the clock starts when the install fires.
     const code = await issueCode({ label: `Push deploy: ${row.host}`, maxUses: 1, expiresInMinutes: DEPLOY_CODE_TTL_MINUTES }, `deploy:${actor}`);
@@ -337,52 +341,64 @@ async function runInstall(id: string, actor: string): Promise<void> {
       where: { id },
       data: { status: "uploading", arch: facts.arch, installerFilename: file.filename, agentVersion: version, invitationCodeId: code.id },
     });
-    const preseed = renderEnrollmentPreseed({ serverUrl, pins, code: code.plaintext });
+    // The code rides in agent.conf as `enrollment_token`; the agent swaps it
+    // for its bearer on first start and rewrites the file without it.
+    const agentConf = renderAgentConf({ serverUrl, pins, enrollmentCode: code.plaintext });
 
     if (os === "windows") {
-      await transports.windowsRun(row.host, transport, cred, windowsInstallPs({ serverUrl, pins, filename: file.filename, sha256, preseed }), "charon-agent-install.ps1");
+      await transports.windowsRun(row.host, transport, cred, windowsInstallPs({ serverUrl, pins, filename: file.filename, sha256, agentConf }), "charon-agent-install.ps1");
     } else {
-      const kind = installerKindOf(file.filename)!;
-      const bytes = await readInstaller(version, file.filename);
+      const bytes = await readVerifiedBinary(version, file.filename, sha256);
       await transports.unixRun(row.host, cred, [
-        { name: stagedInstallerName(kind), body: bytes, mode: 0o644 },
-        { name: "install.sh", body: Buffer.from(unixInstallScript(os, kind), "utf8"), mode: 0o700 },
-        { name: "enroll.json", body: Buffer.from(preseed, "utf8"), mode: 0o600 },
+        { name: "agent.bin", body: bytes, mode: 0o755 },
+        { name: "install.sh", body: Buffer.from(unixInstallScript(os), "utf8"), mode: 0o700 },
+        { name: "agent.conf", body: Buffer.from(agentConf, "utf8"), mode: 0o600 },
       ], "install.sh", sha256);
     }
 
     await prisma.agentDeployment.update({ where: { id }, data: { status: "enrolling" } });
-    await logEvent({ action: "agent.installed", resourceType: "agent-deployment", resourceId: id, resourceName: row.host, actor, message: `Charon Agent ${version} installed on ${row.host} — awaiting enrollment`, details: { installer: file.filename, arch: facts.arch } });
+    await logEvent({ action: "agent.installed", resourceType: "agent-deployment", resourceId: id, resourceName: row.host, actor, message: `Charon Agent ${version} installed on ${row.host} — awaiting enrollment`, details: { binary: file.filename, arch: facts.arch } });
   } catch (err: any) {
     await fail(id, row.host, "failed", "agent.install_failed", err, actor);
   }
 }
 
-function pickInstaller(facts: HostFacts): { file: ManifestFile; sha256: string; version: string } {
+function pickBinary(facts: HostFacts): { file: ManifestFile; sha256: string; version: string } {
   const manifest = getManifest();
-  if (!manifest) throw new AppError(409, "No agent installers available — drop a manifest.json and the installers under data/agents/<version>/");
-  const file = selectInstaller(manifest.files, { os: facts.os, arch: facts.arch, packageManagers: { dpkg: facts.dpkg, rpm: facts.rpm } });
+  if (!manifest) throw new AppError(409, "No agent binaries have been built — build the agent under Integrations → Agents first");
+  if (!facts.arch) throw new AppError(409, `Could not determine the host's CPU architecture, so no ${facts.os} agent binary was chosen`);
+  const file = selectAgentBinary(manifest.files, { os: facts.os, arch: facts.arch });
   if (!file) {
-    throw new AppError(409, `No ${facts.os}${facts.arch ? `/${facts.arch}` : ""} installer with a SHA-256 in the agent manifest${facts.os === "linux" ? ` (host has ${[facts.dpkg && "dpkg", facts.rpm && "rpm"].filter(Boolean).join(" + ") || "no dpkg / rpm"})` : ""}`);
+    throw new AppError(409, `No ${facts.os}/${facts.arch} agent binary with a SHA-256 in the manifest (v${manifest.version}) — rebuild the agent under Integrations → Agents`);
   }
   return { file, sha256: assertSha256(file.sha256!), version: manifest.version };
 }
 
-async function readInstaller(version: string, filename: string): Promise<Buffer> {
+/**
+ * The binary's bytes, checked against the manifest digest BEFORE they are
+ * uploaded: a file swapped on the server's disk after the build is refused
+ * here rather than discovered (and refused again) on the host.
+ */
+async function readVerifiedBinary(version: string, filename: string, sha256: string): Promise<Buffer> {
   const { resolveInstaller } = await import("./agentDistService.js");
   const p = resolveInstaller(filename) ?? resolvePath(AGENT_DIST_DIR, version, filename);
+  let bytes: Buffer;
   try {
-    return await readFile(p);
+    bytes = await readFile(p);
   } catch (err: any) {
-    throw new AppError(409, `The installer ${filename} is listed in the manifest but could not be read: ${err?.message ?? err}`);
+    throw new AppError(409, `The agent binary ${filename} is listed in the manifest but could not be read: ${err?.message ?? err}`);
   }
+  if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
+    throw new AppError(409, `The agent binary ${filename} on this server no longer matches its manifest SHA-256 — rebuild the agent under Integrations → Agents`);
+  }
+  return bytes;
 }
 
 // ─── Upgrade ────────────────────────────────────────────────────────────────
 
 /**
- * Install the manifest's current version over an enrolled agent. No preseed —
- * the agent keeps its bearer and pins. Uses the deployment's own credential
+ * Install the manifest's current version over an enrolled agent. The binary is
+ * swapped and agent.conf is left alone — the agent keeps its bearer and pins. Uses the deployment's own credential
  * unless another is given (polaris rule 49: an upgrade resolves its own
  * credential rather than borrowing whatever the caller holds).
  */
@@ -406,17 +422,16 @@ async function runUpgrade(id: string, actor: string): Promise<void> {
     const { os, transport } = assertTarget(row.osPlatform, row.transport);
     const cred = await loadCredential(row.credentialId, transport);
     const facts = await transports.probe({ host: row.host, os, transport, cred });
-    const { file, sha256, version } = pickInstaller(facts);
+    const { file, sha256, version } = pickBinary(facts);
     if (os === "windows") {
       const serverUrl = await inferAgentServerUrl();
-      if (!serverUrl) throw new AppError(409, "No agent server URL — set CHARON_PUBLIC_URL or the override under Server Settings → Agents");
-      await transports.windowsRun(row.host, transport, cred, windowsInstallPs({ serverUrl, pins: await getAgentCertPins(), filename: file.filename, sha256 }), "charon-agent-upgrade.ps1");
+      if (!serverUrl) throw new AppError(409, "No agent server URL — set CHARON_PUBLIC_URL or the override under Integrations → Agents");
+      await transports.windowsRun(row.host, transport, cred, windowsUpgradePs({ serverUrl, pins: await getAgentCertPins(), filename: file.filename, sha256 }), "charon-agent-upgrade.ps1");
     } else {
-      const kind = installerKindOf(file.filename)!;
       await transports.unixRun(row.host, cred, [
-        { name: stagedInstallerName(kind), body: await readInstaller(version, file.filename), mode: 0o644 },
-        { name: "install.sh", body: Buffer.from(unixInstallScript(os, kind), "utf8"), mode: 0o700 },
-      ], "install.sh", sha256);
+        { name: "agent.new", body: await readVerifiedBinary(version, file.filename, sha256), mode: 0o755 },
+        { name: "upgrade.sh", body: Buffer.from(unixUpgradeScript(os), "utf8"), mode: 0o700 },
+      ], "upgrade.sh", sha256);
     }
     await prisma.agentDeployment.update({ where: { id }, data: { status: "active", installerFilename: file.filename, agentVersion: version, lastAttemptAt: new Date() } });
     await logEvent({ action: "agent.upgraded", resourceType: "agent-deployment", resourceId: id, resourceName: row.host, actor, message: `Charon Agent on ${row.host} upgraded to ${version}` });
@@ -428,7 +443,7 @@ async function runUpgrade(id: string, actor: string): Promise<void> {
 /** Upgrade every active deployment whose agentVersion differs from the manifest's (BULK_POOL at a time). */
 export async function upgradeAllOutdated(actor: string): Promise<{ started: number; current: number; targetVersion: string }> {
   const manifest = getManifest();
-  if (!manifest) throw new AppError(409, "No agent installers available");
+  if (!manifest) throw new AppError(409, "No agent binaries have been built — build the agent under Integrations → Agents first");
   const rows = await prisma.agentDeployment.findMany({ where: { status: { in: [...UPGRADEABLE_STATUSES] } }, select: { id: true, agentVersion: true } });
   const outdated = rows.filter((r) => r.agentVersion !== manifest.version).map((r) => r.id);
   if (outdated.length) {

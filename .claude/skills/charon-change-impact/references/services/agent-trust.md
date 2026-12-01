@@ -25,8 +25,9 @@ issue the bearer, return the leaf-cert pin(s).
 **Used by:** `src/api/routes/agents.ts` (`agentsEnrollRouter`, `POST /agents/enroll`,
 rate-limited by `enrollLimiter`).
 **Invariants:** rules 3 and 4; the agent trusts only the returned pins, never system roots.
-**When changing this:** the agent's `enroll` command (`agent/src-tauri/src/main.rs`) parses
-this response — change both together.
+**When changing this:** the agent's `enroll()` (`agent/cmd/charon-agent/main.go`, through
+`agent/internal/transport/client.go → EnrollResponse`) parses this response — change both
+together.
 
 ---
 
@@ -95,27 +96,25 @@ check). Server Settings → Web Server computes the same fingerprint itself
 (`src/services/webServerService.ts → certFacts()`).
 **Invariants:** the first cert's swap sets the canonical agent pin. The pin is the fingerprint, not
 the key type, so it survives a classical → PQC certificate transition.
-**When changing this:** the agent compares the same value (`agent/src-tauri/src/client.rs`).
+**When changing this:** the agent compares the same value
+(`agent/internal/pinned/tls.go → VerifyPeerCertificate()`).
 
 ---
 
 ## services/agentDistService.ts
 
-**What it owns:** serving prebuilt agent installers from `data/agents/<version>/` per its
-`manifest.json`.
-**Public API:** `getManifest`, `resolveInstaller`, `listInstallers`; types `AgentFile`,
-`AgentManifest`.
+**What it owns:** reading `data/agents/manifest.json` and serving the agent binaries it names
+from `data/agents/<version>/`.
+**Public API:** `getManifest`, `resolveInstaller`, `listInstallers`, `VERSION_RE`; types
+`AgentFile`, `AgentManifest`.
 **Cross-service deps:** `src/utils/paths.ts → AGENT_DIST_DIR`.
 **Used by:** `src/api/routes/maintenance.ts` (`/server-settings/maintenance/agents`),
+`src/api/routes/agentBinary.ts` (PUBLIC `/agents/binary/:file`, the Windows pinned download),
+`agentDeployService` (binary selection + bytes), `agentBuildService` (inventory),
 `src/services/platformLifecycleService.ts` (agent version facts).
-**Invariants:** agent installers are served strictly from the manifest allowlist (no path
-traversal).
-**When changing this:** the CI release job that writes the manifest must agree on its shape.
-
-**Push deploy addendum:** also used by `src/api/routes/agentBinary.ts` (PUBLIC
-`/agents/binary/:file`, the Windows pinned download) and `agentDeployService` (installer
-selection + bytes). A push deploy needs a `sha256` on every manifest file it uses — add it in
-the CI release job.
+**Invariants:** binaries are served strictly from the manifest allowlist (no path traversal);
+a manifest of the wrong shape is treated as absent; only a file with a `sha256` may be deployed.
+**When changing this:** `agentBuildService` writes the manifest — change both together.
 
 ---
 
@@ -139,7 +138,8 @@ revokeBearer()`; `agentInstallScripts`; `utils/remoteExec`, `utils/remoteStaging
 **Used by:** `src/api/routes/agentDeploy.ts`, `src/api/routes/settings/agents.ts`,
 `agentEnrollmentService → enroll()` (`markDeploymentEnrolled`).
 **Invariants:** rule 12 — fullwrite-gated routes, pinned transports (rule 11), manifest SHA-256
-required and verified on the host, root / SYSTEM-only preseed, one fresh code per install
+required, re-checked on the server before upload and verified on the host, a root /
+SYSTEM-only `agent.conf` carrying the code, one fresh code per install
 (`maxUses: 1`, 10 min), uninstall revokes the bearer. Runs are detached and bounded.
 `invitationCodeId` is never returned by `listDeployments`.
 **When changing this:** `tests/integration/agentDeploy.test.ts` (fake transports; needs a
@@ -149,25 +149,26 @@ required and verified on the host, root / SYSTEM-only preseed, one fresh code pe
 
 ## services/agentInstallScripts.ts
 
-**What it owns:** everything a push deployment runs on a host — the Linux (deb / rpm /
-AppImage), macOS (dmg) and Windows (msi / NSIS) install-or-upgrade and uninstall scripts, the
-host probes, installer selection, the enrollment preseed, and the allowlists for every
-substituted value. Pure.
-**Public API:** `selectInstaller`, `installerKindOf`, `platformOfKind`, `normalizeArch`,
-`renderEnrollmentPreseed`, `unixInstallScript`, `unixUninstallScript`, `windowsInstallPs`,
-`windowsUninstallPs`, `parseUnixProbe`, `UNIX_PROBE_COMMAND`, `WINDOWS_PROBE_PS`,
-`stagedInstallerName`, `assertPins`, `assertInstallerFilename`, `assertSha256`,
-`PRESEED_PATHS`, `AGENT_PACKAGE_NAME`, `AGENT_PRODUCT_NAME`, `AGENT_OS_PLATFORMS`; types
-`AgentOsPlatform`, `AgentTransport`, `InstallerKind`, `ManifestFile`, `EnrollmentPreseed`.
+**What it owns:** everything a push deployment runs on a host — the Linux / macOS install,
+upgrade and uninstall scripts, the Windows PowerShell equivalents, the host probes, binary
+selection, `agent.conf`, and the allowlists for every substituted value. Pure.
+**Public API:** `selectAgentBinary`, `agentBinaryFilename`, `normalizeArch`, `renderAgentConf`,
+`unixInstallScript`, `unixUpgradeScript`, `unixUninstallScript`, `windowsInstallPs`,
+`windowsUpgradePs`, `windowsUninstallPs`, `parseUnixProbe`, `UNIX_PROBE_COMMAND`,
+`WINDOWS_PROBE_PS`, `assertPins`, `assertBinaryFilename`, `assertSha256`, `AGENT_CONF_PATHS`,
+`AGENT_SERVICE_NAME`, `AGENT_PRODUCT_NAME`, `AGENT_OS_PLATFORMS`, `AGENT_ARCHES`; types
+`AgentOsPlatform`, `AgentTransport`, `AgentArch`, `ManifestFile`, `AgentConfInput`, `UnixProbe`,
+`WindowsBinaryParams`, `WindowsInstallParams`.
 **Cross-service deps:** `utils/remoteStaging → STAGED_SCRIPT_PRELUDE`,
-`utils/agentServerUrl → assertScriptSafeServerUrl()`.
+`utils/agentServerUrl → assertScriptSafeServerUrl()`, `utils/agentUnit → linuxUnitFile()`.
 **Used by:** `agentDeployService`.
 **Invariants:** the digest check precedes the install step in every script; the Windows
-download accepts only an agent pin; the preseed directory is created root / SYSTEM-only BEFORE
-the file is written; no unchecked string reaches a script. `AGENT_PACKAGE_NAME` /
-`AGENT_PRODUCT_NAME` must match `agent/src-tauri/tauri.conf.json`.
-**When changing this:** `tests/unit/agentInstallScripts.test.ts`; renaming the agent product
-changes the uninstall match and the dmg `.app` path.
+download accepts only an agent pin and is hash-checked too; the config directory is created
+root / SYSTEM-only BEFORE `agent.conf` is written; no unchecked string reaches a script. Paths
+and the service name must match what the agent expects (`agent/internal/config/config.go →
+DefaultPath()`, `agent/cmd/charon-agent/service_windows.go`).
+**When changing this:** `tests/unit/agentInstallScripts.test.ts`; `bash -n` the shell output
+and parse the PowerShell output.
 
 ---
 
@@ -250,3 +251,104 @@ handled by the agent (bump `agent/VERSION`).
 `refresh-config` to all agents; `agentTokenService → revokeBearer()` — also closes the endpoint's
 live WebSocket in every process; `agentEnrollmentService → enroll()` — refuses an
 `observedFingerprint` that is not an agent pin (code left spent) and links push deployments.
+
+---
+
+## services/agentStateService.ts
+
+**What it owns:** what an endpoint is told about itself — `GET /agents/state`.
+**Public API:** `getEndpointState`, `computeRevision`, `revisionMatches`; types
+`EndpointState`, `EndpointStateTag`.
+**Cross-service deps:** `policyService → resolvePoliciesForTags()`;
+`src/utils/crypto.ts → sha256hex()`. Reads Endpoint, EndpointTag, Tag.
+**Used by:** `src/api/routes/agents.ts` (`GET /state`).
+**Invariants:** business rule 14 — bearer-scoped, names only, a disabled tag is not in force,
+the revision is a content hash served as the ETag.
+**When changing this:** a field added to the state must enter `computeRevision()` (or agents
+never see it change) and `agent/internal/transport/client.go → StateResponse`; bump
+`agent/VERSION`. `tests/unit/agentState.test.ts`.
+
+---
+
+## services/agentHeartbeatService.ts
+
+**What it owns:** one agent heartbeat — online, address, OS / agent version, the device facts
+— detecting a change to the hostname / OS / facts (and auditing a rename, rule 16), and handing
+the OS-session report to the os-user binding.
+**Public API:** `recordHeartbeat`; types `HeartbeatInput`, `HeartbeatResult`.
+**Cross-service deps:** `osUserBindingService → applyOsUsers()`;
+`tagService → parseDeviceFacts()`; `eventService → logEvent()` (`endpoint.hostname_changed`).
+Writes Endpoint.
+**Used by:** `src/api/routes/agents.ts` (`POST /heartbeat`), which reconciles on
+`bindingChanged` or `factsChanged`.
+**Invariants:** one read and one write by primary key plus the binding service's single read per heartbeat; a field the
+agent omits is left as it was; `lastSeenIp` is always the request's source address.
+**When changing this:** it runs once a minute for every endpoint — nothing here may scan.
+
+**agentChannelService additions:** the `refresh-state` verb — `refreshState`,
+`publishStateRefresh(ids)` (NOTIFY payload `state:<ids>`) and
+`publishStateRefreshForTags(tagIds)` (one query, chunked NOTIFY). Callers: `tagReconciler`,
+`policyService`, `serviceObjectService`, the agent login / logout / heartbeat routes,
+`routes/agentLogin.ts`.
+
+---
+
+## services/agentBuildService.ts
+
+**What it owns:** building the Go agent on the server — preconditions (source present, Go
+installed and new enough), the serial six-target build, hashing, the atomic manifest swap, the
+build queue and its in-memory state, version pruning.
+**Public API:** `startBuild`, `cancelBuild`, `getBuild`, `getCurrentBuildAndQueue`,
+`getInventory`, `pruneOldAgentVersions`, `keepLastN`, `goAvailable`, `evaluateGoVersion`,
+`parseGoVersion`, `compareVersions`, `getAgentVersion`, `getAgentSourceDir`, `buildOutputName`,
+`BUILD_PLATFORMS`, `GO_MINIMUM`, `__resetBuildStateForTests`; types `BuildState`,
+`GoAvailability`, `StartBuildResult`, `InventoryResult`, `PruneResult`.
+**Cross-service deps:** `agentSigningService → signFile()`; `agentDistService`;
+`eventService → logEvent()` (`agent.build.*`, `agent.versions.pruned`); spawns `go`.
+**Used by:** `src/api/routes/settings/agents.ts` (`/agents/build*`, `/agents/prune`),
+`src/jobs/autoBuildAgents.ts`.
+**Invariants:** a failed or cancelled build publishes nothing; the manifest digest is computed
+from the bytes that will be served (after signing); `GO_MINIMUM` equals the `go` line of
+`agent/go.mod` (`check:versions` family `go`); a host without Go degrades to a stated
+refusal, never a crash; pruning never removes a version a live deployment reports.
+**When changing this:** `tests/unit/agentBuildService.test.ts`; build state is per process —
+do not assume another node sees it.
+
+---
+
+## services/agentSigningService.ts
+
+**What it owns:** optional code signing of the Windows agent binaries with jsign, its Setting
+(`agent.codeSigning`, password sealed) and the last-failure alert.
+**Public API:** `getSigningConfigMasked`, `getSigningConfigRaw`, `updateSigningConfig`,
+`mergeSigningConfig`, `maskSigningConfig`, `normalizeTsaUrl`, `signFile`, `testSigningSetup`,
+`signingAvailability`, `isSigningConfigured`, `resolveJsignJar`, `jsignJarCandidates`,
+`buildJsignArgs`, `scrubSecrets`, `recordSigningFailure`, `clearSigningFailure`,
+`getSigningAlert`, `parseKeytoolAliases`, `parseJavaHome`, `isKeytoolMissing`, `aliasAdvisory`,
+`AGENT_SIGNING_SETTING_KEY`, `SIGNING_FAILURE_SETTING_KEY`, `SIGNING_PASSWORD_ENV`,
+`DEFAULT_TSA_URL`, `JSIGN_JAR_CANDIDATES`, `SigningCancelledError`; types
+`AgentSigningConfig`, `MaskedSigningConfig`, `SigningFailure`, `SigningAvailability`,
+`SigningProcessSlot`.
+**Cross-service deps:** `src/utils/settingSecret.ts` (sealed password);
+`eventService → logEvent()`; spawns `java` / `keytool`.
+**Used by:** `agentBuildService`, `src/api/routes/settings/agents.ts` (`/agents/signing*`).
+**Invariants:** off by default and fail-open (an unsigned build still ships, loudly); the
+keystore password reaches the child process only through `CHARON_SIGNING_PASSWORD`, never
+argv, and is scrubbed from captured output; the jar path is never settable from the UI (fixed
+candidates or `CHARON_JSIGN_JAR`); a stored password is refused when the keystore path changes
+in the same save (rule 3b's shape).
+**When changing this:** `tests/unit/agentSigningService.test.ts`.
+
+---
+
+## services/sshOffboardingScript.ts
+
+**What it owns:** the Windows and Linux scripts that undo SSH onboarding on a host.
+**Public API:** `buildWindowsOffboardingScript`, `buildLinuxOffboardingScript`,
+`assertValidRetiredKeys`, `LINUX_ACCOUNT_COMMENT`; type `OffboardingScriptOptions`.
+**Cross-service deps:** `sshOnboardingScript` (shared validators and markers).
+**Used by:** `windowsSshOnboardingService` (`GET
+/server-settings/agents/windows-ssh/script?kind=offboarding`).
+**Invariants:** removes only what carries the onboarding marker — never an account, key or
+firewall rule the operator made; every substituted value is validated.
+**When changing this:** `tests/unit/sshOffboardingScript.test.ts`.

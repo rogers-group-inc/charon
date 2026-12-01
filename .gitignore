@@ -7,7 +7,9 @@
 *.crt
 *.p12
 *.pfx
-state/
+# The runtime state directory (CHARON_STATE_DIR) at the repo root only — an
+# unanchored `state/` also swallowed the agent's Go package agent/internal/state.
+/state/
 .setup-complete
 .update-status.json
 
@@ -29,10 +31,7 @@ npm-debug.log*
 # --- Prisma generated client ---
 src/generated/
 
-# --- Rust / Tauri agent ---
-agent/target/
-agent/**/target/
-**/*.rs.bk
+# --- Go agent --- (build output is ignored by agent/.gitignore)
 
 # --- Editor / OS ---
 .DS_Store

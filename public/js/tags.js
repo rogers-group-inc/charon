@@ -18,6 +18,10 @@
   });
 
   function load() {
+    loadEndpoints().then(loadTags);
+  }
+
+  function loadTags() {
     window.api.get("/tags").then(function (data) {
       var body = document.getElementById("tagsBody");
       if (!data.tags.length) { body.innerHTML = '<tr><td colspan="6" class="empty-state">No tags yet.</td></tr>'; return; }
@@ -26,10 +30,23 @@
     });
   }
 
+  // id → hostname, for showing a manually assigned endpoint by name. Filled
+  // when the caller may read endpoints; otherwise the id's first block shows.
+  var endpointNames = {};
+
   function srcLabel(s) {
-    if (s.kind === "posture") return "posture=" + s.ref;
-    if (s.kind === "custom_group") return "custom group";
-    return s.kind.replace("directory_", "") + ": " + s.ref;
+    switch (s.kind) {
+      case "posture": return "posture=" + s.ref;
+      case "custom_group": return "custom group";
+      case "device_hostname": return "hostname: " + s.ref;
+      case "device_os": return "os: " + s.ref;
+      case "device_kind": return s.ref;
+      case "device_managed_by": return s.ref === "none" ? "unmanaged" : "managed by " + s.ref;
+      case "device_directory_group": return "device group: " + s.ref;
+      case "device_directory_ou": return "device OU: " + s.ref;
+      case "device_manual": return "endpoint: " + (endpointNames[s.ref] || String(s.ref).slice(0, 8));
+      default: return s.kind.replace("directory_", "user ") + ": " + s.ref;
+    }
   }
 
   function rowHtml(t) {
@@ -90,11 +107,44 @@
     document.getElementById("srcSave").addEventListener("click", saveSrc);
   }
 
+  // Kinds that take free text, with the label and hint the field shows.
+  var REF_TEXT = {
+    directory_group: ["Group (external id or DN)", "Tags endpoints whose signed-in user is a member."],
+    directory_ou: ["OU distinguished name", "Tags endpoints whose signed-in user sits under this OU."],
+    device_hostname: ["Hostname pattern", "* matches any run of characters, ? exactly one. Example: web* or db-??. Not case-sensitive."],
+    device_os: ["Operating system", "linux, windows or darwin — or a pattern on the OS name, such as AlmaLinux 9* or Windows Server*."],
+    device_directory_group: ["Group (DN)", "Tags endpoints whose computer object in the directory is a member."],
+    device_directory_ou: ["OU distinguished name", "Tags endpoints whose computer object sits under this OU."],
+  };
+
   function syncSrcFields() {
     var k = document.getElementById("srcKind").value;
-    document.getElementById("srcRefGroup").hidden = (k === "custom_group" || k === "posture");
+    var text = REF_TEXT[k];
+    document.getElementById("srcRefGroup").hidden = !text;
+    if (text) {
+      document.getElementById("srcRefLabel").textContent = text[0];
+      document.getElementById("srcRefHint").textContent = text[1];
+    }
     document.getElementById("srcCustomGroup").hidden = (k !== "custom_group");
     document.getElementById("srcPosture").hidden = (k !== "posture");
+    document.getElementById("srcKindGroup").hidden = (k !== "device_kind");
+    document.getElementById("srcManagedGroup").hidden = (k !== "device_managed_by");
+    document.getElementById("srcEndpointGroup").hidden = (k !== "device_manual");
+  }
+
+  function loadEndpoints() {
+    // Best-effort: without endpoints:read the picker stays empty and the
+    // other source kinds still work.
+    return window.api.get("/endpoints", { noRedirect: true }).then(function (data) {
+      var rows = (data && data.endpoints) || [];
+      endpointNames = {};
+      rows.forEach(function (e) { endpointNames[e.id] = e.hostname || e.id.slice(0, 8); });
+      document.getElementById("srcEndpointSel").innerHTML = rows
+        .filter(function (e) { return e.status !== "revoked"; })
+        .map(function (e) {
+          return '<option value="' + e.id + '">' + window.Charon.escapeHtml((e.hostname || "unnamed") + " — " + (e.osVersion || e.osPlatform || "unknown OS")) + "</option>";
+        }).join("");
+    }).catch(function () { /* no endpoints:read */ });
   }
 
   function openSrcModal(tagId, name) {
@@ -116,6 +166,9 @@
     var payload = { kind: k };
     if (k === "custom_group") payload.customGroupId = document.getElementById("srcCustom").value;
     else if (k === "posture") payload.ref = document.getElementById("srcPostureSel").value;
+    else if (k === "device_kind") payload.ref = document.getElementById("srcKindSel").value;
+    else if (k === "device_managed_by") payload.ref = document.getElementById("srcManagedSel").value;
+    else if (k === "device_manual") payload.ref = document.getElementById("srcEndpointSel").value;
     else payload.ref = document.getElementById("srcRef").value;
     window.api.post("/tags/" + srcTagId + "/sources", payload).then(function () {
       document.getElementById("srcModal").classList.remove("open");

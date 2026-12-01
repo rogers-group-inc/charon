@@ -7,21 +7,35 @@ from TOUCHES.md. Code references are `path/file.ts → symbolName()` — grep th
 ## services/tagService.ts
 
 **What it owns:** Tag, TagSource, EndpointTag; effective-tag computation (shared with
-tagReconciler).
+tagReconciler), including the device_* source matching and source-ref validation.
 **Public API:** `computeEffectiveTags`, `listTags`, `createTag`, `updateTag`, `deleteTag`,
-`addSource`, `removeSource`; type `EffectiveTag`.
-**Cross-service deps:** Reads Endpoint (boundUserKey, postureState), DirectoryObject,
-CustomGroup; `customGroupService → resolveGroupMembers()`; `eventService → logEvent()`.
-**Used by:** `src/api/routes/tags.ts` (CRUD + sources), `src/services/tagReconciler.ts`;
+`addSource`, `removeSource`, `matchDeviceSource`, `normalizeSourceRef`, `parseDeviceFacts`,
+`shortHostname`, `isDeviceSourceKind`, `TAG_SOURCE_KINDS`, `USER_SOURCE_KINDS`,
+`DEVICE_SOURCE_KINDS`, `MANAGED_BY_VALUES`; types `EffectiveTag`, `DeviceFacts`,
+`DeviceContext`, `DeviceKind`, `ManagedBy`, `DeviceSourceKind`, `TagSourceKindName`.
+**Cross-service deps:** Reads Endpoint (boundUserKey, postureState, hostname, osPlatform,
+osVersion, deviceFacts), DirectoryObject (users and devices), CustomGroup;
+`customGroupService → resolveGroupMembers()`; `utils/wildcard → compileGlob()`;
+`eventService → logEvent()`.
+**Used by:** `src/api/routes/tags.ts` (CRUD + sources), `src/services/tagReconciler.ts`,
+`agentHeartbeatService` (`parseDeviceFacts`), `src/api/routes/agents.ts` (`MANAGED_BY_VALUES`);
 enforcement via the enforcement-sync payload.
 **Invariants:**
 - EndpointTag is the materialized truth; always reconcile after a trigger rather than mutating
   it directly.
 - The `charon-` Fortinet prefix is never stored on a Tag name (rule 1).
+- Device sources trust what the agent reports, except `device_manual` (rule 16); a user's
+  directory group never tags through a device source or the reverse.
+- The device directory lookup runs only when an enabled tag has a directory device source.
 **When changing this:**
-- A new TagSourceKind needs the enum, `computeEffectiveTags` matching, the source route schema,
-  and the UI source modal.
-
+- A new TagSourceKind needs the enum + migration, `matchDeviceSource` / `computeEffectiveTags`,
+  `normalizeSourceRef`, `TAG_SOURCE_KINDS` (the route schema reads it), the UI source modal
+  (`public/tags.html`, `public/js/tags.js → REF_TEXT` / `srcLabel`), and the matching table in
+  `charon-enforcement` → tag-pipeline.md.
+- A new device FACT also needs `agent/internal/devicefacts`, the heartbeat schema in
+  `src/api/routes/agents.ts`, `parseDeviceFacts`, and an `agent/VERSION` bump.
+- `computeEffectiveTags` runs per endpoint inside `reconcileAll` — at 2000 endpoints anything
+  added here runs 2000 times per tag edit; keep it to indexed lookups.
 ---
 
 ## services/tagReconciler.ts
@@ -30,13 +44,16 @@ enforcement via the enforcement-sync payload.
 EndpointTag.
 **Public API:** `reconcileEndpoint`, `reconcileAll`; type `ReconcileResult`.
 **Cross-service deps:** `tagService → computeEffectiveTags()`; `eventService → logEvent()`
-(breadcrumb); publishes `QUEUES.enforcementSync` (`src/jobs.ts → publish()`).
+(breadcrumb); publishes `QUEUES.enforcementSync` (`src/jobs.ts → publish()`);
+`agentChannelService → publishStateRefresh()`.
 **Used by:** `src/jobs/tagReconcileJob.ts` (worker consumer), `src/api/routes/tags.ts`
 (`POST /tags/reconcile`), `src/services/integrationService.ts` (after directory discovery).
 **Invariants:**
 - Idempotent: diff desired vs stored EndpointTag, apply the delta, publish `enforcementSync`
   only on change.
 - Ownership-scoped by construction: only Charon's own EndpointTag/Tag rows are touched here.
+- On a change it also pushes `refresh-state` to that endpoint's agent
+  (`agentChannelService → publishStateRefresh()`), after the enforcement publish.
 **When changing this:** keep the "enqueue only on change" property — an unconditional publish
 turns every login into a Fortinet write attempt.
 
@@ -60,15 +77,40 @@ affected endpoints — TODO: populate when the group-edit → reconcile trigger 
 
 ## services/policyService.ts
 
-**What it owns:** Policy CRUD (intent only; the enforcer applies it).
-**Public API:** `listPolicies`, `createPolicy`, `updatePolicy`, `deletePolicy`; type
-`PolicySpec`.
-**Cross-service deps:** `eventService → logEvent()`.
-**Used by:** `src/api/routes/policies.ts`.
-**Invariants:** namespaced `charon-*` at the Fortinet boundary (rule 1); applied dry-run unless
-the integration's enforce toggle is ON (rule 2).
-**When changing this:** TODO: populate when policy push lands in `fortinetEnforcementService`.
+**What it owns:** segmentation-policy CRUD and resolving which policies involve an endpoint.
+**Public API:** `listPolicies`, `createPolicy`, `updatePolicy`, `deletePolicy`, `policyRole`,
+`resolvePoliciesForTags`, `resolveEndpointPolicies`; types `PolicyInput`, `PolicyUpdate`,
+`PolicyAction`, `PolicyTargets`, `PolicyRole`, `ResolvedPolicy`.
+**Cross-service deps:** `eventService → logEvent()`;
+`agentChannelService → publishStateRefreshForTags()`.
+**Used by:** `src/api/routes/policies.ts`; `agentStateService → getEndpointState()`.
+**Invariants:**
+- Intent only — nothing here writes a firewall (rules 2, 14). Namespaced `charon-*` at the
+  Fortinet boundary only (rule 1).
+- A policy names a tag on at least one side; never "any → any".
+- Only a NAMED tag involves an endpoint (`policyRole()`): `any → db` does not fan out to the
+  fleet.
+- Every write notifies the endpoints of the tags the policy LEFT as well as the ones it holds.
+**When changing this:** a new field an agent must see goes into `ResolvedPolicy`,
+`agentStateService → computeRevision()` and `agent/internal/transport/client.go → StatePolicy`
+together (bump `agent/VERSION`). `tests/unit/segmentationPolicy.test.ts`.
 
+---
+
+## services/serviceObjectService.ts
+
+**What it owns:** the named protocol/port sets policies reference.
+**Public API:** `listServiceObjects`, `createServiceObject`, `updateServiceObject`,
+`deleteServiceObject`, `normalizePorts`, `resolvePorts`; types `ServiceObjectInput`,
+`ServiceProtocol`.
+**Cross-service deps:** `eventService → logEvent()`;
+`agentChannelService → publishStateRefreshForTags()`.
+**Used by:** `src/api/routes/serviceObjects.ts`.
+**Invariants:** `ports` is canonical — digits, commas, hyphens — because it is rendered into
+firewall rules; tcp / udp need ports, icmp / any have none; an object a policy uses cannot be
+deleted; a protocol / port change notifies the endpoints of every policy using it.
+**When changing this:** a new protocol needs the `ServiceProtocol` enum, the agent's
+`StateService`, and both enforcement renderers.
 ---
 
 ## services/postureService.ts

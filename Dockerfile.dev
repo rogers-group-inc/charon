@@ -3,6 +3,11 @@
 FROM node:24-trixie
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 build-essential postgresql-client-17 && rm -rf /var/lib/apt/lists/*
+# Go for the in-app agent build (Integrations → Agents → Build) — same pin as
+# the production Dockerfile's gotoolchain stage. The agent source comes from the
+# bind-mounted tree (./agent); its modules download on the first build.
+COPY --from=golang:1.26-trixie /usr/local/go /usr/local/go
+ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
 COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
 # postinstall runs `prisma generate`, and prisma.config.ts will not load without a

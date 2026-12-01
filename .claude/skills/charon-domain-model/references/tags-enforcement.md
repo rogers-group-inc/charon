@@ -5,16 +5,38 @@
 - **Tag** — a named ZTNA tag. Membership = union of its **TagSource** rows + posture. `name`
   never carries the `charon-` prefix; it is applied only at the Fortinet boundary (business
   rule 1).
-- **TagSource** — maps a source to a Tag: `kind` ∈ TagSourceKind; `ref` is the
-  DirectoryObject.externalId (or DN) for directory_group / directory_ou, the customGroupId for
-  custom_group, the PostureState value for posture. Unique on `(tagId, kind, ref)`.
+- **TagSource** — maps a source to a Tag: `kind` ∈ TagSourceKind. Unique on `(tagId, kind,
+  ref)`. Two families:
+  - **user** sources resolve through the endpoint's bound user — `directory_group` /
+    `directory_ou` (`ref` = the DirectoryObject.externalId or DN), `custom_group` (`ref` = the
+    customGroupId) — plus `posture` (`ref` = a PostureState).
+  - **device** sources resolve from the endpoint itself, so a server nobody signs in to can be
+    tagged: `device_hostname` (a glob), `device_os` (a platform or a glob on the OS name),
+    `device_kind` (server | workstation), `device_managed_by` (intune | ad | satellite | arc |
+    none), `device_directory_group` / `device_directory_ou` (the device's computer object,
+    matched by short hostname), `device_manual` (`ref` = an Endpoint id). All but
+    `device_manual` rest on what the agent reports (business rule 16). Refs are validated and
+    canonicalized when added (`tagService → normalizeSourceRef()`).
 - **EndpointTag** — the materialized effective tag set for an endpoint, with `reasons` (audit
   breadcrumb of contributing sources). The row exists while the endpoint holds the tag. It is
   written only by the reconciler (`src/services/tagReconciler.ts → reconcileEndpoint()`) —
   always reconcile after a trigger rather than mutating it directly.
-- **Policy** — a Charon-managed dynamic firewall policy referencing a Tag. `spec` holds the
-  intent (source/destination/service/action), rendered to FortiGate CMDB shape by the
-  enforcement service; namespaced `charon-*` at the Fortinet boundary.
+- **Policy** — a segmentation policy: who may talk to whom, by tag. `srcTagId` → `dstTagId`
+  over `services` (ServiceObjects; empty = any service), `action` allow | deny, `priority`
+  (lowest first, ties on name). A null tag is "any" on that side; at least one side names a tag
+  (`src/services/policyService.ts → createPolicy()` / `updatePolicy()` refuse otherwise).
+  `targets` says where it is enforced: `host` (the agent's host firewall), `fortinet`, or
+  `both`. It is INTENT — nothing here writes a firewall: agents receive and report it (business
+  rule 14) and the Fortinet render is a later phase, dry-run by default (rule 2). Namespaced
+  `charon-*` at the Fortinet boundary only (rule 1). Deleting a Tag cascades to the policies
+  that name it.
+- **ServiceObject** — a named protocol/port set a Policy references (`https` = tcp/443).
+  `protocol` ∈ ServiceProtocol; `ports` is the canonical destination-port list for tcp / udp
+  ("443", "80,443", "8000-8100") and null for icmp / any
+  (`src/services/serviceObjectService.ts → normalizePorts()` — digits, commas and hyphens only,
+  because the string is rendered into firewall rules). `builtin` marks the seeded starter set;
+  those rows are editable like any other. A service a policy uses cannot be deleted (that
+  would widen the policy to "any service").
 - **EnforcementState** — the desired-vs-actual record per Charon-owned Fortinet object, unique
   on `(integrationId, objectType, objectName)`; `objectType` is `addrgrp | address | policy`;
   `status` drives drift. ownerScope is implicitly "charon" (only `charon-*` objects exist here).
@@ -34,9 +56,10 @@ model Tag {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  sources      TagSource[]
-  endpointTags EndpointTag[]
-  policies     Policy[]
+  sources         TagSource[]
+  endpointTags    EndpointTag[]
+  policiesAsSrc   Policy[]      @relation("PolicySrcTag")
+  policiesAsDst   Policy[]      @relation("PolicyDstTag")
 
   @@map("tags")
 }
@@ -48,7 +71,8 @@ model TagSource {
   tag           Tag           @relation(fields: [tagId], references: [id], onDelete: Cascade)
   kind          TagSourceKind
   // For directory_group/ou: the DirectoryObject.externalId (or DN). For
-  // custom_group: customGroupId. For posture: the PostureState value.
+  // custom_group: customGroupId. For posture: the PostureState value. For the
+  // device_* kinds: see TagSourceKind.
   ref           String
   customGroupId String?       @map("custom_group_id")
   customGroup   CustomGroup?  @relation(fields: [customGroupId], references: [id], onDelete: Cascade)
@@ -80,21 +104,55 @@ model EndpointTag {
 /// A Charon-managed dynamic firewall policy. Always namespaced `charon-*` at the
 /// Fortinet boundary so Charon never touches operator-authored policies.
 model Policy {
-  id          String   @id @default(uuid())
-  name        String   @unique // Charon-side name; `charon-` prefix applied on push
+  id          String  @id @default(uuid())
+  name        String  @unique // Charon-side name; `charon-` prefix applied on push
   description String?
-  tagId       String   @map("tag_id")
-  tag         Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
-  // Policy intent: source/destination/service/action, kept abstract here and
-  // rendered to FortiGate CMDB shape by the enforcement service.
-  spec        Json     @default("{}")
-  enabled     Boolean  @default(true)
-  createdBy   String   @map("created_by")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
 
-  @@index([tagId])
+  // Who may talk to whom. A null tag means "any" on that side; at least one
+  // side names a tag (policyService enforces it). The tag's members are the
+  // endpoints that hold it — resolved to addresses at each enforcement point.
+  srcTagId String? @map("src_tag_id")
+  srcTag   Tag?    @relation("PolicySrcTag", fields: [srcTagId], references: [id], onDelete: Cascade)
+  dstTagId String? @map("dst_tag_id")
+  dstTag   Tag?    @relation("PolicyDstTag", fields: [dstTagId], references: [id], onDelete: Cascade)
+
+  /// The protocol/port objects the policy covers. Empty = any service.
+  services ServiceObject[]
+
+  action   PolicyAction  @default(allow)
+  /// Where it is enforced (host firewall via the agent / Fortinet / both).
+  targets  PolicyTargets @default(both)
+  /// Evaluation order, lowest first. Ties break on name.
+  priority Int           @default(100)
+  enabled  Boolean       @default(true)
+
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([srcTagId])
+  @@index([dstTagId])
   @@map("policies")
+}
+/// A named protocol/port set a Policy references ("https" = tcp/443). One
+/// definition feeds both enforcement surfaces: the agent's host-firewall
+/// rules and (later) a `charon-*` custom service object on Fortinet.
+model ServiceObject {
+  id          String          @id @default(uuid())
+  name        String          @unique // `charon-` prefix applied at the Fortinet boundary
+  description String?
+  protocol    ServiceProtocol
+  /// Destination ports for tcp/udp: "443", "80,443", "8000-8100" or a mix.
+  /// Null for icmp / any.
+  ports       String?
+  /// Seeded starter object. Editable and deletable like any other.
+  builtin     Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  policies Policy[]
+
+  @@map("service_objects")
 }
 
 /// Desired-vs-actual sync record for a Charon-owned Fortinet object on a given

@@ -16,7 +16,7 @@ govern every step that leaves the process.
 
 | You need… | Read |
 |---|---|
-| the five pipeline stages and what triggers a reconcile | [references/tag-pipeline.md](references/tag-pipeline.md) |
+| the five pipeline stages and what triggers a reconcile; segmentation policies and what an agent is told | [references/tag-pipeline.md](references/tag-pipeline.md) |
 | how deltas become Fortinet objects; dry-run vs enforce; FMG vs direct FortiGate; drift | [references/fortinet-enforcement.md](references/fortinet-enforcement.md) |
 | integration types, testConnection / discover, the health check | [references/integrations-discovery.md](references/integrations-discovery.md) |
 | the boot path, process roles, pg-boss queues, leader election / HA | [references/jobs-roles-ha.md](references/jobs-roles-ha.md) |

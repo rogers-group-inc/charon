@@ -315,7 +315,8 @@ default disabled).
 `AgentEventLogConfig`.
 **Cross-service deps:** none beyond the DB.
 **Used by:** `src/api/routes/settings/maintenance.ts` (`/agent-event-log`).
-**Invariants:** persist-only — the Tauri agent ships no OS event log and there is no ingest
+**Invariants:** persist-only — the agent ships no OS event log (the fork dropped the Polaris
+event-log collector) and there is no ingest
 path; saving changes nothing on the wire.
 **When changing this:** TODO: populate when the agent collects OS events (`charon-agent`).
 

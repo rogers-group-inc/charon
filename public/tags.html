@@ -54,15 +54,45 @@
         <div class="form-group">
           <label for="srcKind">Source kind</label>
           <select id="srcKind">
-            <option value="directory_group">Directory group</option>
-            <option value="directory_ou">Directory OU</option>
-            <option value="custom_group">Custom group</option>
-            <option value="posture">Posture state</option>
+            <optgroup label="The signed-in user">
+              <option value="directory_group">User's directory group</option>
+              <option value="directory_ou">User's directory OU</option>
+              <option value="custom_group">Custom group</option>
+            </optgroup>
+            <optgroup label="The device">
+              <option value="device_hostname">Hostname pattern</option>
+              <option value="device_os">Operating system</option>
+              <option value="device_kind">Server or workstation</option>
+              <option value="device_managed_by">Managed by</option>
+              <option value="device_directory_group">Device's directory group</option>
+              <option value="device_directory_ou">Device's directory OU</option>
+              <option value="device_manual">A specific endpoint</option>
+              <option value="posture">Posture state</option>
+            </optgroup>
           </select>
         </div>
         <div class="form-group" id="srcRefGroup">
-          <label for="srcRef">Reference (group externalId / OU DN)</label>
-          <input id="srcRef" type="text">
+          <label for="srcRef" id="srcRefLabel">Reference</label>
+          <input id="srcRef" type="text" autocomplete="off" spellcheck="false">
+          <p class="hint" id="srcRefHint"></p>
+        </div>
+        <div class="form-group" id="srcKindGroup" hidden>
+          <label for="srcKindSel">Device kind</label>
+          <select id="srcKindSel"><option value="server">Server</option><option value="workstation">Workstation</option></select>
+        </div>
+        <div class="form-group" id="srcManagedGroup" hidden>
+          <label for="srcManagedSel">Managed by</label>
+          <select id="srcManagedSel">
+            <option value="intune">Intune</option>
+            <option value="ad">Active Directory (domain-joined)</option>
+            <option value="satellite">Red Hat Satellite</option>
+            <option value="arc">Azure Arc</option>
+            <option value="none">Nothing detected</option>
+          </select>
+        </div>
+        <div class="form-group" id="srcEndpointGroup" hidden>
+          <label for="srcEndpointSel">Endpoint</label>
+          <select id="srcEndpointSel"></select>
         </div>
         <div class="form-group" id="srcCustomGroup" hidden>
           <label for="srcCustom">Custom group</label>

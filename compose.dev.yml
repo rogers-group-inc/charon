@@ -47,6 +47,9 @@ services:
       - ./src:/app/src
       - ./public:/app/public
       - ./prisma:/app/prisma
+      # The Go agent source, for the in-app build (Integrations → Agents →
+      # Build). Read-only: the build writes to data/agents and the Go caches.
+      - ./agent:/app/agent:ro
       - charon-dev-modules:/app/node_modules
     depends_on:
       postgres:

@@ -37,6 +37,7 @@ import { AppError } from "../utils/errors.js";
 import { generateEd25519Keypair, SshKeygenError } from "../utils/sshKeygen.js";
 import { logEvent } from "./eventService.js";
 import { createSettingStore } from "./settingsStore.js";
+import { buildLinuxOffboardingScript, buildWindowsOffboardingScript } from "./sshOffboardingScript.js";
 import {
   createCredential,
   getCredential,
@@ -430,7 +431,12 @@ async function uniqueCredentialName(base: string): Promise<string> {
   throw new AppError(409, "Could not allocate a name for the managed SSH credential");
 }
 
-export type OnboardingScriptKind = "remediation" | "detection";
+/**
+ * "offboarding" is the script that REMOVES what onboarding put on a host
+ * (services/sshOffboardingScript.ts). It is downloaded and run by the
+ * operator; it is never published to Intune.
+ */
+export type OnboardingScriptKind = "remediation" | "detection" | "offboarding";
 
 export interface OnboardingScriptResult {
   script: string;
@@ -460,6 +466,18 @@ export async function getOnboardingScript(
       `Enter the existing ${platform === "linux" ? "Linux" : "Windows"} account Charon signs in as on the ` +
         "SSH Deployment card and save — an existing account has no default name",
     );
+  }
+
+  if (kind === "offboarding") {
+    const opts = {
+      publicKey: state.publicKey,
+      username: acct.username,
+      accountMode: acct.accountMode,
+      charonServerIp: state.charonServerIp || undefined,
+    };
+    return platform === "linux"
+      ? { platform, kind, filename: "charon-ssh-offboarding.sh", script: buildLinuxOffboardingScript(opts) }
+      : { platform, kind, filename: "charon-ssh-offboarding.ps1", script: buildWindowsOffboardingScript(opts) };
   }
 
   if (platform === "linux") {

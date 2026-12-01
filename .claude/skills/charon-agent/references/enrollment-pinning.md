@@ -23,8 +23,10 @@ each logs an Event):
 1. **Preflight** — `POST /server-settings/proxy/cert/preflight` (multipart cert + key):
    `validateCertKeyPair()` (parses, not expired, key matches the cert) and reports the new pin.
    The PEMs are echoed back and held in the dialog, not stored.
-2. **Stage** — `POST /server-settings/agents/cert-pins/bulk-add` → `stageNewPin()`. Every agent
-   is handed canonical ∪ staged on its next `GET /agents/config`, which records what it was
+2. **Stage** — `POST /server-settings/agents/cert-pins/bulk-add` → `stageNewPin()`. Connected
+   agents are nudged at once (`refresh-config`); every agent is handed canonical ∪ staged on
+   its next `GET /agents/config` (at the latest its 10-minute poll), saves the set to
+   `agent.conf` and restarts itself to load it. The request records what it was
    handed (`recordDeliveredPins()` → `Endpoint.serverCertFingerprint` /
    `additionalCertFingerprints`). `GET /server-settings/agents/cert-pins/summary` tallies uptake
    per pin across active endpoints (`listActiveDeliveredPins()` + `tallyPins()`).

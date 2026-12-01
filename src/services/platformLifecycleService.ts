@@ -274,7 +274,7 @@ export async function getPlatformLifecycle(opts: { force?: boolean } = {}): Prom
     components,
     informational: [
       { id: "charon", label: "Charon", version: getAppVersion() },
-      ...(agentVersion ? [{ id: "charon-agent", label: "Charon Agent (installers)", version: agentVersion }] : []),
+      ...(agentVersion ? [{ id: "charon-agent", label: "Charon Agent (built binaries)", version: agentVersion }] : []),
     ],
   };
   memo = { at: Date.now(), value };

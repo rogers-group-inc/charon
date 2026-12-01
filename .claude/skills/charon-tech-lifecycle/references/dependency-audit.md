@@ -4,7 +4,7 @@
 
 - **Dependabot** — `.github/dependabot.yml`; opens PRs for npm (and the ecosystems it lists).
 - **CodeQL** — GitHub **default setup** (Settings → Code security), query suite `extended`;
-  scans JavaScript/TypeScript, Rust and Actions on push, PR and weekly. There is deliberately no
+  scans JavaScript/TypeScript, Go and Actions on push, PR and weekly. There is deliberately no
   `.github/workflows/codeql.yml`: an advanced workflow alongside default setup has its SARIF
   upload rejected ("advanced configurations cannot be processed when the default setup is
   enabled") and fails every PR. Change the suite or languages in the settings, not in a file.
@@ -38,7 +38,7 @@ Bumps that stay held, and why (as of 2026-10-28):
 | `@types/node` above 22 | tracks the Node **floor** (22), not the pin — it is a `node-major` floor site, so newer typings would let code use APIs a floor host lacks. `dependabot.yml` ignores its semver-major updates, so no PR is opened for it | a floor raise, in the same commit (drop or move the ignore with it) |
 | `typescript` 7 | the native-port rewrite; a toolchain change, not a refresh | its own worktree: typecheck + build + test parity |
 | `prisma` / `@prisma/*` 8 | release candidate only (8.0.0-rc) | a GA release, then the Prisma playbook check (driver adapter, generated client path) |
-| agent Rust crates (`directories` 6, `sha2` 0.11, `tokio-tungstenite` 0.30) | no Rust toolchain on the dev PC | the **Agent** workflow (`.github/workflows/agent.yml`, `cargo check` on Linux) now builds every agent PR — a green check unblocks compile-level bumps. `reqwest` is on 0.13 (agent 0.1.5); a `reqwest` / `rustls` bump must keep the `client.rs` pinning tests green (`cargo test --bin charon-agent client::`) |
+| agent Go modules (`agent/go.mod`) | — | Dependabot `gomod` PRs; the **Agent** workflow (`.github/workflows/agent.yml`) vets and tests every agent PR on Linux and Windows. A bump needs `agent/VERSION` + `make winres` |
 
 Traps seen:
 - `eslint.config.mjs` imports `@eslint/js`; it must be a declared devDependency at the same

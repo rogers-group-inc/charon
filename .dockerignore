@@ -18,9 +18,11 @@ coverage/
 src/generated/
 *.tsbuildinfo
 
-# Rust/Tauri agent — built in CI, never in the server image.
-agent/target/
-agent/**/target/
+# The agent's Go source IS copied (the server builds it); its local build
+# output is not.
+agent/dist/
+agent/charon-agent
+agent/charon-agent.exe
 
 .git/
 .github/

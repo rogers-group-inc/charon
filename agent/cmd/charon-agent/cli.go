@@ -162,6 +162,15 @@ func cliStatus(args []string) error {
 	if st.LastHeartbeatError != "" {
 		fmt.Fprintf(w, "Heartbeat error\t%s\n", st.LastHeartbeatError)
 	}
+	managed := "nothing detected"
+	if len(st.ManagedBy) > 0 {
+		managed = strings.Join(st.ManagedBy, ", ")
+	}
+	fmt.Fprintf(w, "Device kind\t%s\n", orDash(st.DeviceKind))
+	if st.Domain != "" {
+		fmt.Fprintf(w, "Domain\t%s\n", st.Domain)
+	}
+	fmt.Fprintf(w, "Managed by\t%s\n", managed)
 	fmt.Fprintf(w, "Sign-in mode\t%s\n", orDash(st.AuthMode))
 	fmt.Fprintf(w, "Bound user\t%s\n", orDash(st.BoundUser))
 	fmt.Fprintf(w, "Host enforcement\t%s\n", orDash(st.HostEnforcementMode))

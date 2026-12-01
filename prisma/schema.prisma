@@ -55,6 +55,16 @@ enum TagSourceKind {
   directory_ou // AD organizational unit
   custom_group // Charon-defined custom group
   posture // a posture state (e.g. compliant)
+
+  // Device-based sources — they describe the ENDPOINT, not its bound user, so
+  // a server nobody signs in to can still be tagged.
+  device_hostname // ref: a glob matched against the hostname ("web*", "db-??")
+  device_os // ref: an OS platform (linux | windows | darwin) or a glob on the OS name ("AlmaLinux 9*")
+  device_kind // ref: server | workstation
+  device_managed_by // ref: intune | ad | satellite | arc | none
+  device_directory_group // ref: a directory group the device's computer object belongs to
+  device_directory_ou // ref: an OU DN the device's computer object sits under
+  device_manual // ref: an Endpoint id, assigned by an operator
 }
 
 /// Where a directory object came from.
@@ -452,6 +462,12 @@ model Endpoint {
   /// so the os-user resolution only runs when the set changes.
   osUsers       Json      @default("[]") @map("os_users")
 
+  /// What the agent reports about the device itself: `{ kind, domain,
+  /// managedBy[] }` — server or workstation, the directory domain it is joined
+  /// to, and which management systems own it (intune / ad / satellite / arc).
+  /// Agent-asserted, like the hostname. Feeds the device_* tag sources.
+  deviceFacts   Json      @default("{}") @map("device_facts")
+
   /// Host-firewall enforcement for this endpoint (micro-segmentation).
   hostEnforcementMode HostEnforcementMode @default(monitor) @map("host_enforcement_mode")
 
@@ -570,7 +586,8 @@ model TagSource {
   tag           Tag           @relation(fields: [tagId], references: [id], onDelete: Cascade)
   kind          TagSourceKind
   // For directory_group/ou: the DirectoryObject.externalId (or DN). For
-  // custom_group: customGroupId. For posture: the PostureState value.
+  // custom_group: customGroupId. For posture: the PostureState value. For the
+  // device_* kinds: see TagSourceKind.
   ref           String
   customGroupId String?       @map("custom_group_id")
   customGroup   CustomGroup?  @relation(fields: [customGroupId], references: [id], onDelete: Cascade)

@@ -77,7 +77,7 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 ### Public — agent (`src/api/routes/agent.ts`, `src/api/routes/agents.ts`, `src/api/routes/agentsWs.ts`)
 - `GET    /agent/auth-config`   — server-dictated agent login mode
 - `POST   /agents/enroll`       — invitation code → bearer + cert pins (rate-limited)
-- `POST   /agents/heartbeat`    — agent bearer; address, OS, agent version and `osUsers` (≤ 32); reconciles + pushes `refresh-state` when the os-user binding changed
+- `POST   /agents/heartbeat`    — agent bearer; address, OS, agent version, `osUsers` (≤ 32) and `facts { kind, domain, managedBy[] }`; reconciles + pushes `refresh-state` when the os-user binding or the device's hostname / OS / facts changed
 - `POST   /agents/posture`      — agent bearer; enqueues a reconcile when the state changed
 - `GET    /agents/config`       — agent bearer; current pins (rotation) + active auth mode
 - `GET    /agents/state`        — agent bearer; the bearer's OWN tags + policies + `hostEnforcementMode` + bound user; ETag = content revision, 304 on `If-None-Match`, `Cache-Control: no-store` (business rule 14)

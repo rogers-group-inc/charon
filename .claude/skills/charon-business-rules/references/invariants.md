@@ -166,3 +166,18 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    an os-user one: `verificationService → bindOsUser()` / `clearBinding(id, "os-user")` are
    conditional writes. Every binding change reconciles the endpoint's tags.
    → [narrative-15.md#rule-15](narrative-15.md#rule-15)
+
+16. **A device's facts are its own assertions** — The device_* tag sources
+   (`src/services/tagService.ts → matchDeviceSource()`) tag an endpoint from what it IS:
+   hostname, OS, server / workstation, who manages it (`Endpoint.deviceFacts`), its directory
+   computer object, or an operator's manual assignment. Every one of those except
+   `device_manual` is reported by the agent, so anyone with administrator rights on an
+   enrolled host can change it — a tag sourced from them trusts that host's administrator.
+   What bounds that: a rename after enrollment writes a warning Event
+   (`agentHeartbeatService → recordHeartbeat()`, `endpoint.hostname_changed`); refs are
+   validated when added (`normalizeSourceRef()` — a hostname pattern that matches every host
+   is refused); patterns are globs matched without a regex (`utils/wildcard.ts`); the
+   directory computer object is matched by name only; and a change to any fact reconciles, so
+   a tag never outlives the fact that granted it. Where a host must not be able to talk its
+   way into a tag, use `device_manual`. Leans on rules 14, 15.
+   → [narrative-16.md#rule-16](narrative-16.md#rule-16)

@@ -272,12 +272,16 @@ never see it change) and `agent/internal/transport/client.go → StateResponse`;
 
 ## services/agentHeartbeatService.ts
 
-**What it owns:** one agent heartbeat — online, address, OS / agent version — and handing the
-OS-session report to the os-user binding.
+**What it owns:** one agent heartbeat — online, address, OS / agent version, the device facts
+— detecting a change to the hostname / OS / facts (and auditing a rename, rule 16), and handing
+the OS-session report to the os-user binding.
 **Public API:** `recordHeartbeat`; types `HeartbeatInput`, `HeartbeatResult`.
-**Cross-service deps:** `osUserBindingService → applyOsUsers()`. Writes Endpoint.
-**Used by:** `src/api/routes/agents.ts` (`POST /heartbeat`).
-**Invariants:** one write plus the binding service's single read per heartbeat; a field the
+**Cross-service deps:** `osUserBindingService → applyOsUsers()`;
+`tagService → parseDeviceFacts()`; `eventService → logEvent()` (`endpoint.hostname_changed`).
+Writes Endpoint.
+**Used by:** `src/api/routes/agents.ts` (`POST /heartbeat`), which reconciles on
+`bindingChanged` or `factsChanged`.
+**Invariants:** one read and one write by primary key plus the binding service's single read per heartbeat; a field the
 agent omits is left as it was; `lastSeenIp` is always the request's source address.
 **When changing this:** it runs once a minute for every endpoint — nothing here may scan.
 

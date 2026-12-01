@@ -221,7 +221,7 @@ describe("verificationService binding provenance", () => {
 describe("recordHeartbeat", () => {
   it("marks the endpoint online without blanking fields the agent omitted", async () => {
     const res = await recordHeartbeat("ep-1", { hostname: "web01", agentVersion: "0.2.0" }, "198.51.100.7");
-    expect(res).toEqual({ ok: true, bindingChanged: false });
+    expect(res).toEqual({ ok: true, bindingChanged: false, factsChanged: true });
     const data = h.prisma.endpoint.update.mock.calls[0][0].data;
     expect(data).toMatchObject({ status: "online", hostname: "web01", agentVersion: "0.2.0", currentIp: "198.51.100.7", lastSeenIp: "198.51.100.7" });
     expect(data.currentMac).toBeUndefined();

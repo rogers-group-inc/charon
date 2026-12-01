@@ -5,9 +5,18 @@
 - **Tag** — a named ZTNA tag. Membership = union of its **TagSource** rows + posture. `name`
   never carries the `charon-` prefix; it is applied only at the Fortinet boundary (business
   rule 1).
-- **TagSource** — maps a source to a Tag: `kind` ∈ TagSourceKind; `ref` is the
-  DirectoryObject.externalId (or DN) for directory_group / directory_ou, the customGroupId for
-  custom_group, the PostureState value for posture. Unique on `(tagId, kind, ref)`.
+- **TagSource** — maps a source to a Tag: `kind` ∈ TagSourceKind. Unique on `(tagId, kind,
+  ref)`. Two families:
+  - **user** sources resolve through the endpoint's bound user — `directory_group` /
+    `directory_ou` (`ref` = the DirectoryObject.externalId or DN), `custom_group` (`ref` = the
+    customGroupId) — plus `posture` (`ref` = a PostureState).
+  - **device** sources resolve from the endpoint itself, so a server nobody signs in to can be
+    tagged: `device_hostname` (a glob), `device_os` (a platform or a glob on the OS name),
+    `device_kind` (server | workstation), `device_managed_by` (intune | ad | satellite | arc |
+    none), `device_directory_group` / `device_directory_ou` (the device's computer object,
+    matched by short hostname), `device_manual` (`ref` = an Endpoint id). All but
+    `device_manual` rest on what the agent reports (business rule 16). Refs are validated and
+    canonicalized when added (`tagService → normalizeSourceRef()`).
 - **EndpointTag** — the materialized effective tag set for an endpoint, with `reasons` (audit
   breadcrumb of contributing sources). The row exists while the endpoint holds the tag. It is
   written only by the reconciler (`src/services/tagReconciler.ts → reconcileEndpoint()`) —
@@ -62,7 +71,8 @@ model TagSource {
   tag           Tag           @relation(fields: [tagId], references: [id], onDelete: Cascade)
   kind          TagSourceKind
   // For directory_group/ou: the DirectoryObject.externalId (or DN). For
-  // custom_group: customGroupId. For posture: the PostureState value.
+  // custom_group: customGroupId. For posture: the PostureState value. For the
+  // device_* kinds: see TagSourceKind.
   ref           String
   customGroupId String?       @map("custom_group_id")
   customGroup   CustomGroup?  @relation(fields: [customGroupId], references: [id], onDelete: Cascade)

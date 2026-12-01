@@ -32,6 +32,7 @@ import { getEndpointState, revisionMatches } from "../../services/agentStateServ
 import { startLogin, pollLogin } from "../../services/agentLoginService.js";
 import { publishStateRefresh } from "../../services/agentChannelService.js";
 import { MAX_OS_USERS } from "../../services/osUserBindingService.js";
+import { MANAGED_BY_VALUES } from "../../services/tagService.js";
 import { requireAgentBearer } from "../middleware/auth.js";
 import { agentLoginLimiter } from "../middleware/rateLimits.js";
 import { enqueueReconcile } from "../../jobs/tagReconcileJob.js";
@@ -62,6 +63,13 @@ const heartbeatSchema = z.object({
   // Interactive OS sessions. Optional so an agent that predates the report
   // leaves the binding alone; [] means "nobody is signed in".
   osUsers: z.array(z.object({ name: z.string().min(1).max(256), domain: z.string().max(256).optional() })).max(MAX_OS_USERS).optional(),
+  // What the device says it is (business rule 16). Optional; an agent that
+  // predates the report leaves the stored facts alone.
+  facts: z.object({
+    kind: z.enum(["server", "workstation"]).optional(),
+    domain: z.string().max(255).optional(),
+    managedBy: z.array(z.enum(MANAGED_BY_VALUES)).max(8).optional(),
+  }).optional(),
 });
 
 const postureSchema = z.object({ posture: z.record(z.string(), z.unknown()) });
@@ -102,7 +110,9 @@ agentsRouter.post("/heartbeat", async (req, res, next) => {
   try {
     const body = heartbeatSchema.parse(req.body);
     const result = await recordHeartbeat(req.agent!.endpointId, body, sourceIp(req));
-    if (result.bindingChanged) await bindingChanged(req.agent!.endpointId);
+    // Either change moves the endpoint's tags: who is bound, or what the
+    // device is (hostname, OS, facts — the device_* tag sources).
+    if (result.bindingChanged || result.factsChanged) await bindingChanged(req.agent!.endpointId);
     res.json({ ok: true });
   } catch (err) { next(err); }
 });

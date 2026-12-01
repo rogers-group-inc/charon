@@ -7,8 +7,8 @@ conventions and UI design system, but shares no runtime or database with it.
 
 Flow: an **endpoint agent** (a privileged service + CLI, no GUI) enrolls with a one-time
 invitation code → opens a telemetry connection → a user is bound by `charon-agent login` (the
-server dictates the mode) → the server resolves user + device to **ZTNA tags** (directory group
-/ OU / custom group / posture) → syncs tags to FortiManager/FortiGate as dynamic address-group
+server dictates the mode) → the server resolves user + device to **ZTNA tags** (the user's directory
+group / OU / custom group, posture, and the device itself — hostname, OS, kind, manager) → syncs tags to FortiManager/FortiGate as dynamic address-group
 members and maintains `charon-*` policies referencing them. The same tags drive
 **micro-segmentation**: segmentation policies (tag → tag over service objects) are delivered to
 each agent, which will enforce them on the host firewall (delivery and read-only inventory

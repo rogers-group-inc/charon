@@ -42,6 +42,7 @@ import (
 
 	"github.com/charon/agent/internal/collectors"
 	"github.com/charon/agent/internal/config"
+	"github.com/charon/agent/internal/devicefacts"
 	"github.com/charon/agent/internal/firewall"
 	"github.com/charon/agent/internal/ipc"
 	"github.com/charon/agent/internal/osuser"
@@ -74,6 +75,12 @@ type agent struct {
 	cfg     *config.Config
 	cfgMu   sync.Mutex // guards cfg mutation + Save (pins)
 	stateMu sync.Mutex // serializes state fetches
+
+	// Device facts change rarely and reading them spawns a command or two, so
+	// they are re-read every factsMaxAge rather than on every heartbeat.
+	factsMu sync.Mutex
+	facts   *transport.DeviceFacts
+	factsAt time.Time
 	client  *transport.Client
 	store   *state.Store
 	fw      firewall.Backend
@@ -243,6 +250,7 @@ func (a *agent) heartbeatOnce() {
 		Hostname:  info.Hostname,
 		OsVersion: info.OS,
 		OSUsers:   osuser.Sessions(),
+		Facts:     a.deviceFacts(),
 	})
 	if err != nil {
 		a.lastHeartbeatE.Store(err.Error())
@@ -259,6 +267,20 @@ func (a *agent) heartbeatOnce() {
 	if resp.StateRevision != "" && resp.StateRevision != a.store.Revision() {
 		a.refreshState()
 	}
+}
+
+// factsMaxAge bounds how stale the device facts may be. A host that joins a
+// domain or is enrolled in Intune shows up within this long.
+const factsMaxAge = 10 * time.Minute
+
+func (a *agent) deviceFacts() *transport.DeviceFacts {
+	a.factsMu.Lock()
+	defer a.factsMu.Unlock()
+	if a.facts == nil || time.Since(a.factsAt) > factsMaxAge {
+		a.facts = devicefacts.Collect()
+		a.factsAt = time.Now()
+	}
+	return a.facts
 }
 
 func (a *agent) postureLoop(ctx context.Context, jitter time.Duration) {

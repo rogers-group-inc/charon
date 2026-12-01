@@ -48,6 +48,10 @@ type statusReply struct {
 	TagCount            int    `json:"tagCount"`
 	PolicyCount         int    `json:"policyCount"`
 	PinCount            int    `json:"pinCount"`
+	// What this host reports about itself (the device_* tag sources).
+	DeviceKind string   `json:"deviceKind,omitempty"`
+	Domain     string   `json:"domain,omitempty"`
+	ManagedBy  []string `json:"managedBy"`
 }
 
 // stateReply answers `tags` and `policies`.
@@ -152,6 +156,13 @@ func (a *agent) statusReply() *statusReply {
 		EndpointID: a.cfg.AgentID,
 		Connected:  a.wsConnected.Load(),
 		PinCount:   len(a.cfg.Pins()),
+		ManagedBy:  []string{},
+	}
+	if f := a.deviceFacts(); f != nil {
+		r.DeviceKind, r.Domain = f.Kind, f.Domain
+		if f.ManagedBy != nil {
+			r.ManagedBy = f.ManagedBy
+		}
 	}
 	if t, ok := a.lastHeartbeat.Load().(time.Time); ok && !t.IsZero() {
 		r.LastHeartbeat = t.UTC().Format(time.RFC3339)

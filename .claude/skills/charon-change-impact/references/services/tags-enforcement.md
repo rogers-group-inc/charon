@@ -7,21 +7,35 @@ from TOUCHES.md. Code references are `path/file.ts → symbolName()` — grep th
 ## services/tagService.ts
 
 **What it owns:** Tag, TagSource, EndpointTag; effective-tag computation (shared with
-tagReconciler).
+tagReconciler), including the device_* source matching and source-ref validation.
 **Public API:** `computeEffectiveTags`, `listTags`, `createTag`, `updateTag`, `deleteTag`,
-`addSource`, `removeSource`; type `EffectiveTag`.
-**Cross-service deps:** Reads Endpoint (boundUserKey, postureState), DirectoryObject,
-CustomGroup; `customGroupService → resolveGroupMembers()`; `eventService → logEvent()`.
-**Used by:** `src/api/routes/tags.ts` (CRUD + sources), `src/services/tagReconciler.ts`;
+`addSource`, `removeSource`, `matchDeviceSource`, `normalizeSourceRef`, `parseDeviceFacts`,
+`shortHostname`, `isDeviceSourceKind`, `TAG_SOURCE_KINDS`, `USER_SOURCE_KINDS`,
+`DEVICE_SOURCE_KINDS`, `MANAGED_BY_VALUES`; types `EffectiveTag`, `DeviceFacts`,
+`DeviceContext`, `DeviceKind`, `ManagedBy`, `DeviceSourceKind`, `TagSourceKindName`.
+**Cross-service deps:** Reads Endpoint (boundUserKey, postureState, hostname, osPlatform,
+osVersion, deviceFacts), DirectoryObject (users and devices), CustomGroup;
+`customGroupService → resolveGroupMembers()`; `utils/wildcard → compileGlob()`;
+`eventService → logEvent()`.
+**Used by:** `src/api/routes/tags.ts` (CRUD + sources), `src/services/tagReconciler.ts`,
+`agentHeartbeatService` (`parseDeviceFacts`), `src/api/routes/agents.ts` (`MANAGED_BY_VALUES`);
 enforcement via the enforcement-sync payload.
 **Invariants:**
 - EndpointTag is the materialized truth; always reconcile after a trigger rather than mutating
   it directly.
 - The `charon-` Fortinet prefix is never stored on a Tag name (rule 1).
+- Device sources trust what the agent reports, except `device_manual` (rule 16); a user's
+  directory group never tags through a device source or the reverse.
+- The device directory lookup runs only when an enabled tag has a directory device source.
 **When changing this:**
-- A new TagSourceKind needs the enum, `computeEffectiveTags` matching, the source route schema,
-  and the UI source modal.
-
+- A new TagSourceKind needs the enum + migration, `matchDeviceSource` / `computeEffectiveTags`,
+  `normalizeSourceRef`, `TAG_SOURCE_KINDS` (the route schema reads it), the UI source modal
+  (`public/tags.html`, `public/js/tags.js → REF_TEXT` / `srcLabel`), and the matching table in
+  `charon-enforcement` → tag-pipeline.md.
+- A new device FACT also needs `agent/internal/devicefacts`, the heartbeat schema in
+  `src/api/routes/agents.ts`, `parseDeviceFacts`, and an `agent/VERSION` bump.
+- `computeEffectiveTags` runs per endpoint inside `reconcileAll` — at 2000 endpoints anything
+  added here runs 2000 times per tag edit; keep it to indexed lookups.
 ---
 
 ## services/tagReconciler.ts

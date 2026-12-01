@@ -9,13 +9,14 @@ Moved verbatim from ARCHITECTURE.md § 5.
    `endpoint.boundUserKey`.
 4. **Reconcile** (tagReconciler.reconcileEndpoint): `computeEffectiveTags()`
    resolves the endpoint's tags from facts (user memberOf / OU / custom-group
-   membership / posture), diffs against EndpointTag, applies the delta, and
+   membership / posture, and the device's own hostname / OS / kind / manager /
+   directory computer object / manual assignment), diffs against EndpointTag, applies the delta, and
    enqueues `enforcementSync` on change.
 5. **Enforce** (fortinetEnforcementService): renders the delta into FortiGate
    CMDB ops (dry-run unless the integration's enforce toggle is ON).
 
-Triggers for reconcile: agent login/logout, posture change, directory sync, tag/
-source edit (fleet-wide), manual `/tags/reconcile`.
+Triggers for reconcile: agent login/logout, posture change, a heartbeat whose hostname / OS /
+device facts changed, directory sync, tag/source edit (fleet-wide), manual `/tags/reconcile`.
 
 ## Source matching (`src/services/tagService.ts → computeEffectiveTags()`)
 
@@ -25,6 +26,16 @@ source edit (fleet-wide), manual `/tags/reconcile`.
 | `directory_ou` | the bound user's DN sits under the OU's DN |
 | `custom_group` | the bound user is in the resolved custom-group member set |
 | `posture` | the endpoint's PostureState equals the source ref |
+| `device_hostname` | the reported hostname (or its first label) matches the glob, case-insensitively |
+| `device_os` | the ref is a platform (`linux` / `windows` / `darwin`) equal to `osPlatform`, or a glob matching `osVersion` ("AlmaLinux 9*") |
+| `device_kind` | `deviceFacts.kind` equals `server` / `workstation` |
+| `device_managed_by` | `deviceFacts.managedBy` contains the ref; `none` matches a host with no manager detected |
+| `device_directory_group` / `device_directory_ou` | the device's computer object (DirectoryObject kind `device`, matched by short hostname) is in the group / under the OU |
+| `device_manual` | the ref is this endpoint's id (an operator's explicit assignment) |
+
+The device sources need no bound user — they are what tells one server from another. All but
+`device_manual` rest on what the agent reports (business rule 16). The directory lookup runs
+only when some enabled tag has a directory device source.
 
 Each effective tag carries `reasons[]` — the audit breadcrumb stored on EndpointTag.
 

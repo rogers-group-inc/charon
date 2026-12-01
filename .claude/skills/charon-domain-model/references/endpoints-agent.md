@@ -17,6 +17,10 @@
   is the address the agent reports, else the one its request came from; `lastSeenIp` is always
   the latter). `hostEnforcementMode` (`monitor` | `enforce`, default `monitor`) is the
   host-firewall twin of `Integration.enforcementMode`; nothing sets it to `enforce` yet.
+  `deviceFacts` is `{ kind, domain, managedBy[] }` as the agent reports it (server /
+  workstation; the directory domain; intune / ad / satellite / arc) — read through
+  `tagService → parseDeviceFacts()`, feeding the device_* tag sources; like `hostname` it is an
+  assertion by the device (business rule 16).
 - **AgentDeployment** — one push deployment of the agent to a host (polaris ManagedAgent's
   install lifecycle, keyed to a TARGET — `host` is the address dialed; the Endpoint only exists
   after enrollment). `status` pending → uploading → enrolling → active (or failed / upgrading /
@@ -115,6 +119,12 @@ model Endpoint {
   /// Interactive OS sessions the agent last reported ([{name, domain}]). Kept
   /// so the os-user resolution only runs when the set changes.
   osUsers       Json      @default("[]") @map("os_users")
+
+  /// What the agent reports about the device itself: `{ kind, domain,
+  /// managedBy[] }` — server or workstation, the directory domain it is joined
+  /// to, and which management systems own it (intune / ad / satellite / arc).
+  /// Agent-asserted, like the hostname. Feeds the device_* tag sources.
+  deviceFacts   Json      @default("{}") @map("device_facts")
 
   /// Host-firewall enforcement for this endpoint (micro-segmentation).
   hostEnforcementMode HostEnforcementMode @default(monitor) @map("host_enforcement_mode")

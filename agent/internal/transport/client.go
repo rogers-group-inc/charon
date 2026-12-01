@@ -161,6 +161,15 @@ type OSUser struct {
 	Domain string `json:"domain,omitempty"`
 }
 
+// DeviceFacts is what the device says it is: server or workstation, the
+// directory domain it is joined to, and the systems that manage it
+// (intune | ad | satellite | arc). Assertions, like the hostname.
+type DeviceFacts struct {
+	Kind      string   `json:"kind,omitempty"`
+	Domain    string   `json:"domain,omitempty"`
+	ManagedBy []string `json:"managedBy"`
+}
+
 // HeartbeatBody mirrors the heartbeat schema in src/api/routes/agents.ts.
 type HeartbeatBody struct {
 	IP           string   `json:"ip,omitempty"`
@@ -169,6 +178,8 @@ type HeartbeatBody struct {
 	OsVersion    string   `json:"osVersion,omitempty"`
 	AgentVersion string   `json:"agentVersion,omitempty"`
 	OSUsers      []OSUser `json:"osUsers"`
+	// Facts is omitted when nil, which the server reads as "leave what you have".
+	Facts *DeviceFacts `json:"facts,omitempty"`
 }
 
 // HeartbeatResponse carries the revision of this endpoint's state so an agent

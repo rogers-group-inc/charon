@@ -32,7 +32,7 @@ pane, in polaris's order: binaries table (Platform / Size / Built / Present) →
 toolchain line → fleet line (`n on v… · n out-of-date · n failed`) with **Upgrade all** →
 **Installed agents** slide-in (per-host Upgrade / Reinstall / Remove / Force, over
 `/agent-deployments/:id/*`) → old versions + **Clean up** → **Server URL stamped into
-agent.conf** → the **auto-upgrade** switch → the auto-build switch (Charon only) → **Cert pin
+agent.conf** → the **auto-upgrade** switch → **Cert pin
 rotation** (enrollment-pinning.md) → **Code signing (internal CA)**. Each control is hidden or
 disabled by the key its own route checks (the `_can*` helpers at the top of the file);
 `tests/unit/agentCardWiring.test.ts` renders the card in a vm and pins the order, the wording

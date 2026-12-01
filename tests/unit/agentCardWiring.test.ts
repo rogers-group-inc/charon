@@ -187,7 +187,7 @@ describe("the rendered card", () => {
     const c = await mount(ADMIN);
     const order = [
       '>Platform</th>', 'id="btn-agent-build"', "Toolchain: ", 'id="agent-installed-summary"', 'id="btn-agent-installed-list"',
-      'id="btn-agent-prune"', 'id="agent-server-url-input"', 'id="agent-auto-upgrade-toggle"', 'id="agent-auto-build"',
+      'id="btn-agent-prune"', 'id="agent-server-url-input"', 'id="agent-auto-upgrade-toggle"',
       'id="agent-cert-pin-rotation"', 'id="agent-code-signing"',
     ];
     const at = order.map((needle) => c.body.indexOf(needle));
@@ -323,7 +323,6 @@ describe("gates — each control follows the key its route checks", () => {
     for (const id of ["btn-agent-build", "btn-agent-prune", "btn-agent-server-url-save", "btn-agent-upgrade-all"]) expect(c.els.has(id), id).toBe(false);
     expect(c.els.get("agent-server-url-input")!.disabled).toBe(true);
     expect(c.els.get("agent-auto-upgrade-toggle")!.disabled).toBe(true);
-    expect(c.els.get("agent-auto-build")!.disabled).toBe(true);
 
     const pins = c.html("agent-cert-pin-rotation");
     expect(pins).toContain("Pin (SHA-256)");

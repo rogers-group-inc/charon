@@ -40,8 +40,6 @@
     agentBuildStart:           function () { return a.post("/server-settings/agents/build"); },
     agentBuildCancel:          function (id) { return a.del("/server-settings/agents/build/" + q(id)); },
     agentPrune:                function () { return a.post("/server-settings/agents/prune"); },
-    agentAutoBuildGet:         function () { return a.get("/server-settings/agents/auto-build"); },
-    agentAutoBuildSet:         function (enabled) { return a.put("/server-settings/agents/auto-build", { enabled: enabled }); },
     agentSigningGet:           function () { return a.get("/server-settings/agents/signing"); },
     agentSigningSet:           function (cfg) { return a.put("/server-settings/agents/signing", cfg); },
     agentSigningTest:          function () { return a.post("/server-settings/agents/signing/test"); },

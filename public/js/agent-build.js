@@ -28,7 +28,8 @@
 //     polaris's sha256:<hex> spelling (_pinPrefixed) and the server takes both.
 //   - Installed agents are AgentDeployment rows; per-host actions call
 //     /agent-deployments/:id/* (there is no asset panel to open).
-//   - One extra row polaris does not have: the auto-build switch.
+//   - Like polaris, no switch for the auto-build job on the card: it is on by
+//     default and the setting is API-only (/server-settings/agents/auto-build).
 //
 // Dependencies — globals from agent-tab-bridge.js and display-time.js:
 //   api.serverSettings.*, api.agentDeployments.*, permAtLeast, escapeHtml,
@@ -363,17 +364,6 @@
         'every fleet-wide upgrade to be human-initiated.' +
       '</p>';
 
-    // Charon only (polaris has no such switch): the auto-build job rebuilds the
-    // binaries when an update moves agent/VERSION. Default on.
-    var autoBuildRow =
-      '<div style="margin-top:0.5rem;display:flex;align-items:center;gap:8px;font-size:0.85rem">' +
-        '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none">' +
-          '<input type="checkbox" id="agent-auto-build" style="width:15px;height:15px;flex-shrink:0"' +
-            (_canSysWrite() ? "" : " disabled") + '>' +
-          '<span>Rebuild the agent binaries automatically after an update changes the agent version</span>' +
-        '</label>' +
-      '</div>';
-
     // Cert-pin rotation slot. Populated async by renderAgentCertPinRotation()
     // after the main inventory renders — it queries the fleet-wide pin summary
     // separately so a slow query doesn't block the rest of the card.
@@ -414,7 +404,6 @@
       cleanupLine +
       serverUrlRow +
       autoUpgradeRow +
-      autoBuildRow +
       certPinRotationSlot +
       codeSigningSlot;
 
@@ -454,21 +443,6 @@
         api.serverSettings.agentAutoUpgradeSettingSet(autoUpgradeToggle.checked).catch(function (err) {
           showToast("Failed to save setting: " + err.message, "error");
           autoUpgradeToggle.checked = !autoUpgradeToggle.checked;
-        });
-      });
-    }
-
-    var autoBuildToggle = document.getElementById("agent-auto-build");
-    if (autoBuildToggle) {
-      api.serverSettings.agentAutoBuildGet().then(function (s) {
-        autoBuildToggle.checked = !!(s && s.enabled);
-      }).catch(function () {
-        autoBuildToggle.disabled = true;
-      });
-      autoBuildToggle.addEventListener("change", function () {
-        api.serverSettings.agentAutoBuildSet(autoBuildToggle.checked).catch(function (err) {
-          showToast("Failed to save setting: " + err.message, "error");
-          autoBuildToggle.checked = !autoBuildToggle.checked;
         });
       });
     }

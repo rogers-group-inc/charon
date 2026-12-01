@@ -63,6 +63,12 @@ export const BULK_POOL = 5;
 export const DEPLOY_CODE_TTL_MINUTES = 10;
 /** Setting holding the operator's agent server-URL override. */
 export const AGENT_SERVER_URL_SETTING_KEY = "agent.serverUrlOverride";
+/**
+ * `{ enabled: boolean }` — when true, a build that publishes a new manifest
+ * also starts upgradeAllOutdated() (agentBuildService → runBuild). Default OFF:
+ * a fleet-wide upgrade is human-initiated unless an operator opts in.
+ */
+export const AGENT_AUTO_UPGRADE_SETTING_KEY = "agent.autoUpgradeOnNewBuild";
 
 const INSTALL_TIMEOUT_MS = 180_000;
 const SHORT_TIMEOUT_MS = 30_000;
@@ -87,6 +93,15 @@ export async function inferAgentServerUrl(): Promise<string | null> {
     if (ok) return ok;
     if (typeof v === "string" && v.trim()) logger.warn("Ignoring the stored agent server-URL override: it is not a plain http(s) URL");
   } catch { /* fall through to the derived URL */ }
+  return deriveAgentServerUrl();
+}
+
+/**
+ * The URL used when no override is stored: CHARON_PUBLIC_URL, else the served
+ * certificate's name. The Charon Agent card shows it as the "would be" default
+ * beside an override.
+ */
+export async function deriveAgentServerUrl(): Promise<string | null> {
   const fromEnv = normalizeAgentServerUrl(process.env.CHARON_PUBLIC_URL);
   if (fromEnv) return fromEnv;
   try {
@@ -291,6 +306,51 @@ export async function listDeployments() {
   });
   // invitationCodeId is internal plumbing; never return it.
   return rows.map(({ invitationCodeId: _code, ...r }) => r);
+}
+
+export interface InstalledSummary {
+  currentVersion: string | null;
+  /** Deployment count per status. */
+  byStatus: Record<string, number>;
+  /** Installed agents (active + upgrade_failed) not on the manifest version. */
+  outdated: number;
+  // The Charon Agent card's fleet line (polaris's field names):
+  totalActive: number;
+  upgrading: number;
+  upgradeFailed: number;
+  outOfDate: number;
+  /** Installed agents per reported version ("unknown" when none recorded). */
+  byVersion: Record<string, number>;
+}
+
+/**
+ * Counts for the Charon Agent card's fleet line. Two grouped counts, never a
+ * row scan — at 2000 deployments this is two index-friendly aggregates, and
+ * the card polls it every few seconds while an upgrade runs.
+ */
+export async function installedSummary(): Promise<InstalledSummary> {
+  const manifest = getManifest();
+  const [statusRows, versionRows] = await Promise.all([
+    prisma.agentDeployment.groupBy({ by: ["status"], _count: { _all: true } }),
+    prisma.agentDeployment.groupBy({ by: ["agentVersion"], where: { status: { in: [...UPGRADEABLE_STATUSES] } }, _count: { _all: true } }),
+  ]);
+  const byStatus: Record<string, number> = Object.fromEntries(statusRows.map((r) => [r.status, r._count._all]));
+  const byVersion: Record<string, number> = {};
+  let outdated = 0;
+  for (const r of versionRows) {
+    byVersion[r.agentVersion ?? "unknown"] = r._count._all;
+    if (manifest && r.agentVersion !== manifest.version) outdated += r._count._all;
+  }
+  return {
+    currentVersion: manifest?.version ?? null,
+    byStatus,
+    outdated,
+    totalActive: (byStatus.active ?? 0) + (byStatus.upgrade_failed ?? 0) + (byStatus.upgrading ?? 0),
+    upgrading: byStatus.upgrading ?? 0,
+    upgradeFailed: byStatus.upgrade_failed ?? 0,
+    outOfDate: outdated,
+    byVersion,
+  };
 }
 
 export async function getDeployment(id: string) {

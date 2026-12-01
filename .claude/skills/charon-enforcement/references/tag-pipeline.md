@@ -32,10 +32,19 @@ device facts changed, directory sync, tag/source edit (fleet-wide), manual `/tag
 | `device_managed_by` | `deviceFacts.managedBy` contains the ref; `none` matches a host with no manager detected |
 | `device_directory_group` / `device_directory_ou` | the device's computer object (DirectoryObject kind `device`, matched by short hostname) is in the group / under the OU |
 | `device_manual` | the ref is this endpoint's id (an operator's explicit assignment) |
+| `device_arc_tag` | the endpoint's Azure Arc record carries the Azure tag: `key=value` (key case-insensitive, value exact) or `key` alone (any value) |
+| `device_arc_resource_group` | the endpoint's Azure Arc record sits in that resource group (case-insensitive) |
 
 The device sources need no bound user — they are what tells one server from another. All but
 `device_manual` rest on what the agent reports (business rule 16). The directory lookup runs
-only when some enabled tag has a directory device source.
+only when some enabled tag has a directory or Arc device source, and it is one query for
+both (`tagService → gatherDeviceDirectory()`).
+
+The Arc record is the mirrored Arc machine (DirectoryObject kind `device`,
+`attributes.source = "azurearc"`) whose name equals the endpoint's short hostname. Exactly one
+must match: two Arc machines with one name match nothing, so one machine's Azure tags are
+never applied to another. An Arc record is never read as a computer object, and a computer
+object never as an Arc record.
 
 Each effective tag carries `reasons[]` — the audit breadcrumb stored on EndpointTag.
 

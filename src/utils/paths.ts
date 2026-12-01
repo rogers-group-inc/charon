@@ -14,6 +14,7 @@
  *   .setup-complete
  *   data/backups/
  *   data/agents/          agent binaries the server built (per version) + manifest
+ *   data/signing/         an uploaded code-signing keystore (owner-only; never served)
  *   public/uploads/       branding logo, etc.
  */
 
@@ -36,3 +37,14 @@ export const UPLOADS_DIR = resolve(STATE_DIR, "public", "uploads");
 // data/agents/<version>/ and data/agents/manifest.json names the files —
 // with their SHA-256 — that may be served and deployed.
 export const AGENT_DIST_DIR = resolve(STATE_DIR, "data", "agents");
+
+/**
+ * Where an uploaded code-signing keystore is stored (agentSigningService →
+ * MANAGED_KEYSTORE_PATH). Deliberately NOT under UPLOADS_DIR: that directory
+ * is served at /uploads/<file>, so a keystore placed there would be
+ * downloadable by anyone who could guess the name. This directory is never
+ * mounted by any static handler. Under STATE_DIR so it survives in-app
+ * updates and container recreation like backups and agent binaries do.
+ * (Ported from polaris.)
+ */
+export const SIGNING_DIR = resolve(STATE_DIR, "data", "signing");

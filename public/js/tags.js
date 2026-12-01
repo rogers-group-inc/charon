@@ -44,6 +44,8 @@
       case "device_managed_by": return s.ref === "none" ? "unmanaged" : "managed by " + s.ref;
       case "device_directory_group": return "device group: " + s.ref;
       case "device_directory_ou": return "device OU: " + s.ref;
+      case "device_arc_tag": return "Arc tag: " + s.ref;
+      case "device_arc_resource_group": return "Arc resource group: " + s.ref;
       case "device_manual": return "endpoint: " + (endpointNames[s.ref] || String(s.ref).slice(0, 8));
       default: return s.kind.replace("directory_", "user ") + ": " + s.ref;
     }
@@ -115,6 +117,8 @@
     device_os: ["Operating system", "linux, windows or darwin — or a pattern on the OS name, such as AlmaLinux 9* or Windows Server*."],
     device_directory_group: ["Group (DN)", "Tags endpoints whose computer object in the directory is a member."],
     device_directory_ou: ["OU distinguished name", "Tags endpoints whose computer object sits under this OU."],
+    device_arc_tag: ["Azure tag (key=value)", "Tags endpoints whose Azure Arc machine carries this Azure tag. Enter key=value, or the key alone for any value. Keys are not case-sensitive; values are. The endpoint is matched to its Arc machine by the hostname it reports."],
+    device_arc_resource_group: ["Resource group", "Tags endpoints whose Azure Arc machine sits in this resource group. Not case-sensitive. The endpoint is matched to its Arc machine by the hostname it reports."],
   };
 
   function syncSrcFields() {

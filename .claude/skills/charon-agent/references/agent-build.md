@@ -26,6 +26,19 @@ There are no OS packages (no msi / deb / rpm).
 Integrations → Agents → Charon Agent card → Build (`public/js/agent-build.js`). Routes under
 `/server-settings/agents/build*`, `serverSettingsSystem` read / write.
 
+**The card** is polaris's Agent card, ported whole (`public/js/agent-build.js` is polaris's
+file with the edits Charon forces; `agent-cards.js` only mounts the shell). One copy of each
+pane, in polaris's order: binaries table (Platform / Size / Built / Present) → Build button +
+toolchain line → fleet line (`n on v… · n out-of-date · n failed`) with **Upgrade all** →
+**Installed agents** slide-in (per-host Upgrade / Reinstall / Remove / Force, over
+`/agent-deployments/:id/*`) → old versions + **Clean up** → **Server URL stamped into
+agent.conf** → the **auto-upgrade** switch → **Cert pin
+rotation** (enrollment-pinning.md) → **Code signing (internal CA)**. Each control is hidden or
+disabled by the key its own route checks (the `_can*` helpers at the top of the file);
+`tests/unit/agentCardWiring.test.ts` renders the card in a vm and pins the order, the wording
+polaris uses and the gates. Not carried over from polaris: the host link into an asset panel
+(Charon has none) and the Linux privilege-tier column (Charon installs one tier).
+
 1. Preconditions, each a 409 with a full sentence: the agent source is present
    (`getAgentSourceDir()`; `CHARON_AGENT_SRC_DIR` when set is the only place looked), Go is
    installed and at least `GO_MINIMUM` (= the `go` line of `agent/go.mod`; `check:versions`
@@ -34,7 +47,14 @@ Integrations → Agents → Charon Agent card → Build (`public/js/agent-build.
    ./cmd/charon-agent` (linux / darwin / windows × amd64 / arm64), into a private
    `data/agents/.build-<id>/`.
 3. Optional Windows code signing (`agentSigningService`, jsign; off by default, fail-open —
-   a signing failure ships unsigned binaries and raises a warning Event + alert).
+   a signing failure ships unsigned binaries and raises a warning Event + alert). The keystore
+   is either a path the operator typed or one **uploaded** on the card
+   (`POST /server-settings/agents/signing/keystore`, multipart, 256 KB cap →
+   `agentSigningService → installKeystore()`): written owner-only under
+   `src/utils/paths.ts → SIGNING_DIR` (`data/signing/codesign.pfx`, never web-served), opened
+   with the supplied password and required to hold a private key BEFORE it replaces the
+   installed keystore, then the config is pointed at it with the password sealed. The card
+   shows the installed certificate (subject, issuer, expiry, SHA-256) via `keystoreCertInfo()`.
 4. SHA-256 per file, files renamed into `data/agents/<version>/`, then `manifest.json` swapped
    atomically. A failed or cancelled build publishes nothing and leaves the previous manifest.
 5. Old versions are pruned: kept are the manifest version, every version a live
@@ -47,6 +67,18 @@ boot failure.
 **Auto-build** (`src/jobs/autoBuildAgents.ts`, leader-only, one shot 60 s after acquiring the
 lock): skipped when there is no source, the manifest is already at `agent/VERSION`, or Setting
 `agent.autoBuildOnVersionMismatch` is off; a missing / too-old Go writes a warning Event.
+
+**Auto-upgrade** (ported from polaris; Setting `agent.autoUpgradeOnNewBuild`, **default off**):
+after a build has swapped the manifest — never after a failed or cancelled one —
+`agentBuildService → runBuild()` starts `agentDeployService → upgradeAllOutdated()` as
+`system:auto-upgrade-on-new-build` and writes Event `agent.upgrade_all_auto_kickoff` naming how
+many agents started. It is fire-and-forget and inherits upgrade-all's bounds (one `updateMany`,
+then `BULK_POOL` = 5 hosts at a time — 2000 agents is hours, never 2000 sessions). Turning it
+on is a standing upgrade-all, so `PUT /server-settings/agents/auto-upgrade-setting` carries
+upgrade-all's chained gate (`serverSettingsSystem` write + `endpoints` fullwrite). With
+auto-build also on, an in-app update that moves `agent/VERSION` rebuilds AND upgrades the fleet
+with no further click — that is what the switch means; leave it off for human-initiated
+upgrades.
 
 **Toolchain:** the production `Dockerfile` copies Go from a `golang:1.26-trixie` stage and
 ships the `agent/` source (and pre-downloads the modules); `deploy/install-rhel.sh` installs
@@ -114,7 +146,14 @@ reachable; `src/services/sshOffboardingScript.ts` generates the matching offboar
 (`GET /server-settings/agents/windows-ssh/script?kind=offboarding`), which remove only what
 carries the onboarding marker. Intune publishing ships the Windows onboarding pair as an
 UNASSIGNED Remediation. These deliver the onboarding script, never the agent — the agent is
-always installed by the push above. Azure Arc publishing is not ported yet.
+always installed by the push above. Azure Arc is the second vehicle (`arcPublishService`, opt-in per Azure Arc integration through
+`allowRunCommand`): the card's Azure Arc block lists the integration's machines, the operator
+ticks the ones to onboard (nothing is preselected; at most 200 a run), and Charon sends each
+the script for its own OS through Arc Run Command. Unlike an Intune Remediation a run command
+executes as root / SYSTEM the moment it is created, so the selection is the review step. It
+delivers the onboarding script only — the agent is still installed by the push above. The
+Azure side needs a role carrying `Microsoft.HybridCompute/machines/runCommands/write` (and
+`/read` to see the outcome) on top of Reader.
 
 ## Not verified
 

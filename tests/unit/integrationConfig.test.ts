@@ -45,6 +45,33 @@ describe("integration config secrets", () => {
     expect(() => writeConfig("fortimanager", stored, { useProxy: true, fortigateApiToken: SECRET_MASK })).toThrow(/"useProxy" was changed/);
   });
 
+  it("Azure Arc: the client secret is sealed and masked, and follows its tenant and app registration", () => {
+    const stored = writeConfig("azurearc", null, { tenantId: "tenant-a", clientId: "client-a", clientSecret: "arc-secret", allowRunCommand: false });
+    expect(stored.tenantId).toBe("tenant-a");
+    expect(isEncryptedEnvelope(stored.clientSecret as string)).toBe(true);
+    expect(JSON.stringify(stored)).not.toContain("arc-secret");
+    expect(readConfigMasked("azurearc", stored).clientSecret).toBe(SECRET_MASK);
+    expect(decryptConfig("azurearc", stored).clientSecret).toBe("arc-secret");
+
+    // An ordinary edit keeps the stored secret...
+    const edited = writeConfig("azurearc", stored, { tenantId: "tenant-a", clientId: "client-a", clientSecret: SECRET_MASK, allowRunCommand: true });
+    expect(edited.allowRunCommand).toBe(true);
+    expect(decryptConfig("azurearc", edited).clientSecret).toBe("arc-secret");
+    // ...but re-pointing the tenant or the app registration does not (rule 11a):
+    // the secret would be posted to a token endpoint the editor chose.
+    expect(() => writeConfig("azurearc", stored, { tenantId: "tenant-evil", clientSecret: SECRET_MASK })).toThrow(/"tenantId" was changed/);
+    expect(() => writeConfig("azurearc", stored, { clientId: "client-evil", clientSecret: "" })).toThrow(/"clientId" was changed/);
+    const moved = writeConfig("azurearc", stored, { tenantId: "tenant-b", clientSecret: "new-secret" });
+    expect(decryptConfig("azurearc", moved).clientSecret).toBe("new-secret");
+  });
+
+  it("Entra ID follows the same tenant / client rule", () => {
+    const stored = writeConfig("entraid", null, { tenantId: "tenant-a", clientId: "client-a", clientSecret: "s3cr3t" });
+    expect(() => writeConfig("entraid", stored, { tenantId: "tenant-evil", clientId: "client-a", clientSecret: SECRET_MASK })).toThrow(/"tenantId" was changed/);
+    // Case and surrounding space are not a move.
+    expect(decryptConfig("entraid", writeConfig("entraid", stored, { tenantId: " TENANT-A ", clientId: "client-a", clientSecret: SECRET_MASK })).clientSecret).toBe("s3cr3t");
+  });
+
   it("round-trips a secret through decrypt", () => {
     const stored = writeConfig("activedirectory", null, { bindDn: "cn=svc", bindPassword: "p@ss" });
     expect(decryptConfig("activedirectory", stored).bindPassword).toBe("p@ss");

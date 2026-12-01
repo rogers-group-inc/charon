@@ -54,7 +54,7 @@ src/
 │           ├── apiTokens.ts      # api-docs; apiTokensRouter (/api-tokens)
 │           ├── ha.ts             # haRouter (/ha); haEnrollRouter (/ha/enroll, PUBLIC)
 │           ├── agentUserBinding.ts # /server-settings/agents/user-binding: login vs os-user binding (authentication key)
-│           └── agents.ts         # /server-settings/agents/*: SSH Deployment (windows-ssh), Intune publish, pinned SSH keys / TLS certs, server URL, installed, upgrade-all
+│           └── agents.ts         # /server-settings/agents/*: SSH Deployment (windows-ssh), Intune publish, pinned SSH keys / TLS certs, server URL, installed, upgrade-all, auto-upgrade-setting, build, signing (+ keystore upload)
 ├── services/                 # see references/services/*.md — one entry per file
 │   ├── crypto/identity:      apiTokenService, agentTokenService, authService, verificationService, eventService
 │   ├── operators/auth:       userService, roleService, groupMappingService, sessionRevocationService, passwordPolicyService,
@@ -65,6 +65,7 @@ src/
 │   ├── integrations:         httpClient, integrationConfig, integrationService, integrationHealthService,
 │   │                         fortimanagerService, fmgWorker, fmgActivityService, fortigateService,
 │   │                         activeDirectoryService, ldapClient, entraIdService, directoryTypes,
+│   │                         azureArcService (Azure Arc machines over Azure Resource Manager; copied from polaris),
 │   │                         discoveryRunState (DiscoveryRun live state)
 │   ├── discovery/            directoryDiscovery (trigger / runDiscovery / mirror write / guarded sweep)
 │   ├── outbound trust:       sshHostKeyService (SshHostKey TOFU), tlsCertPinService (TlsCertPin TOFU)
@@ -73,11 +74,12 @@ src/
 │   │                         agentHeartbeatService, agentStateService (GET /agents/state), agentLoginService (browser sign-in),
 │   │                         osUserBindingService (Setting agent.userBinding)
 │   ├── agent deploy:         agentDeployService (push install / upgrade / uninstall lifecycle), agentInstallScripts,
-│   │                         agentBuildService (in-app Go build + manifest), agentSigningService (optional Windows signing),
+│   │                         agentBuildService (in-app Go build + manifest), agentSigningService (optional Windows signing + the uploaded keystore),
 │   │                         sshOffboardingScript
 │   │                         (the scripts + preseed, pure), windowsSshOnboardingService + sshOnboardingScript
 │   │                         (SSH Deployment card: deployment keypair, onboarding scripts), intunePublishService
-│   │                         (publish the onboarding pair to Intune, unassigned),
+│   │                         (publish the onboarding pair to Intune, unassigned), arcPublishService
+│   │                         (run the onboarding script on chosen Azure Arc machines via Run Command),
 │   │                         agentChannelService (agent WS sessions, refresh-config / refresh-state / revoke over NOTIFY)
 │   ├── infra:                leaderElection, certInfo, nginxRenderer, nginxApplyService, backupService, capacityService,
 │   │                         updateService, agentDistService
@@ -115,7 +117,7 @@ src/
 │   ├── webauthnChallenge.ts  # in-flight passkey ceremonies (single-use, 5 min, process-local)
 │   ├── webauthnRp.ts         # WebAuthn relying party from the request (secure context, hostname, override)
 │   ├── version.ts            # major.minor + git commit count (CHARON_BUILD_COMMIT_COUNT)
-│   ├── paths.ts              # STATE_DIR, ENV_FILE, SETUP_COMPLETE_MARKER, BACKUP_DIR, UPLOADS_DIR, AGENT_DIST_DIR
+│   ├── paths.ts              # STATE_DIR, ENV_FILE, SETUP_COMPLETE_MARKER, BACKUP_DIR, UPLOADS_DIR, AGENT_DIST_DIR, SIGNING_DIR (uploaded signing keystore; never web-served)
 │   ├── metricsServer.ts      # metrics-only listener for enforcer/worker
 │   ├── envFile.ts            # set/replace one key in the runtime .env (token generate, advisor stage)
 │   ├── deploymentContext.ts  # runtimeIsContainer(), hasSystemd(), DB connection mode — cached heuristics
@@ -146,7 +148,10 @@ src/
 │   ├── safeRegex.ts          # operator regexes on re2js (moved from services/credentials/)
 │   ├── fortiosRequestGate.ts # per-FortiGate request pacing + 401 pause (FortiOS API-key lockout)
 │   ├── fortiosEnvelope.ts    # FortiOS response envelope parsing (system status, HA peers)
-│   ├── entraClientCredentials.ts # the client-credentials token request shape (Graph)
+│   ├── entraClientCredentials.ts # the client-credentials token request shape (Graph, Azure Resource Manager)
+│   ├── concurrency.ts        # mapWithConcurrency / mapSettledWithConcurrency: bounded parallel map (polaris)
+│   ├── num.ts                # toNonNegativeInt / toFiniteOrNull / parseFiniteOrNull (polaris)
+│   ├── sleep.ts              # sleep(ms, signal?) — abort resolves early, never rejects (polaris)
 │   ├── graphThrottle.ts      # throttleDelayMs(): Retry-After / quota-reset → backoff ms (polaris azureArcService)
 │   ├── mac.ts                # MAC normalization (polaris)
 │   ├── agentServerUrl.ts     # the script-safe agent server URL allowlist (polaris)

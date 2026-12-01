@@ -467,6 +467,34 @@ async function doRun(state: BuildState, stagingDir: string): Promise<void> {
       logger.warn({ err }, "Post-build prune failed");
     }
   })();
+
+  // Auto-upgrade (opt-in, default OFF; ported from polaris). Reached only after
+  // the manifest swap above — a failed or cancelled build never gets here, so
+  // an upgrade can only ever target bytes that were actually published.
+  // Fire-and-forget: the build's "complete" must not wait on the fleet.
+  //
+  // Scale: upgradeAllOutdated() selects ids + versions only, flips the outdated
+  // rows to "upgrading" in ONE updateMany, then runs them BULK_POOL (5) at a
+  // time. 100 agents ≈ 20 rounds; 2000 agents ≈ 400 rounds, i.e. hours, never
+  // 2000 concurrent SSH / WinRM sessions. A second build during that window
+  // re-enters here, but rows already "upgrading" are not selected again.
+  void (async () => {
+    try {
+      const { AGENT_AUTO_UPGRADE_SETTING_KEY, upgradeAllOutdated } = await import("./agentDeployService.js");
+      const row = await prisma.setting.findUnique({ where: { key: AGENT_AUTO_UPGRADE_SETTING_KEY } });
+      if ((row?.value as { enabled?: unknown } | null)?.enabled !== true) return;
+      const r = await upgradeAllOutdated("system:auto-upgrade-on-new-build");
+      await logEvent({
+        level: r.started > 0 ? "warning" : "info",
+        action: "agent.upgrade_all_auto_kickoff", actor: "system:auto-upgrade-on-new-build",
+        resourceType: "agent-build", resourceId: state.buildId, resourceName: state.version,
+        message: `Auto-upgrade after build v${state.version}: ${r.started} agent(s) started, ${r.current} already current`,
+        details: { buildId: state.buildId, targetVersion: r.targetVersion, started: r.started, current: r.current, builtBy: state.actor },
+      });
+    } catch (err) {
+      logger.warn({ err }, "Post-build auto-upgrade failed to start");
+    }
+  })();
 }
 
 // ─── Windows binary signing (optional) ────────────────────────────────
@@ -624,7 +652,7 @@ export interface InventoryResult {
   manifest: AgentManifest | null;
   /** True when the manifest version differs from agent/VERSION. */
   stale: boolean;
-  files: Array<{ platform: string; arch: string; filename: string; present: boolean; sizeBytes?: number; sha256?: string }>;
+  files: Array<{ platform: string; arch: string; filename: string; present: boolean; sizeBytes?: number; /** ISO mtime of the published file ("Built"). */ mtime?: string; sha256?: string }>;
   /** Version directories other than the manifest's. */
   oldVersions: Array<{ version: string; bytes: number }>;
   signing: { enabled: boolean; ok: boolean; error?: string; lastFailure: { at: string; version: string; error: string } | null };
@@ -652,14 +680,16 @@ export async function getInventory(): Promise<InventoryResult> {
   for (const { os, arch } of BUILD_PLATFORMS) {
     const filename = buildOutputName(os, arch);
     const entry = manifest?.files.find((f) => f.filename === filename);
-    let present = false, sizeBytes: number | undefined;
+    let present = false, sizeBytes: number | undefined, mtime: string | undefined;
     if (manifest && entry) {
       try {
-        sizeBytes = (await stat(resolvePath(AGENT_DIST_DIR, manifest.version, filename))).size;
+        const st = await stat(resolvePath(AGENT_DIST_DIR, manifest.version, filename));
+        sizeBytes = st.size;
+        mtime = st.mtime.toISOString();
         present = true;
       } catch { /* listed but missing */ }
     }
-    files.push({ platform: os, arch, filename, present, sizeBytes, sha256: entry?.sha256 });
+    files.push({ platform: os, arch, filename, present, sizeBytes, mtime, sha256: entry?.sha256 });
   }
 
   const oldVersions: InventoryResult["oldVersions"] = [];

@@ -65,6 +65,11 @@ enum TagSourceKind {
   device_directory_group // ref: a directory group the device's computer object belongs to
   device_directory_ou // ref: an OU DN the device's computer object sits under
   device_manual // ref: an Endpoint id, assigned by an operator
+
+  // Fed by the Azure Arc mirror: the VALUE comes from Azure, though the
+  // endpoint is still joined to its Arc record by the hostname it reports.
+  device_arc_tag // ref: "key=value" (or "key" = has the tag) on the machine's Azure resource
+  device_arc_resource_group // ref: the Azure resource group the machine sits in
 }
 
 /// Where a directory object came from.

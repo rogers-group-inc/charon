@@ -53,11 +53,18 @@ export interface DeviceContext {
   facts: DeviceFacts;
   /** The device's computer object in the directory mirror, when one matches. */
   directory: { dn: string | null; memberOf: string[] } | null;
+  /**
+   * The device's Azure Arc record (a mirrored `device` row whose
+   * `attributes.source` is "azurearc"), when EXACTLY one matches. Two Arc
+   * machines with one name is ambiguous, and ambiguity matches nothing.
+   */
+  arc: { resourceGroup: string; tags: Record<string, string> } | null;
 }
 
 export const DEVICE_SOURCE_KINDS = [
   "device_hostname", "device_os", "device_kind", "device_managed_by",
   "device_directory_group", "device_directory_ou", "device_manual",
+  "device_arc_tag", "device_arc_resource_group",
 ] as const;
 export type DeviceSourceKind = (typeof DEVICE_SOURCE_KINDS)[number];
 export const USER_SOURCE_KINDS = ["directory_group", "directory_ou", "custom_group", "posture"] as const;
@@ -123,7 +130,31 @@ export function matchDeviceSource(kind: DeviceSourceKind, ref: string, d: Device
       return d.directory?.dn && d.directory.dn.toLowerCase().endsWith(ref.toLowerCase()) ? `device OU ${ref}` : null;
     case "device_manual":
       return d.endpointId === ref ? "assigned manually" : null;
+    // The two Arc sources are stronger than the agent-asserted ones in ONE
+    // respect and not in another. The tag and the resource group are what
+    // AZURE says about the machine — an administrator on the host cannot edit
+    // them. But the endpoint is still JOINED to that Arc record by the
+    // hostname its agent reports, so a host that reports another machine's
+    // name matches that machine's Arc record. Business rule 16.
+    case "device_arc_tag": {
+      if (!d.arc) return null;
+      const { key, value } = splitArcTagRef(ref);
+      // Azure tag NAMES are case-insensitive; tag VALUES are case-sensitive.
+      for (const [k, v] of Object.entries(d.arc.tags)) {
+        if (k.toLowerCase() !== key.toLowerCase()) continue;
+        if (value === null || v === value) return `Arc tag ${value === null ? key : `${key}=${value}`}`;
+      }
+      return null;
+    }
+    case "device_arc_resource_group":
+      return d.arc && d.arc.resourceGroup.toLowerCase() === ref.toLowerCase() ? `Arc resource group ${ref}` : null;
   }
+}
+
+/** "key=value" → both; "key" alone → value null ("has this tag, any value"). */
+export function splitArcTagRef(ref: string): { key: string; value: string | null } {
+  const eq = ref.indexOf("=");
+  return eq < 0 ? { key: ref.trim(), value: null } : { key: ref.slice(0, eq).trim(), value: ref.slice(eq + 1) };
 }
 
 /**
@@ -147,6 +178,21 @@ export function normalizeSourceRef(kind: string, ref: string): string {
       return r;
     case "device_managed_by":
       if (r !== "none" && !(MANAGED_BY_VALUES as readonly string[]).includes(r)) throw new AppError(400, `Managed-by is one of ${[...MANAGED_BY_VALUES, "none"].join(", ")}`);
+      return r;
+    case "device_arc_tag": {
+      // Azure's own limits: a tag name is at most 512 characters and may not
+      // contain <>%&\?/ ; a value is at most 256. Control characters never.
+      const { key, value } = splitArcTagRef(r);
+      if (!key || key.length > 512 || /[<>%&\\?\/\u0000-\u001f]/.test(key)) throw new AppError(400, "An Arc tag source is key=value (or a key alone) — the key may not be empty or contain < > % & \\ ? /");
+      if (value !== null && (value.length > 256 || /[\u0000-\u001f]/.test(value))) throw new AppError(400, "An Arc tag value is at most 256 printable characters");
+      // The key is trimmed; the value is kept exactly as typed after the "="
+      // (values are compared case-sensitively, as Azure stores them).
+      return value === null ? key : `${key}=${value}`;
+    }
+    case "device_arc_resource_group":
+      // Azure resource group names: letters, digits, underscore, hyphen,
+      // period, parentheses; at most 90 characters; no trailing period.
+      if (r.length > 90 || !/^[\p{L}\p{N}_().-]+$/u.test(r) || r.endsWith(".")) throw new AppError(400, "That is not an Azure resource group name");
       return r;
     case "posture":
       if (!["compliant", "noncompliant", "unknown"].includes(r)) throw new AppError(400, "Posture state is compliant, noncompliant or unknown");
@@ -181,28 +227,53 @@ async function gatherFacts(endpoint: { boundUserKey: string | null; postureState
   return facts;
 }
 
+/** `attributes.source` on a mirrored Azure Arc machine (directoryDiscovery → arcDeviceObject). */
+const ARC_DEVICE_SOURCE = "azurearc";
+
 /**
- * The device's computer object in the directory mirror, matched by short
- * hostname (AD computer name / Entra device display name). Two integrations
- * mirroring the same machine both count: their group memberships are merged.
+ * The device's records in the directory mirror, matched by short hostname
+ * (AD computer name / Entra device display name / Arc machine name) in ONE
+ * query. Returns both views:
+ *
+ *   directory  the computer object(s). Two integrations mirroring the same
+ *              machine both count: their group memberships are merged.
+ *   arc        the Azure Arc record — only when exactly ONE Arc row carries
+ *              the name. Merging two would hand a host the Azure tags of a
+ *              different machine that merely shares its name.
  */
-async function gatherDeviceDirectory(hostname: string | null): Promise<DeviceContext["directory"]> {
+async function gatherDeviceDirectory(hostname: string | null): Promise<Pick<DeviceContext, "directory" | "arc">> {
+  const none = { directory: null, arc: null };
   const short = shortHostname(hostname);
-  if (!short) return null;
+  if (!short) return none;
   const rows = await prisma.directoryObject.findMany({
     where: { kind: "device", name: { equals: short, mode: "insensitive" } },
     select: { name: true, identifier: true, attributes: true, parentOu: true },
-    take: 5,
+    take: 10,
   });
-  if (!rows.length) return null;
+  if (!rows.length) return none;
   const memberOf = new Set<string>();
   let dn: string | null = null;
+  let sawComputerObject = false;
+  const arcRows: Array<{ resourceGroup: string; tags: Record<string, string> }> = [];
   for (const r of rows) {
-    const mo = ((r.attributes ?? {}) as Record<string, unknown>).memberOf;
+    const attrs = (r.attributes ?? {}) as Record<string, unknown>;
+    if (attrs.source === ARC_DEVICE_SOURCE) {
+      const tags: Record<string, string> = {};
+      if (attrs.tags && typeof attrs.tags === "object" && !Array.isArray(attrs.tags)) {
+        for (const [k, v] of Object.entries(attrs.tags as Record<string, unknown>)) if (typeof v === "string") tags[k] = v;
+      }
+      arcRows.push({ resourceGroup: typeof attrs.resourceGroup === "string" ? attrs.resourceGroup : "", tags });
+      continue; // an Arc record is not a directory computer object
+    }
+    sawComputerObject = true;
+    const mo = attrs.memberOf;
     if (Array.isArray(mo)) for (const g of mo) memberOf.add(String(g));
     dn = dn ?? (r.identifier && r.identifier.includes("=") ? r.identifier : r.parentOu ? `cn=${r.name},${r.parentOu}` : null);
   }
-  return { dn, memberOf: [...memberOf] };
+  return {
+    directory: sawComputerObject ? { dn, memberOf: [...memberOf] } : null,
+    arc: arcRows.length === 1 ? arcRows[0] : null,
+  };
 }
 
 /** Compute the set of tags an endpoint currently holds, with reasons. */
@@ -219,7 +290,7 @@ export async function computeEffectiveTags(endpointId: string): Promise<Effectiv
   for (const t of tags) {
     for (const s of t.sources) {
       if (s.kind === "custom_group" && s.customGroupId) customGroupIds.add(s.customGroupId);
-      if (s.kind === "device_directory_group" || s.kind === "device_directory_ou") needsDeviceDirectory = true;
+      if (s.kind === "device_directory_group" || s.kind === "device_directory_ou" || s.kind === "device_arc_tag" || s.kind === "device_arc_resource_group") needsDeviceDirectory = true;
     }
   }
   const customGroupMembers = new Map<string, Set<string>>();
@@ -231,8 +302,8 @@ export async function computeEffectiveTags(endpointId: string): Promise<Effectiv
     osPlatform: endpoint.osPlatform,
     osVersion: endpoint.osVersion,
     facts: parseDeviceFacts(endpoint.deviceFacts),
-    // The lookup only runs when some tag actually has a directory device source.
-    directory: needsDeviceDirectory ? await gatherDeviceDirectory(endpoint.hostname) : null,
+    // The lookup only runs when some tag actually has a directory / Arc source.
+    ...(needsDeviceDirectory ? await gatherDeviceDirectory(endpoint.hostname) : { directory: null, arc: null }),
   };
 
   const result: EffectiveTag[] = [];

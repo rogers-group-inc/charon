@@ -5,14 +5,17 @@
  *
  *   windows-ssh            the SSH Deployment card: onboarding config, the
  *                          deployment keypair, the onboarding scripts
- *   script-publish/*       publish the Windows onboarding pair to Intune
+ *   script-publish/*       publish the Windows onboarding pair to Intune; run
+ *                          the onboarding script on chosen Azure Arc machines
  *   ssh-host-keys          pinned SSH host keys (TOFU, business rule 11)
  *   tls-cert-pins          pinned TLS certificates + "trust the new one"
  *   server-url             the URL a deployed agent calls back to
  *   installed(-summary)    push-deployed agents + versions vs the manifest
  *   upgrade-all            upgrade every outdated push-deployed agent
  *   build/*, prune         build the agent binaries on this server
- *   signing, auto-build    optional Windows code signing; the auto-build switch
+ *   signing(/keystore)     optional Windows code signing; keystore upload
+ *   auto-build             the auto-build switch
+ *   auto-upgrade-setting   upgrade the fleet after each published build (off)
  *
  * Mounted BEFORE the blanket /server-settings gate (src/api/router.ts); every
  * route declares its own requirePermission. Routes that act on hosts or a
@@ -21,6 +24,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
+import multer from "multer";
 import { requirePermission } from "../../middleware/permissions.js";
 import { adminActionLimiter } from "../../middleware/rateLimits.js";
 import { AppError } from "../../../utils/errors.js";
@@ -85,13 +89,61 @@ router.get("/agents/windows-ssh/script", requirePermission("serverSettingsSystem
   } catch (err) { next(err); }
 });
 
-// ─── Script publishing (Intune) ─────────────────────────────────────────────
+// ─── Script publishing (SSH Deployment card → Publish pane) ──────────
+//
+// Pushes the generated onboarding scripts to a delivery vehicle instead of the
+// operator downloading and uploading them by hand. Each vehicle is opt-in on
+// its own integration, because each needs an additional vendor-side permission
+// grant that the read-only discovery credential deliberately does not have.
 
 router.get("/agents/script-publish/targets", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
   try {
-    const { listPublishTargets } = await import("../../../services/intunePublishService.js");
-    // `arc` stays in the shape (empty) so the ported card renders; Charon has no Azure Arc.
-    res.json({ intune: await listPublishTargets(), arc: [] });
+    const [{ listPublishTargets: intune }, { listPublishTargets: arc }] = await Promise.all([
+      import("../../../services/intunePublishService.js"),
+      import("../../../services/arcPublishService.js"),
+    ]);
+    const [intuneTargets, arcTargets] = await Promise.all([intune(), arc()]);
+    res.json({ intune: intuneTargets, arc: arcTargets });
+  } catch (err) { next(err); }
+});
+
+// Arc machine roster for the picker. READ-ONLY — nothing executes here, so it
+// sits at the read gate; the dispatch below is what carries the write gate.
+router.get("/agents/script-publish/arc/machines", requirePermission("serverSettingsSystem", "read"), async (req, res, next) => {
+  try {
+    const integrationId = z.string().uuid().parse(req.query.integrationId);
+    const { listMachines } = await import("../../../services/arcPublishService.js");
+    res.json({ machines: await listMachines(integrationId) });
+  } catch (err) { next(err); }
+});
+
+// EXECUTES the onboarding script as root / SYSTEM on the named machines. Same
+// chained fullwrite gate as the Intune publish, and deliberately takes an
+// explicit armIds list — there is no "all machines" affordance, because target
+// selection IS the review gate on a vehicle with no unassigned state.
+router.post(
+  "/agents/script-publish/arc",
+  requirePermission("serverSettingsSystem", "write"),
+  requirePermission("integrations", "fullwrite"),
+  adminActionLimiter,
+  async (req, res, next) => {
+    try {
+      const { integrationId, armIds } = z.object({
+        integrationId: z.string().uuid(),
+        armIds: z.array(z.string().min(1)).max(10_000).min(1),
+      }).parse(req.body ?? {});
+      const { runOnboardingOnMachines } = await import("../../../services/arcPublishService.js");
+      res.json(await runOnboardingOnMachines(integrationId, armIds, actorOf(req)));
+    } catch (err) { next(err); }
+  },
+);
+
+router.get("/agents/script-publish/arc/result", requirePermission("serverSettingsSystem", "read"), async (req, res, next) => {
+  try {
+    const integrationId = z.string().uuid().parse(req.query.integrationId);
+    const armId = z.string().min(1).parse(req.query.armId);
+    const { getMachineResult } = await import("../../../services/arcPublishService.js");
+    res.json({ result: await getMachineResult(integrationId, armId) });
   } catch (err) { next(err); }
 });
 
@@ -167,10 +219,12 @@ router.delete("/agents/tls-cert-pins/:id", requirePermission("serverSettingsSyst
 router.get("/agents/server-url", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
   try {
     const { prisma } = await import("../../../db.js");
-    const { inferAgentServerUrl, AGENT_SERVER_URL_SETTING_KEY } = await import("../../../services/agentDeployService.js");
+    const { inferAgentServerUrl, deriveAgentServerUrl, AGENT_SERVER_URL_SETTING_KEY } = await import("../../../services/agentDeployService.js");
     const row = await prisma.setting.findUnique({ where: { key: AGENT_SERVER_URL_SETTING_KEY } });
     const override = (row?.value as { url?: string } | null)?.url ?? null;
-    res.json({ override, effective: await inferAgentServerUrl() });
+    // `derived` is what the URL would be without the override (the card's hint).
+    const [effective, derived] = await Promise.all([inferAgentServerUrl(), deriveAgentServerUrl()]);
+    res.json({ override, effective, derived });
   } catch (err) { next(err); }
 });
 
@@ -186,22 +240,16 @@ router.put("/agents/server-url", requirePermission("serverSettingsSystem", "writ
 
 router.get("/agents/installed-summary", requirePermission("endpoints", "read"), async (_req, res, next) => {
   try {
-    const { prisma } = await import("../../../db.js");
-    const { getManifest } = await import("../../../services/agentDistService.js");
-    const manifest = getManifest();
-    const rows = await prisma.agentDeployment.groupBy({ by: ["status"], _count: { _all: true } });
-    const byStatus = Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
-    const outdated = manifest
-      ? await prisma.agentDeployment.count({ where: { status: { in: ["active", "upgrade_failed"] }, NOT: { agentVersion: manifest.version } } })
-      : 0;
-    res.json({ currentVersion: manifest?.version ?? null, byStatus, outdated });
+    const { installedSummary } = await import("../../../services/agentDeployService.js");
+    res.json(await installedSummary());
   } catch (err) { next(err); }
 });
 
 router.get("/agents/installed", requirePermission("endpoints", "read"), async (_req, res, next) => {
   try {
     const { listDeployments } = await import("../../../services/agentDeployService.js");
-    res.json({ agents: await listDeployments() });
+    const { getManifest } = await import("../../../services/agentDistService.js");
+    res.json({ agents: await listDeployments(), currentVersion: getManifest()?.version ?? null });
   } catch (err) { next(err); }
 });
 
@@ -216,6 +264,39 @@ router.post(
     try {
       const { upgradeAllOutdated } = await import("../../../services/agentDeployService.js");
       res.status(202).json(await upgradeAllOutdated(actorOf(req)));
+    } catch (err) { next(err); }
+  },
+);
+
+// Auto-upgrade after a published build (agentBuildService → runBuild). Default
+// OFF. Turning it on is a standing "upgrade all", so the PUT carries the same
+// chained gate as the upgrade-all button itself.
+router.get("/agents/auto-upgrade-setting", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
+  try {
+    const { prisma } = await import("../../../db.js");
+    const { AGENT_AUTO_UPGRADE_SETTING_KEY } = await import("../../../services/agentDeployService.js");
+    const row = await prisma.setting.findUnique({ where: { key: AGENT_AUTO_UPGRADE_SETTING_KEY } });
+    res.json({ enabled: (row?.value as { enabled?: unknown } | null)?.enabled === true });
+  } catch (err) { next(err); }
+});
+
+router.put(
+  "/agents/auto-upgrade-setting",
+  requirePermission("serverSettingsSystem", "write"),
+  requirePermission("endpoints", "fullwrite"),
+  adminActionLimiter,
+  async (req, res, next) => {
+    try {
+      const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(req.body ?? {});
+      const { prisma } = await import("../../../db.js");
+      const { AGENT_AUTO_UPGRADE_SETTING_KEY } = await import("../../../services/agentDeployService.js");
+      const { logEvent } = await import("../../../services/eventService.js");
+      await prisma.setting.upsert({ where: { key: AGENT_AUTO_UPGRADE_SETTING_KEY }, create: { key: AGENT_AUTO_UPGRADE_SETTING_KEY, value: { enabled } }, update: { value: { enabled } } });
+      await logEvent({
+        level: "warning", action: "agent.auto_upgrade_setting.changed", actor: actorOf(req), resourceType: "setting", resourceName: AGENT_AUTO_UPGRADE_SETTING_KEY,
+        message: `Agent auto-upgrade on new build ${enabled ? "enabled" : "disabled"}`, details: { enabled },
+      });
+      res.json({ enabled });
     } catch (err) { next(err); }
   },
 );
@@ -316,11 +397,85 @@ const SigningSchema = z.object({
 
 router.get("/agents/signing", requirePermission("serverSettingsSystem", "read"), async (_req, res, next) => {
   try {
-    const { getSigningConfigMasked, signingAvailability, getSigningAlert } = await import("../../../services/agentSigningService.js");
+    const { getSigningConfigMasked, getSigningConfigRaw, signingAvailability, getSigningAlert, keystoreCertInfo, MANAGED_KEYSTORE_PATH } = await import("../../../services/agentSigningService.js");
     const [config, availability, alert] = await Promise.all([getSigningConfigMasked(), signingAvailability(), getSigningAlert()]);
-    // jarPath is a server filesystem path the UI has no use for.
-    const { jarPath, ...avail } = availability;
-    res.json({ config, availability: { ...avail, jarFound: !!jarPath }, lastFailure: alert.failure });
+    // Certificate details for display — only worth a keytool spawn when a
+    // keystore is actually there. Never throws: null just hides the block.
+    const certInfo = availability.keystoreOk ? await keystoreCertInfo(await getSigningConfigRaw()) : null;
+    // jarPath is shown (read-only) so an operator can see WHICH jar signs; it
+    // is resolved on the server (CHARON_JSIGN_JAR / tools/jsign.jar) and is
+    // deliberately not settable here — SigningSchema is strict and has no such
+    // field, so no request can point `java -jar` at another file.
+    res.json({
+      config,
+      availability: { ...availability, jarFound: !!availability.jarPath },
+      lastFailure: alert.failure,
+      certInfo,
+      keystoreManaged: config.keystorePath === MANAGED_KEYSTORE_PATH,
+      managedKeystorePath: MANAGED_KEYSTORE_PATH,
+    });
+  } catch (err) { next(err); }
+});
+
+// Keystore upload. Memory storage, small cap: a code-signing PKCS#12 is a few
+// KB (a chain makes it tens), and the bytes must be validated BEFORE anything
+// replaces the working keystore — installKeystore() does that. The password
+// travels in the multipart body, never the query string, and is never logged
+// or echoed. Not under /uploads: the keystore lands in SIGNING_DIR, which no
+// static handler serves.
+const keystoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 256 * 1024, files: 1, fields: 4 } });
+
+router.post(
+  "/agents/signing/keystore",
+  requirePermission("serverSettingsSystem", "write"),
+  adminActionLimiter,
+  (req, res, next) => {
+    // A multer refusal is the operator's mistake, not a server fault.
+    keystoreUpload.single("file")(req, res, (err: unknown) => {
+      if (err instanceof multer.MulterError) {
+        return next(new AppError(err.code === "LIMIT_FILE_SIZE" ? 413 : 400,
+          err.code === "LIMIT_FILE_SIZE" ? "The keystore is too large — 256 KB maximum" : `Upload rejected: ${err.message}`));
+      }
+      next(err);
+    });
+  },
+  async (req, res, next) => {
+    try {
+      if (!req.file) throw new AppError(400, "Choose a PKCS#12 keystore (.pfx / .p12) to upload");
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      if (password.length > 1024) throw new AppError(400, "The keystore password is too long");
+      const { installKeystore, getSigningConfigMasked, signingAvailability } = await import("../../../services/agentSigningService.js");
+      const { logEvent } = await import("../../../services/eventService.js");
+      const result = await installKeystore(req.file.buffer, password);
+      // The certificate's identity is public and belongs in the audit trail;
+      // the password never does.
+      await logEvent({
+        level: "warning", action: "agent.signing.keystore_uploaded", actor: actorOf(req), resourceType: "setting", resourceName: "agent.codeSigning",
+        message: `Code-signing keystore uploaded${result.verified ? "" : " (unverified — keytool unavailable)"}`,
+        details: {
+          verified: result.verified, bytes: req.file.size,
+          subject: result.info?.subject, issuer: result.info?.issuer, validUntil: result.info?.validUntil ?? result.info?.validUntilRaw,
+          fingerprintSha256: result.info?.fingerprintSha256, aliases: result.info?.aliases,
+        },
+      });
+      const [config, availability] = await Promise.all([getSigningConfigMasked(), signingAvailability()]);
+      res.json({ ...result, config, availability: { ...availability, jarFound: !!availability.jarPath } });
+    } catch (err) { next(err); }
+  },
+);
+
+router.delete("/agents/signing/keystore", requirePermission("serverSettingsSystem", "write"), adminActionLimiter, async (req, res, next) => {
+  try {
+    const { removeManagedKeystore, getSigningConfigMasked, signingAvailability } = await import("../../../services/agentSigningService.js");
+    const { logEvent } = await import("../../../services/eventService.js");
+    const { removed } = await removeManagedKeystore();
+    await logEvent({
+      level: "warning", action: "agent.signing.keystore_removed", actor: actorOf(req), resourceType: "setting", resourceName: "agent.codeSigning",
+      message: removed ? "Uploaded code-signing keystore removed" : "Uploaded code-signing keystore removal requested — none was stored",
+      details: { removed },
+    });
+    const [config, availability] = await Promise.all([getSigningConfigMasked(), signingAvailability()]);
+    res.json({ removed, config, availability: { ...availability, jarFound: !!availability.jarPath } });
   } catch (err) { next(err); }
 });
 

@@ -7,6 +7,9 @@
 *.crt
 *.p12
 *.pfx
+# The uploaded code-signing keystore (src/utils/paths.ts → SIGNING_DIR) on a
+# git-checkout install. Anchored: only this directory.
+/data/signing/
 # The runtime state directory (CHARON_STATE_DIR) at the repo root only — an
 # unanchored `state/` also swallowed the agent's Go package agent/internal/state.
 /state/

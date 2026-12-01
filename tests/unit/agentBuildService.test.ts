@@ -29,11 +29,19 @@ const h = vi.hoisted(() => {
     events: [] as any[],
     groupBy: vi.fn(async () => [] as Array<{ agentVersion: string | null }>),
     signing: { enabled: false },
+    autoUpgrade: null as unknown,
+    upgradeAll: vi.fn(async (_actor: string) => ({ started: 3, current: 1, targetVersion: "0.2.0" })),
   };
 });
 
 vi.mock("../../src/utils/paths.js", () => ({ STATE_DIR: h.root, AGENT_DIST_DIR: h.dist }));
-vi.mock("../../src/db.js", () => ({ prisma: { agentDeployment: { groupBy: h.groupBy }, setting: { findUnique: vi.fn(async () => null) } } }));
+vi.mock("../../src/db.js", () => ({
+  prisma: {
+    agentDeployment: { groupBy: h.groupBy },
+    setting: { findUnique: vi.fn(async ({ where }: any) => (where.key === "agent.autoUpgradeOnNewBuild" && h.autoUpgrade !== null ? { value: h.autoUpgrade } : null)) },
+  },
+}));
+vi.mock("../../src/services/agentDeployService.js", () => ({ AGENT_AUTO_UPGRADE_SETTING_KEY: "agent.autoUpgradeOnNewBuild", upgradeAllOutdated: h.upgradeAll }));
 vi.mock("../../src/services/eventService.js", () => ({ logEvent: vi.fn(async (e: any) => { h.events.push(e); }) }));
 vi.mock("../../src/services/agentSigningService.js", () => ({
   getSigningConfigRaw: vi.fn(async () => ({ enabled: h.signing.enabled, keystorePath: "", keystorePassword: "", alias: "", tsaUrl: "" })),
@@ -95,6 +103,8 @@ function reset(version: string | null = "0.2.0") {
   h.calls.length = 0;
   h.events.length = 0;
   h.signing.enabled = false;
+  h.autoUpgrade = null;
+  h.upgradeAll.mockClear();
   h.groupBy.mockReset();
   h.groupBy.mockResolvedValue([]);
   __resetBuildStateForTests();
@@ -270,6 +280,51 @@ describe("a build", () => {
   });
 });
 
+describe("auto-upgrade after a build", () => {
+  it("is off by default: a published build starts no upgrade", async () => {
+    expect((await waitForBuild((await startBuild({ actor: "alice" })).buildId)).phase).toBe("complete");
+    expect(h.upgradeAll).not.toHaveBeenCalled();
+    expect(h.events.map((e) => e.action)).not.toContain("agent.upgrade_all_auto_kickoff");
+  });
+
+  it("only an explicit true enables it", async () => {
+    for (const v of [{ enabled: false }, { enabled: "true" }, {}, "yes"]) {
+      reset();
+      h.autoUpgrade = v;
+      await waitForBuild((await startBuild({ actor: "alice" })).buildId);
+      expect(h.upgradeAll, JSON.stringify(v)).not.toHaveBeenCalled();
+    }
+  });
+
+  it("when on, a published build starts upgrade-all as the system actor and audits how many agents started", async () => {
+    h.autoUpgrade = { enabled: true };
+    const { buildId } = await startBuild({ actor: "alice" });
+    await waitForBuild(buildId);
+    expect(h.upgradeAll).toHaveBeenCalledTimes(1);
+    expect(h.upgradeAll).toHaveBeenCalledWith("system:auto-upgrade-on-new-build");
+    const ev = h.events.find((e) => e.action === "agent.upgrade_all_auto_kickoff");
+    expect(ev).toMatchObject({ level: "warning", actor: "system:auto-upgrade-on-new-build", resourceId: buildId });
+    expect(ev.message).toContain("3 agent(s) started");
+    expect(ev.details).toMatchObject({ started: 3, current: 1, targetVersion: "0.2.0", builtBy: "alice" });
+    // It runs after the manifest swap, never before.
+    const actions = h.events.map((e) => e.action);
+    expect(actions.indexOf("agent.upgrade_all_auto_kickoff")).toBeGreaterThan(actions.indexOf("agent.build.completed"));
+  });
+
+  it("a build that published nothing starts no upgrade", async () => {
+    h.autoUpgrade = { enabled: true };
+    h.failOn = "linux-amd64";
+    expect((await waitForBuild((await startBuild({ actor: "alice" })).buildId)).phase).toBe("failed");
+    expect(h.upgradeAll).not.toHaveBeenCalled();
+  });
+
+  it("a failure to start the upgrade does not fail the build", async () => {
+    h.autoUpgrade = { enabled: true };
+    h.upgradeAll.mockRejectedValueOnce(new Error("no manifest"));
+    expect((await waitForBuild((await startBuild({ actor: "alice" })).buildId)).phase).toBe("complete");
+  });
+});
+
 describe("inventory", () => {
   it("says plainly when Go is absent, and that nothing can be built", async () => {
     h.goVersion = null;
@@ -294,6 +349,8 @@ describe("inventory", () => {
     expect(inv.stale).toBe(true);
     expect(inv.manifest?.version).toBe("0.2.0");
     expect(inv.files.every((f) => f.present && /^[0-9a-f]{64}$/.test(f.sha256 ?? ""))).toBe(true);
+    // "Built" on the card: each published file's mtime, as an ISO string.
+    expect(inv.files.every((f) => typeof f.mtime === "string" && !Number.isNaN(Date.parse(f.mtime)))).toBe(true);
     expect(inv.oldVersions).toEqual([{ version: "0.1.9", bytes: 3 }]);
   });
 });

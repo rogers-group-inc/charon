@@ -11,9 +11,11 @@
  *                    the caller resubmits the mask/empty (so editing a non-secret
  *                    field never wipes the token) — but ONLY while the secret's
  *                    destination is unchanged (utils/secretDestination.ts,
- *                    ported from polaris): changing the host, port, TLS mode or
- *                    FortiManager's direct-mode leg requires re-entering the
- *                    secret, so an edit can never redirect a stored token.
+ *                    ported from polaris): changing the host, port, TLS mode,
+ *                    FortiManager's direct-mode leg, or — for the Microsoft
+ *                    identity types (Entra ID, Azure Arc) — the tenant or the
+ *                    client id requires re-entering the secret, so an edit can
+ *                    never redirect a stored secret.
  *   readConfigMasked() — project for the API: replace each secret with the mask.
  *   decryptConfig()    — decrypt for actual use by the integration service.
  */
@@ -21,7 +23,7 @@
 import { encryptSecret, decryptSecret, isEncryptedEnvelope, isMaskedValue, SECRET_MASK } from "../utils/crypto.js";
 import { restoreStoredSecrets } from "../utils/secretDestination.js";
 
-export type IntegrationType = "fortimanager" | "fortigate" | "activedirectory" | "entraid";
+export type IntegrationType = "fortimanager" | "fortigate" | "activedirectory" | "entraid" | "azurearc";
 
 // Which config fields are secrets, per integration type.
 export const SECRET_FIELDS: Record<IntegrationType, readonly string[]> = {
@@ -29,6 +31,7 @@ export const SECRET_FIELDS: Record<IntegrationType, readonly string[]> = {
   fortigate: ["apiToken"],
   activedirectory: ["bindPassword"],
   entraid: ["clientSecret"],
+  azurearc: ["clientSecret"],
 };
 
 export function secretFieldsFor(type: string): readonly string[] {

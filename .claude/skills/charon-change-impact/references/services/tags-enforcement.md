@@ -24,6 +24,9 @@ enforcement via the enforcement-sync payload.
 - EndpointTag is the materialized truth; always reconcile after a trigger rather than mutating
   it directly.
 - The `charon-` Fortinet prefix is never stored on a Tag name (rule 1).
+- The Azure Arc sources (`device_arc_tag`, `device_arc_resource_group`) read the endpoint's
+  mirrored Arc record in the same single lookup as the computer object
+  (`gatherDeviceDirectory()`); two Arc records with one name match nothing.
 - Device sources trust what the agent reports, except `device_manual` (rule 16); a user's
   directory group never tags through a device source or the reverse.
 - The device directory lookup runs only when an enabled tag has a directory device source.

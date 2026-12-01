@@ -177,7 +177,10 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    (`agentHeartbeatService → recordHeartbeat()`, `endpoint.hostname_changed`); refs are
    validated when added (`normalizeSourceRef()` — a hostname pattern that matches every host
    is refused); patterns are globs matched without a regex (`utils/wildcard.ts`); the
-   directory computer object is matched by name only; and a change to any fact reconciles, so
+   directory computer object is matched by name only (and so is the Azure Arc record behind
+   `device_arc_tag` / `device_arc_resource_group`: the value is Azure's, the join is the
+   reported hostname, and two Arc records with one name match nothing); and a change to any
+   fact reconciles, so
    a tag never outlives the fact that granted it. Where a host must not be able to talk its
    way into a tag, use `device_manual`. Leans on rules 14, 15.
    → [narrative-16.md#rule-16](narrative-16.md#rule-16)

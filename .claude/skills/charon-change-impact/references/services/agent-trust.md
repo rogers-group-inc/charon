@@ -124,26 +124,33 @@ a manifest of the wrong shape is treated as absent; only a file with a `sha256` 
 agentInstallService orchestration): create (bulk, BULK_POOL = 5 at a time), install, retry /
 reinstall, upgrade, upgrade-all, uninstall, delete; the per-run single-use invitation code; the
 agent server-URL resolution and its override Setting (`agent.serverUrlOverride`); the
-enrollment hook.
+enrollment hook; the fleet counts behind the Charon Agent card; the key of the auto-upgrade
+Setting (`agent.autoUpgradeOnNewBuild`, read by `agentBuildService`).
 **Public API:** `createDeployments`, `listDeployments`, `getDeployment`, `retryDeployment`,
 `startUpgrade`, `upgradeAllOutdated`, `startUninstall`, `deleteDeployment`,
-`markDeploymentEnrolled`, `inferAgentServerUrl`, `setAgentServerUrlOverride`,
-`__setDeployTransportsForTests`, `BULK_POOL`, `DEPLOY_CODE_TTL_MINUTES`,
-`AGENT_SERVER_URL_SETTING_KEY`, `UPGRADEABLE_STATUSES`; types `DeployTransports`, `HostFacts`.
+`markDeploymentEnrolled`, `inferAgentServerUrl`, `deriveAgentServerUrl`,
+`setAgentServerUrlOverride`, `installedSummary`, `__setDeployTransportsForTests`, `BULK_POOL`,
+`DEPLOY_CODE_TTL_MINUTES`, `AGENT_SERVER_URL_SETTING_KEY`, `AGENT_AUTO_UPGRADE_SETTING_KEY`,
+`UPGRADEABLE_STATUSES`; types `DeployTransports`, `HostFacts`, `InstalledSummary`.
 **Cross-service deps:** `credentials/credentialService → getCredential()` (ssh / winrm
 credentials, secrets opened server-side only); `agentDistService`; `certPinService →
 getAgentCertPins()`; `invitationCodeService → issueCode()`; `agentTokenService →
 revokeBearer()`; `agentInstallScripts`; `utils/remoteExec`, `utils/remoteStaging`,
 `utils/winrm`, `utils/agentServerUrl`; `webServerService → getHttpsInfo()` (URL fallback).
 **Used by:** `src/api/routes/agentDeploy.ts`, `src/api/routes/settings/agents.ts`,
-`agentEnrollmentService → enroll()` (`markDeploymentEnrolled`).
+`agentEnrollmentService → enroll()` (`markDeploymentEnrolled`), `agentBuildService → runBuild()`
+(the opt-in post-build `upgradeAllOutdated()`, imported lazily).
 **Invariants:** rule 12 — fullwrite-gated routes, pinned transports (rule 11), manifest SHA-256
 required, re-checked on the server before upload and verified on the host, a root /
 SYSTEM-only `agent.conf` carrying the code, one fresh code per install
 (`maxUses: 1`, 10 min), uninstall revokes the bearer. Runs are detached and bounded.
-`invitationCodeId` is never returned by `listDeployments`.
+`invitationCodeId` is never returned by `listDeployments`. `installedSummary()` is two grouped
+counts, never a row scan — the card polls it every 2.5 s while an upgrade runs.
 **When changing this:** `tests/integration/agentDeploy.test.ts` (fake transports; needs a
-`*_test` DB); a new status → the UI badges and `UPGRADEABLE_STATUSES` / the busy list.
+`*_test` DB); a new status → the UI badges and `UPGRADEABLE_STATUSES` / the busy list, and
+`installedSummary()`'s `totalActive`; a renamed `installedSummary` / `listDeployments` field →
+`public/js/agent-build.js` (`_renderInstalledSummaryHTML`, `_normAgent`) and
+`tests/unit/agentCardWiring.test.ts`.
 
 ---
 
@@ -225,6 +232,30 @@ getOnboardingScript()`, Prisma `Integration`.
 
 ---
 
+## services/arcPublishService.ts
+
+**What it owns:** running the SSH onboarding script on Azure Arc machines through Run Command
+(ported from polaris) — the Arc twin of `intunePublishService`, shaped differently because a
+run command EXECUTES on creation: the review gate is the operator's explicit machine list.
+**Public API:** `listPublishTargets`, `listMachines`, `runOnboardingOnMachines`,
+`getMachineResult`; `ARC_RUN_COMMAND_NAME` (`charon-ssh-onboarding`),
+`MAX_TARGETS_PER_DISPATCH` (200).
+**Cross-service deps:** `azureArcService → listRunCommandTargets()` / `dispatchRunCommand()` /
+`readRunCommandResult()`, `integrationConfig → decryptConfig()`, `windowsSshOnboardingService →
+getOnboardingScript()`, `eventService → logEvent()`; Prisma `Integration` (read), `Endpoint`
+(read — the picker's Agent column, one query for the roster).
+**Used by:** `src/api/routes/settings/agents.ts` (dispatch: chained `integrations` fullwrite).
+**Invariants:** refuses unless the integration is `azurearc` with `allowRunCommand === true`;
+takes explicit ARM ids only, at most 200, each machine once; ids are resolved against the LIVE
+roster, never trusted from the request; writes ONE warning Event
+(`arc.run_command_executed`) per batch with the per-machine roll-up and never the script body;
+the Agent column is a hostname match for display — nothing is dispatched or skipped on it
+(rule 16).
+**When changing this:** `tests/unit/arcPublish.test.ts`, `arcPublishService.test.ts`,
+`arcPublishRoutes.test.ts`.
+
+---
+
 ## services/agentChannelService.ts
 
 **What it owns:** the agent WebSocket session map for THIS process (ported from polaris, keyed
@@ -297,20 +328,26 @@ agent omits is left as it was; `lastSeenIp` is always the request's source addre
 
 **What it owns:** building the Go agent on the server — preconditions (source present, Go
 installed and new enough), the serial six-target build, hashing, the atomic manifest swap, the
-build queue and its in-memory state, version pruning.
+build queue and its in-memory state, version pruning, and the opt-in post-build auto-upgrade
+kickoff.
 **Public API:** `startBuild`, `cancelBuild`, `getBuild`, `getCurrentBuildAndQueue`,
 `getInventory`, `pruneOldAgentVersions`, `keepLastN`, `goAvailable`, `evaluateGoVersion`,
 `parseGoVersion`, `compareVersions`, `getAgentVersion`, `getAgentSourceDir`, `buildOutputName`,
 `BUILD_PLATFORMS`, `GO_MINIMUM`, `__resetBuildStateForTests`; types `BuildState`,
 `GoAvailability`, `StartBuildResult`, `InventoryResult`, `PruneResult`.
 **Cross-service deps:** `agentSigningService → signFile()`; `agentDistService`;
-`eventService → logEvent()` (`agent.build.*`, `agent.versions.pruned`); spawns `go`.
+`agentDeployService → upgradeAllOutdated()` + `AGENT_AUTO_UPGRADE_SETTING_KEY` (lazy import,
+only after a published build, only when the Setting is exactly `{ enabled: true }`);
+`eventService → logEvent()` (`agent.build.*`, `agent.versions.pruned`,
+`agent.upgrade_all_auto_kickoff`); spawns `go`.
 **Used by:** `src/api/routes/settings/agents.ts` (`/agents/build*`, `/agents/prune`),
 `src/jobs/autoBuildAgents.ts`.
 **Invariants:** a failed or cancelled build publishes nothing; the manifest digest is computed
 from the bytes that will be served (after signing); `GO_MINIMUM` equals the `go` line of
 `agent/go.mod` (`check:versions` family `go`); a host without Go degrades to a stated
-refusal, never a crash; pruning never removes a version a live deployment reports.
+refusal, never a crash; pruning never removes a version a live deployment reports; the
+auto-upgrade is default off, runs after the manifest swap only, never fails the build, and is
+bounded by `BULK_POOL`.
 **When changing this:** `tests/unit/agentBuildService.test.ts`; build state is per process —
 do not assume another node sees it.
 
@@ -319,25 +356,37 @@ do not assume another node sees it.
 ## services/agentSigningService.ts
 
 **What it owns:** optional code signing of the Windows agent binaries with jsign, its Setting
-(`agent.codeSigning`, password sealed) and the last-failure alert.
+(`agent.codeSigning`, password sealed), the last-failure alert, and the operator-uploaded
+("managed") keystore under `src/utils/paths.ts → SIGNING_DIR`.
 **Public API:** `getSigningConfigMasked`, `getSigningConfigRaw`, `updateSigningConfig`,
 `mergeSigningConfig`, `maskSigningConfig`, `normalizeTsaUrl`, `signFile`, `testSigningSetup`,
 `signingAvailability`, `isSigningConfigured`, `resolveJsignJar`, `jsignJarCandidates`,
 `buildJsignArgs`, `scrubSecrets`, `recordSigningFailure`, `clearSigningFailure`,
 `getSigningAlert`, `parseKeytoolAliases`, `parseJavaHome`, `isKeytoolMissing`, `aliasAdvisory`,
+`installKeystore`, `removeManagedKeystore`, `keystoreCertInfo`, `parseKeytoolCertInfo`,
+`looksLikePkcs12`, `MANAGED_KEYSTORE_PATH`,
 `AGENT_SIGNING_SETTING_KEY`, `SIGNING_FAILURE_SETTING_KEY`, `SIGNING_PASSWORD_ENV`,
 `DEFAULT_TSA_URL`, `JSIGN_JAR_CANDIDATES`, `SigningCancelledError`; types
 `AgentSigningConfig`, `MaskedSigningConfig`, `SigningFailure`, `SigningAvailability`,
-`SigningProcessSlot`.
+`SigningProcessSlot`, `KeystoreCertInfo`, `InstallKeystoreResult`.
 **Cross-service deps:** `src/utils/settingSecret.ts` (sealed password);
+`src/utils/privateFiles.ts → ensurePrivateDir()`; `src/utils/paths.ts → SIGNING_DIR`;
 `eventService → logEvent()`; spawns `java` / `keytool`.
 **Used by:** `agentBuildService`, `src/api/routes/settings/agents.ts` (`/agents/signing*`).
 **Invariants:** off by default and fail-open (an unsigned build still ships, loudly); the
 keystore password reaches the child process only through `CHARON_SIGNING_PASSWORD`, never
 argv, and is scrubbed from captured output; the jar path is never settable from the UI (fixed
 candidates or `CHARON_JSIGN_JAR`); a stored password is refused when the keystore path changes
-in the same save (rule 3b's shape).
-**When changing this:** `tests/unit/agentSigningService.test.ts`.
+in the same save (rule 3b's shape). An uploaded keystore is validated on a temp file in the
+same directory (opens with the supplied password, holds a private key) BEFORE it replaces the
+installed one — a refused upload changes neither the file nor the config; it is stored
+owner-only (directory 0700, file 0400) outside every static mount; an upload always carries its
+own password (never the stored one); `removeManagedKeystore()` touches only
+`MANAGED_KEYSTORE_PATH` and clears the config only when it points there. The Events
+(`agent.signing.keystore_uploaded` / `_removed`) are the route's and never carry the password.
+**When changing this:** `tests/unit/agentSigningService.test.ts`,
+`tests/unit/agentSigningKeystore.test.ts` (fake keytool, temp state dir),
+`tests/unit/agentBuildRoutes.test.ts`.
 
 ---
 

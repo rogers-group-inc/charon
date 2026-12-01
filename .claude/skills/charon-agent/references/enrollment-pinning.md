@@ -20,6 +20,15 @@ SHA-256 (`webServerService.ts → certFacts()`; `certPinService.ts → normalize
 Server Settings → Web Server → Rotate certificate (all steps `serverSettingsSystem` fullwrite,
 each logs an Event):
 
+The **Cert pin rotation** pane of the Charon Agent card (Integrations → Agents,
+`public/js/agent-build.js → renderAgentCertPinRotation()`, polaris's pane) is the unguided
+view of steps 2 and 4 only: the per-pin uptake table with **Retire**, and **Generate** (fills
+the served certificate's pin from `GET /server-settings/https`) / **Stage**. It calls the same
+three `cert-pins` routes and adds no logic of its own — the dialog below stays the guided path
+and the only place a certificate is swapped. The card writes pins the way polaris does,
+`sha256:<64 hex>`; the server stores bare hex and `settings/webServer.ts → parsePin()` accepts
+both. "Compute it from a local .pem file" hashes in the browser; the file is not uploaded.
+
 1. **Preflight** — `POST /server-settings/proxy/cert/preflight` (multipart cert + key):
    `validateCertKeyPair()` (parses, not expired, key matches the cert) and reports the new pin.
    The PEMs are echoed back and held in the dialog, not stored.

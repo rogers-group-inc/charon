@@ -47,6 +47,16 @@ describe("movedDestinationKey", () => {
     expect(movedDestinationKey(stored, incoming as Record<string, unknown>)).toBe(key);
   });
 
+  it("reports a moved Microsoft tenant or app registration (Entra ID, Azure Arc)", () => {
+    // No host to move: what decides where a client secret is posted is the
+    // tenant's token endpoint and the client id it is presented for.
+    const ms = { tenantId: "11111111-1111-1111-1111-111111111111", clientId: "22222222-2222-2222-2222-222222222222", clientSecret: "s" };
+    expect(movedDestinationKey(ms, { tenantId: "33333333-3333-3333-3333-333333333333" })).toBe("tenantId");
+    expect(movedDestinationKey(ms, { clientId: "33333333-3333-3333-3333-333333333333" })).toBe("clientId");
+    expect(movedDestinationKey(ms, { tenantId: ms.tenantId.toUpperCase(), clientId: ` ${ms.clientId} ` })).toBeNull();
+    expect(movedDestinationKey(ms, { allowRunCommand: true })).toBeNull();
+  });
+
   it("reports a workload integration dropping TLS", () => {
     expect(movedDestinationKey({ host: "nas", useTls: true }, { host: "nas", useTls: false })).toBe("useTls");
   });

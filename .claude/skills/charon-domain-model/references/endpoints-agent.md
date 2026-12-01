@@ -16,7 +16,12 @@
   enum. `currentIp` / `currentMac` feed Fortinet dynamic address-group membership (`currentIp`
   is the address the agent reports, else the one its request came from; `lastSeenIp` is always
   the latter). `hostEnforcementMode` (`monitor` | `enforce`, default `monitor`) is the
-  host-firewall twin of `Integration.enforcementMode`; nothing sets it to `enforce` yet.
+  host-firewall twin of `Integration.enforcementMode`, set only by
+  `hostEnforcementService → setHostEnforcementMode()` (`enforcement` fullwrite; business rule
+  17). `hostEnforcementReport` / `hostEnforcementReportAt` hold what the agent last said it
+  did (`{ revision, mode, status, backend, rules, sets, elements, detail }`, status
+  monitoring | applied | rolled_back | error | unsupported | held) — the agent's own account,
+  never fed back into policy.
   `deviceFacts` is `{ kind, domain, managedBy[] }` as the agent reports it (server /
   workstation; the directory domain; intune / ad / satellite / arc) — read through
   `tagService → parseDeviceFacts()`, feeding the device_* tag sources; like `hostname` it is an
@@ -128,6 +133,11 @@ model Endpoint {
 
   /// Host-firewall enforcement for this endpoint (micro-segmentation).
   hostEnforcementMode HostEnforcementMode @default(monitor) @map("host_enforcement_mode")
+  /// What the agent last said it did with its policies: `{ revision, mode,
+  /// status, backend, rules, sets, elements, detail }` — status is monitoring |
+  /// applied | rolled_back | error | unsupported | held. Agent-reported.
+  hostEnforcementReport   Json      @default("{}") @map("host_enforcement_report")
+  hostEnforcementReportAt DateTime? @map("host_enforcement_report_at")
 
   // Posture: raw telemetry blob + the evaluated state.
   posture      Json         @default("{}") // OS/patch, disk encryption, AV/EDR, firewall, ...

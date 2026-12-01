@@ -8,7 +8,8 @@
  *       POST /heartbeat    — liveness + current IP/MAC/OS users; marks the endpoint online
  *       POST /posture      — posture blob → PostureState; reconcile on change
  *       GET  /config       — cert pins + active auth mode (agent self-config)
- *       GET  /state        — this endpoint's tags + policies + mode (ETag / 304)
+ *       GET  /state        — this endpoint's tags + policies + mode + peer sets (ETag / 304)
+ *       POST /enforcement  — what the agent did with its policies (host firewall)
  *       POST /login        — bind {user ↔ device ↔ IP} with local credentials (+ TOTP)
  *       POST /login/start  — begin the browser sign-in (any auth mode)
  *       POST /login/poll   — has the browser sign-in been confirmed
@@ -33,6 +34,7 @@ import { startLogin, pollLogin } from "../../services/agentLoginService.js";
 import { publishStateRefresh } from "../../services/agentChannelService.js";
 import { MAX_OS_USERS } from "../../services/osUserBindingService.js";
 import { MANAGED_BY_VALUES } from "../../services/tagService.js";
+import { ENFORCEMENT_STATUSES, recordEnforcementReport, schedulePeerRefreshForEndpoint } from "../../services/hostEnforcementService.js";
 import { requireAgentBearer } from "../middleware/auth.js";
 import { agentLoginLimiter } from "../middleware/rateLimits.js";
 import { enqueueReconcile } from "../../jobs/tagReconcileJob.js";
@@ -74,6 +76,19 @@ const heartbeatSchema = z.object({
 
 const postureSchema = z.object({ posture: z.record(z.string(), z.unknown()) });
 
+// What the agent did with its segmentation policies (business rule 17). The
+// detail is the agent's own text: capped here, stored, never interpreted.
+const enforcementSchema = z.object({
+  revision: z.string().min(1).max(64),
+  mode: z.enum(["monitor", "enforce"]),
+  status: z.enum(ENFORCEMENT_STATUSES),
+  backend: z.string().max(32).optional(),
+  rules: z.number().int().min(0).max(1_000_000).optional(),
+  sets: z.number().int().min(0).max(1_000_000).optional(),
+  elements: z.number().int().min(0).max(100_000_000).optional(),
+  detail: z.string().max(500).optional(),
+});
+
 const loginSchema = z.object({
   username: z.string().min(1).max(256),
   password: z.string().max(1024).optional(),
@@ -113,6 +128,8 @@ agentsRouter.post("/heartbeat", async (req, res, next) => {
     // Either change moves the endpoint's tags: who is bound, or what the
     // device is (hostname, OS, facts — the device_* tag sources).
     if (result.bindingChanged || result.factsChanged) await bindingChanged(req.agent!.endpointId);
+    // Its address is an element of other hosts' peer sets.
+    if (result.ipChanged) await schedulePeerRefreshForEndpoint(req.agent!.endpointId);
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
@@ -145,6 +162,13 @@ agentsRouter.get("/state", async (req, res, next) => {
     res.set("ETag", `"${state.revision}"`);
     if (revisionMatches(req.get("if-none-match"), state.revision)) return res.status(304).end();
     res.json(state);
+  } catch (err) { next(err); }
+});
+
+agentsRouter.post("/enforcement", async (req, res, next) => {
+  try {
+    await recordEnforcementReport(req.agent!.endpointId, enforcementSchema.parse(req.body));
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 

@@ -20,6 +20,7 @@
       <div class="page-header">
         <h2>Endpoints</h2>
         <div class="page-header-actions">
+          <button class="btn btn-secondary" id="allowBtn" style="display:none">Always-allow networks</button>
           <button class="btn btn-primary" id="inviteBtn">+ Invitation</button>
         </div>
       </div>
@@ -27,9 +28,9 @@
       <div class="table-wrapper">
         <table>
           <thead>
-            <tr><th>Host</th><th>Status</th><th>User</th><th>IP / MAC</th><th>Posture</th><th>Tags</th><th>Last seen</th><th></th></tr>
+            <tr><th>Host</th><th>Status</th><th>User</th><th>IP / MAC</th><th>Posture</th><th>Tags</th><th>Host firewall</th><th>Last seen</th><th></th></tr>
           </thead>
-          <tbody id="epBody"><tr><td colspan="8" class="empty-state">Loading…</td></tr></tbody>
+          <tbody id="epBody"><tr><td colspan="9" class="empty-state">Loading…</td></tr></tbody>
         </table>
       </div>
 
@@ -60,6 +61,31 @@
         </table>
       </div>
     </main>
+  </div>
+
+  <!-- Host firewall enforcement: networks every ENFORCING agent accepts ahead
+       of any policy (management networks). Changing it needs enforcement
+       fullwrite, like the per-endpoint switch. -->
+  <div class="modal-overlay" id="allowModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Always-allow networks</h3>
+        <button class="btn-icon" id="allowClose" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint" style="margin:0 0 0.75rem 0">Every endpoint with host firewall enforcement on accepts traffic from these networks before any segmentation policy is applied. List the networks you administer hosts from, so a policy mistake cannot lock you out of SSH or RDP.</p>
+        <div class="form-group">
+          <label for="allowCidrs">Networks</label>
+          <textarea id="allowCidrs" rows="6" spellcheck="false" placeholder="One per line — e.g.&#10;10.20.0.0/24&#10;fd00:20::/64"></textarea>
+          <p class="hint">One address or CIDR per line, IPv4 or IPv6. A network covering every address is refused.</p>
+        </div>
+        <p id="allowError" class="form-error" hidden></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="allowClose2">Cancel</button>
+        <button class="btn btn-primary" id="allowSave">Save</button>
+      </div>
+    </div>
   </div>
 
   <div class="modal-overlay" id="inviteModal">

@@ -60,10 +60,14 @@ saying where it is enforced: the endpoints' host firewalls (via the agent), Fort
 | resolve | `policyService → resolvePoliciesForTags()` — the enabled policies naming a tag the endpoint holds; an "any" side never pulls an endpoint in | live |
 | deliver | `GET /agents/state` (`agentStateService`) + the `refresh-state` WebSocket nudge after a reconcile change, a policy / service edit, or a binding change | live |
 | show | `charon-agent tags` / `policies` on the host | live |
-| enforce on the host | the agent programs its own namespace on the host firewall | **not built** — every endpoint is `hostEnforcementMode = monitor` |
+| enforce on the host | Linux: the agent writes its own `inet charon` nftables table from the policies it is the DESTINATION of — a service named by an allow policy is reachable only by the allowed tags' addresses (`peers`), everything else is untouched; inbound only | live on Linux, **per endpoint and off by default** (`hostEnforcementMode = monitor`; `PATCH /endpoints/:id/host-enforcement`, `enforcement` fullwrite). Windows / macOS report `unsupported` |
 | enforce on Fortinet | `charon-*` policy / service objects | **not built** |
 
-Delivering a policy enforces nothing (business rule 14). The agent can already READ the host
+Delivering a policy enforces nothing (business rule 14); enforcing is a separate, per-endpoint
+switch with its own guards — own table only, restrict-never-open, always-allow networks,
+rollback, a local hold (business rule 17). When a tag's membership or a member's address
+changes, the destination hosts enforcing against that tag are nudged once
+(`hostEnforcementService → schedulePeerRefresh()`). The agent can already READ the host
 firewall (`charon-agent firewall show`; nftables on Linux, Windows Defender Firewall on
 Windows) and marks which objects are Charon's — the same ownership boundary rule 1 draws on
 Fortinet.

@@ -69,7 +69,8 @@ src/
 │   │                         discoveryRunState (DiscoveryRun live state)
 │   ├── discovery/            directoryDiscovery (trigger / runDiscovery / mirror write / guarded sweep)
 │   ├── outbound trust:       sshHostKeyService (SshHostKey TOFU), tlsCertPinService (TlsCertPin TOFU)
-│   ├── tags/enforcement:     customGroupService, tagService, tagReconciler, policyService, serviceObjectService, fortinetEnforcementService
+│   ├── tags/enforcement:     customGroupService, tagService, tagReconciler, policyService, serviceObjectService, fortinetEnforcementService,
+│   │                         hostEnforcementService (host firewall: the enforce switch, peer sets, always-allow, agent reports)
 │   ├── agent/posture:        invitationCodeService, agentEnrollmentService, postureService, certPinService,
 │   │                         agentHeartbeatService, agentStateService (GET /agents/state), agentLoginService (browser sign-in),
 │   │                         osUserBindingService (Setting agent.userBinding)

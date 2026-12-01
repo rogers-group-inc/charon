@@ -80,7 +80,8 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 - `POST   /agents/heartbeat`    — agent bearer; address, OS, agent version, `osUsers` (≤ 32) and `facts { kind, domain, managedBy[] }`; reconciles + pushes `refresh-state` when the os-user binding or the device's hostname / OS / facts changed
 - `POST   /agents/posture`      — agent bearer; enqueues a reconcile when the state changed
 - `GET    /agents/config`       — agent bearer; current pins (rotation) + active auth mode
-- `GET    /agents/state`        — agent bearer; the bearer's OWN tags + policies + `hostEnforcementMode` + bound user; ETag = content revision, 304 on `If-None-Match`, `Cache-Control: no-store` (business rule 14)
+- `POST   /agents/enforcement`  — agent bearer; what the agent did with its policies: `{ revision, mode, status, backend?, rules?, sets?, elements?, detail? }` → stored on the Endpoint, audited on a status change (business rule 17)
+- `GET    /agents/state`        — agent bearer; the bearer's OWN tags + policies + `hostEnforcementMode` + bound user + `peers` (addresses of the source tags it enforces against) + `alwaysAllow`; ETag = content revision, 304 on `If-None-Match`, `Cache-Control: no-store` (business rule 14)
 - `POST   /agents/login`        — agent bearer; `agentLoginLimiter` (per endpoint); local mode only; `{ mfaRequired }` until a second call carries a `totp` that verifies; binds {user↔device↔IP}, enqueues reconcile
 - `POST   /agents/login/start`  — agent bearer; `agentLoginLimiter`; begins the browser sign-in → `{ url, code, userCode, expiresInSec, pollIntervalSec }` (the url carries no code)
 - `POST   /agents/login/poll`   — agent bearer; `{ code }` → `pending` | `bound` | `expired`
@@ -102,6 +103,8 @@ caller's own identity; `requireSessionUser` (an API token is refused) + `agentLo
 - `GET    /endpoints`
 - `GET    /endpoints/:id`                — includes tags
 - `POST   /endpoints/:id/revoke`         — `endpoints write`
+- `PATCH  /endpoints/:id/host-enforcement` — `{ mode: "monitor" | "enforce" }`; **`enforcement` fullwrite** (business rule 17); Event + `refresh-state` to that agent
+- `GET    /endpoints/host-enforcement/always-allow` (`enforcement` read), `PUT` (**`enforcement` fullwrite**) — `{ cidrs[] }`; mounted before `/:id`
 
 ### Agent push deployments — `endpoints read` (`src/api/routes/agentDeploy.ts`, mounted at `/agent-deployments`)
 - `GET    /agent-deployments`                — list (never the invitation code id)

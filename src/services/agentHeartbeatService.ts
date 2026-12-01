@@ -38,6 +38,8 @@ export interface HeartbeatResult {
   bindingChanged: boolean;
   /** True when the hostname, OS or device facts changed (device_* tag sources). */
   factsChanged: boolean;
+  /** True when the endpoint's address changed — it sits in other hosts' peer sets. */
+  ipChanged: boolean;
 }
 
 /**
@@ -47,7 +49,7 @@ export interface HeartbeatResult {
 export async function recordHeartbeat(endpointId: string, input: HeartbeatInput, sourceIp: string | null): Promise<HeartbeatResult> {
   const before = await prisma.endpoint.findUnique({
     where: { id: endpointId },
-    select: { hostname: true, osVersion: true, deviceFacts: true },
+    select: { hostname: true, osVersion: true, deviceFacts: true, currentIp: true },
   });
   const facts = input.facts === undefined ? undefined : parseDeviceFacts(input.facts);
   const hostnameChanged = input.hostname !== undefined && input.hostname !== (before?.hostname ?? undefined);
@@ -55,6 +57,7 @@ export async function recordHeartbeat(endpointId: string, input: HeartbeatInput,
   const deviceFactsChanged = facts !== undefined && JSON.stringify(facts) !== JSON.stringify(parseDeviceFacts(before?.deviceFacts));
 
   const ip = input.ip ?? sourceIp ?? undefined;
+  const ipChanged = ip !== undefined && ip !== (before?.currentIp ?? undefined);
   await prisma.endpoint.update({
     where: { id: endpointId },
     data: {
@@ -87,5 +90,5 @@ export async function recordHeartbeat(endpointId: string, input: HeartbeatInput,
   }
 
   const bindingChanged = input.osUsers ? await applyOsUsers(endpointId, input.osUsers) : false;
-  return { ok: true, bindingChanged, factsChanged: hostnameChanged || osChanged || deviceFactsChanged };
+  return { ok: true, bindingChanged, factsChanged: hostnameChanged || osChanged || deviceFactsChanged, ipChanged };
 }

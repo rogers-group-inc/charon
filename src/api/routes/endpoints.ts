@@ -13,6 +13,7 @@ import { revokeBearer } from "../../services/agentTokenService.js";
 import { issueCode, listCodes, revokeCode } from "../../services/invitationCodeService.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { logEvent } from "../../services/eventService.js";
+import { getAlwaysAllow, setAlwaysAllow, setHostEnforcementMode, MAX_ALWAYS_ALLOW } from "../../services/hostEnforcementService.js";
 
 const router = Router();
 
@@ -32,6 +33,21 @@ router.delete("/invitations/:id", requirePermission("invitationCodes", "write"),
   try { await revokeCode(String(req.params.id), req.session.username ?? "operator"); res.json({ ok: true }); } catch (err) { next(err); }
 });
 
+// ─── Host firewall enforcement (mounted before /:id) ─────────────────────────
+// The always-allow networks every ENFORCING agent accepts ahead of any policy.
+// Reading rides `enforcement` read; changing them — like the per-endpoint
+// switch below — needs `enforcement` fullwrite (business rule 17).
+router.get("/host-enforcement/always-allow", requirePermission("enforcement", "read"), async (_req, res, next) => {
+  try { res.json({ cidrs: await getAlwaysAllow(), max: MAX_ALWAYS_ALLOW }); } catch (err) { next(err); }
+});
+
+router.put("/host-enforcement/always-allow", requirePermission("enforcement", "fullwrite"), async (req, res, next) => {
+  try {
+    const { cidrs } = z.object({ cidrs: z.array(z.string().min(1).max(64)).max(MAX_ALWAYS_ALLOW) }).parse(req.body);
+    res.json({ cidrs: await setAlwaysAllow(cidrs, req.session.username ?? req.apiToken?.name), max: MAX_ALWAYS_ALLOW });
+  } catch (err) { next(err); }
+});
+
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 router.get("/", async (req, res, next) => {
   try {
@@ -48,6 +64,8 @@ router.get("/", async (req, res, next) => {
         id: e.id, hostname: e.hostname, status: e.status, osPlatform: e.osPlatform, osVersion: e.osVersion,
         currentIp: e.currentIp, currentMac: e.currentMac, boundUserName: e.boundUserName,
         postureState: e.postureState, lastSeenAt: e.lastSeenAt, agentVersion: e.agentVersion,
+        hostEnforcementMode: e.hostEnforcementMode,
+        hostEnforcementReport: e.hostEnforcementReport, hostEnforcementReportAt: e.hostEnforcementReportAt,
         tags: e.tags.map((t) => t.tag.name),
       })),
     });
@@ -60,6 +78,15 @@ router.get("/:id", async (req, res, next) => {
     if (!e) throw new AppError(404, "Endpoint not found");
     const { bearerHash, ...safe } = e as any;
     res.json({ ...safe, tags: e.tags.map((t) => ({ name: t.tag.name, reasons: t.reasons })) });
+  } catch (err) { next(err); }
+});
+
+// Turn host firewall enforcement on or off for one endpoint. `enforcement`
+// fullwrite: this is the host-side twin of putting an integration into enforce.
+router.patch("/:id/host-enforcement", requirePermission("enforcement", "fullwrite"), async (req, res, next) => {
+  try {
+    const { mode } = z.object({ mode: z.enum(["monitor", "enforce"]) }).parse(req.body);
+    res.json(await setHostEnforcementMode(String(req.params.id), mode, req.session.username ?? req.apiToken?.name));
   } catch (err) { next(err); }
 });
 

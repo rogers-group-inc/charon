@@ -14,7 +14,8 @@ nudges. Everything the server pushes is a nudge — the data is always fetched o
 | heartbeat | `POST /api/v1/agents/heartbeat` (bearer) — `{ ip, mac, hostname, osVersion, agentVersion, osUsers[], facts { kind, domain, managedBy[] } }`; a changed hostname / OS / fact set reconciles the endpoint (the device_* tag sources, business rule 16) | `src/services/agentHeartbeatService.ts → recordHeartbeat()`; hands `osUsers` to `osUserBindingService → applyOsUsers()` (a no-op unless Setting `agent.userBinding` is `os-user`); the route reconciles and pushes `refresh-state` when the binding changed |
 | posture | `POST /api/v1/agents/posture` (bearer) — `{ posture: { diskEncryption?, firewall?, antivirus?, osVersion? } }`; an undetermined signal is OMITTED, never sent as false | `src/services/postureService.ts → ingestPosture()`; reconcile on change |
 | config / pin refresh | `GET /api/v1/agents/config` (bearer) → `{ serverCertPins, authMode, heartbeatIntervalSec }` | `src/services/certPinService.ts → getAgentCertPins()` + auth mode; records the delivered pins |
-| state | `GET /api/v1/agents/state` (bearer; ETag / `If-None-Match` → 304; `no-store`) → `{ revision, tags[{name, reasons}], policies[…], hostEnforcementMode, boundUser? }` | `src/services/agentStateService.ts → getEndpointState()` (business rule 14) |
+| state | `GET /api/v1/agents/state` (bearer; ETag / `If-None-Match` → 304; `no-store`) → `{ revision, tags[{name, reasons}], policies[…], hostEnforcementMode, boundUser?, peers{tag: [ip]}, alwaysAllow[cidr] }`. `peers` holds only the source tags of policies this endpoint enforces as a destination on the host; a host that enforces nothing learns no other endpoint's address | `src/services/agentStateService.ts → getEndpointState()` (business rule 14); peers and the always-allow list from `src/services/hostEnforcementService.ts` |
+| enforcement report | `POST /api/v1/agents/enforcement` (bearer) — `{ revision, mode, status, backend?, rules?, sets?, elements?, detail? }`; `status` is `monitoring` / `applied` / `rolled_back` / `error` / `unsupported` / `held`; `detail` is capped at 500 and never interpreted | `hostEnforcementService → recordEnforcementReport()` — stored on `Endpoint.hostEnforcementReport`; an Event (`host_enforcement.<status>`) when the status changes, or the revision for an apply; `monitoring` / `unsupported` write none |
 | user login (local) | `POST /api/v1/agents/login` (bearer, `agentLoginLimiter`) — `{ username, password, totp? }` → `{ ok, user }` or `{ mfaRequired: true }`; 400 unless the mode is local | `authService → localLogin()` + `totpLoginStep()`; `verificationService → bindVerification()`; reconcile + `refresh-state` |
 | user login (browser) | `POST /api/v1/agents/login/start` → `{ url, code, userCode, expiresInSec, pollIntervalSec }`; `POST /agents/login/poll { code }` → `pending` / `bound` / `expired` | `src/services/agentLoginService.ts`; the person confirms at `/agent-login.html` (`src/api/routes/agentLogin.ts`) — business rule 15 |
 | logout | `POST /api/v1/agents/logout` (bearer) | `verificationService → clearBinding()`; reconcile + `refresh-state` |
@@ -39,7 +40,8 @@ One Go module, `github.com/charon/agent`, built `CGO_ENABLED=0`.
 | `agent/internal/transport` | `client.go` (every route above; `StatusError` unwraps the server's `{error}`), `ws.go` (reconnect with backoff) |
 | `agent/internal/state` | the last `/agents/state` answer, cached as `state.json` beside `agent.conf` so `tags` / `policies` answer offline |
 | `agent/internal/ipc` | the CLI ↔ service channel: two endpoints, privilege enforced by the OS (business rule 13) |
-| `agent/internal/firewall` | READ-ONLY host firewall inventory: nftables over netlink on Linux (`github.com/google/nftables`; frontend firewalld / ufw detected), Windows Defender Firewall over COM. `IsOwnedName()` marks the `charon` table / `charon-*` rules the agent will own |
+| `agent/internal/firewall` | the host firewall inventory (read-only: nftables over netlink on Linux via `github.com/google/nftables`, frontend firewalld / ufw detected; Windows Defender Firewall over COM; `IsOwnedName()` marks what the agent owns) — and the enforcement half: `plan.go → Plan()` turns the state into a `Ruleset` (pure, platform-neutral, hashed), `apply_linux.go` writes it as the `inet charon` table in one netlink batch, `apply_other.go` is the unsupported stub. See "Host enforcement" below |
+| `agent/internal/enforce` | the `Controller`: decides monitor / enforce / held on every state change, applies, verifies the server is still reachable, rolls back, reports |
 | `agent/internal/posture` | disk encryption, antivirus, and the firewall signal taken from the inventory so posture and `firewall show` cannot disagree |
 | `agent/internal/devicefacts` | what the device says it is: `kind` (Windows ProductType; a graphical default systemd target is a workstation), `domain` (`NetGetJoinInformation`; `realm list`), `managedBy` (Intune MDM enrollment, the Azure Connected Machine agent, a Satellite-registered rhsm; a joined domain implies `ad`). Cached ten minutes; shown by `charon-agent status` |
 | `agent/internal/osuser` | interactive OS sessions (`who`; WTS on Windows), system accounts excluded, capped at 32 |
@@ -51,8 +53,8 @@ on a difference it saves the new set and exits 0, and the service manager restar
 TLS config on the HTTP client and the WebSocket together. An empty pin set from the server is
 never adopted.
 
-**CLI:** `status` (any local user); `tags`, `policies`, `firewall show` (admin endpoint);
-`login`, `logout`. `login` asks the service for the auth mode — local prompts for a username,
+**CLI:** `status` (any local user); `tags`, `policies`, `firewall show | diff | disable |
+enable | clear` (admin endpoint); `login`, `logout`. `login` asks the service for the auth mode — local prompts for a username,
 a no-echo password and, if asked, an authenticator code; SAML / OIDC prints the confirmation
 page link and the user code, then polls.
 
@@ -60,5 +62,42 @@ page link and the user code, then polls.
 `internal/scriptexec`, `internal/reboot` and the command poll. A Charon agent has no
 remote-execution surface.
 
-**Not built yet:** host firewall writes (every endpoint is `monitor`), peer addresses in the
-state, a macOS firewall reader.
+## Host enforcement (business rule 17)
+
+Linux / nftables only. Windows and macOS report `unsupported` and write nothing.
+
+- **What is written:** one table, `inet charon`, with one chain `input` (hook input, priority
+  -10, policy accept). Nothing else on the host is read for the purpose or touched — firewalld,
+  ufw and hand-written tables stay as they are, so the result can only be *more* restrictive
+  than the host already was. A port the host's own firewall blocks stays blocked whatever a
+  Charon policy allows.
+- **Rule order:** accept loopback, established / related, IPv6 neighbour discovery and the
+  always-allow networks; then each policy this endpoint is the *destination* of with targets
+  `host` or `both`, in priority order (source = the peer set of the policy's source tag, or
+  anyone when it has none); then a final drop for every **governed** service — a protocol /
+  port some allow policy names (ICMP too, when an allow policy names it). A port no policy
+  names is never dropped. `tcp` / `udp` with no ports means any port of that protocol and
+  governs nothing. A `deny` policy is a drop rule in its priority position.
+- **Sets:** per source tag `p<i>_4` / `p<i>_6` from `peers[tag]` (generated names — a tag name
+  is not a safe kernel object name); `always4` / `always6` interval
+  sets from `alwaysAllow`. Caps: `MaxRules` 4096, `MaxSetElements` 65 536 — over either, the
+  plan fails and nothing is applied.
+- **`monitor`:** plan, report `monitoring` with "would apply N rules", remove the table if one
+  is there. **`enforce`:** apply atomically, then confirm a heartbeat reaches the server within
+  30 s (the check gives up at about 27 s); no contact → remove the table and report
+  `rolled_back`. A plan already verified (its hash is in `enforcement.json` beside
+  `agent.conf`) is re-applied on a restart without a new window, so a service restart leaves no
+  gap.
+- **Local hold:** `charon-agent firewall disable` writes `enforcement.hold` beside `agent.conf`
+  and removes the table; the agent reports `held` and applies nothing until `firewall enable`.
+  It survives restarts and upgrades. `firewall diff` prints the plan against what is installed;
+  `firewall clear` removes the table without the service (what the uninstall script runs).
+- **The reported `rules` / `elements` are the planned counts**, not a kernel readback.
+
+**Not built yet:** Windows host enforcement (a Charon-owned WFP layer is the candidate), a
+macOS firewall reader, source-side (egress) rules, and drift self-heal — a `charon` table
+deleted by hand stays gone until the next state change or service restart.
+
+**Testing it live:** the destination host's own firewall must already allow the port, or every
+probe reads "blocked" before Charon does anything (firewalld on a RHEL-family image blocks
+5432 by default).

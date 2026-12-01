@@ -15,6 +15,8 @@ import { EventEmitter } from "node:events";
 
 const h = vi.hoisted(() => ({
   resolve: vi.fn(async (_ids: string[]) => [] as any[]),
+  peers: vi.fn(async (names: readonly string[]) => Object.fromEntries(names.map((n) => [n, ["10.0.0.5"]])) as Record<string, string[]>),
+  alwaysAllow: vi.fn(async () => [] as string[]),
   prisma: {
     endpoint: { findUnique: vi.fn() },
     endpointTag: { findMany: vi.fn() },
@@ -24,12 +26,21 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../src/db.js", () => ({ prisma: h.prisma }));
 vi.mock("../../src/services/policyService.js", () => ({ resolvePoliciesForTags: h.resolve }));
+vi.mock("../../src/services/hostEnforcementService.js", async (orig) => ({
+  // peerTagsOf is pure — keep the real one; the two lookups are stubbed.
+  peerTagsOf: (await orig<any>()).peerTagsOf,
+  resolvePeerAddresses: h.peers,
+  getAlwaysAllow: h.alwaysAllow,
+}));
 
 import { computeRevision, getEndpointState, revisionMatches } from "../../src/services/agentStateService.js";
 import { attach, detach, refreshState, publishStateRefresh, publishStateRefreshForTags } from "../../src/services/agentChannelService.js";
 
 const POLICY = { name: "web-to-db", action: "allow" as const, srcTag: "web", dstTag: "db", services: [{ name: "pg", protocol: "tcp", ports: "5432" }], targets: "both" as const, priority: 100, role: "source" as const };
-const BASE = { tags: [{ name: "web", reasons: ["group cn=web"] }], policies: [POLICY], hostEnforcementMode: "monitor" as const, boundUser: "alice" };
+const BASE = {
+  tags: [{ name: "web", reasons: ["group cn=web"] }], policies: [POLICY], hostEnforcementMode: "monitor" as const, boundUser: "alice",
+  peers: { admins: ["10.0.0.9"] } as Record<string, string[]>, alwaysAllow: ["10.20.0.0/24"],
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -53,8 +64,21 @@ describe("computeRevision", () => {
     ["a policy's ports", { ...BASE, policies: [{ ...POLICY, services: [{ name: "pg", protocol: "tcp", ports: "5433" }] }] }],
     ["a policy's priority", { ...BASE, policies: [{ ...POLICY, priority: 10 }] }],
     ["this endpoint's role", { ...BASE, policies: [{ ...POLICY, role: "both" as const }] }],
+    // A peer joining or leaving a tag must reach the enforcing host.
+    ["a peer address", { ...BASE, peers: { admins: ["10.0.0.9", "10.0.0.10"] } }],
+    ["a peer set emptied", { ...BASE, peers: { admins: [] } }],
+    ["a peer tag added", { ...BASE, peers: { admins: ["10.0.0.9"], web: [] } }],
+    ["the always-allow networks", { ...BASE, alwaysAllow: [] }],
   ])("changes when %s changes", (_what, next) => {
     expect(computeRevision(next)).not.toBe(computeRevision(BASE));
+  });
+});
+
+describe("computeRevision and peer key order", () => {
+  it("does not depend on the order the peer tags were built in", () => {
+    const a = computeRevision({ ...BASE, peers: { admins: ["10.0.0.9"], web: ["10.0.0.5"] } });
+    const b = computeRevision({ ...BASE, peers: { web: ["10.0.0.5"], admins: ["10.0.0.9"] } });
+    expect(a).toBe(b);
   });
 });
 
@@ -100,6 +124,26 @@ describe("getEndpointState", () => {
     h.prisma.endpoint.findUnique.mockResolvedValue(endpoint());
     await getEndpointState("ep-1");
     expect(h.resolve).toHaveBeenCalledWith(["t-web", "t-app"]);
+  });
+
+  it("a host that enforces nothing learns no other endpoint's address", async () => {
+    h.prisma.endpoint.findUnique.mockResolvedValue(endpoint());
+    // It is only the SOURCE of this policy, and that one is Fortinet-only.
+    h.resolve.mockResolvedValue([POLICY, { ...POLICY, name: "fw-only", srcTag: "admins", targets: "fortinet", role: "destination" }]);
+    const state = await getEndpointState("ep-1");
+    expect(state.peers).toEqual({});
+    expect(h.peers).not.toHaveBeenCalled();
+  });
+
+  it("a destination host gets the peer set of each source tag it enforces against, and the always-allow list", async () => {
+    h.prisma.endpoint.findUnique.mockResolvedValue(endpoint());
+    h.resolve.mockResolvedValue([{ ...POLICY, srcTag: "admins", dstTag: "web", role: "destination", targets: "host" }]);
+    h.alwaysAllow.mockResolvedValueOnce(["10.20.0.0/24"]);
+    const state = await getEndpointState("ep-1");
+    expect(h.peers).toHaveBeenCalledWith(["admins"]);
+    expect(state.peers).toEqual({ admins: ["10.0.0.5"] });
+    expect(state.alwaysAllow).toEqual(["10.20.0.0/24"]);
+    expect(state.revision).toBe(computeRevision(state));
   });
 
   it("omits boundUser when nobody is bound and 404s an unknown endpoint", async () => {

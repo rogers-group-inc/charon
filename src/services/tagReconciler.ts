@@ -17,6 +17,7 @@ import { publish, QUEUES } from "../jobs.js";
 import { logEvent } from "./eventService.js";
 import { startTagReconcileTimer } from "../metrics.js";
 import { publishStateRefresh } from "./agentChannelService.js";
+import { schedulePeerRefresh } from "./hostEnforcementService.js";
 
 export interface ReconcileResult {
   endpointId: string;
@@ -36,6 +37,9 @@ export async function reconcileEndpoint(endpointId: string): Promise<ReconcileRe
 
     const added: string[] = [];
     const removed: string[] = [];
+    // Tags whose MEMBERSHIP changed: this endpoint's address just entered or
+    // left their peer sets on other hosts.
+    const changedTagIds: string[] = [];
 
     // Add / update.
     for (const [tagId, eff] of desired) {
@@ -43,6 +47,7 @@ export async function reconcileEndpoint(endpointId: string): Promise<ReconcileRe
       if (!prev) {
         await prisma.endpointTag.create({ data: { endpointId, tagId, reasons: eff.reasons as any } });
         added.push(eff.tagName);
+        changedTagIds.push(tagId);
       } else {
         await prisma.endpointTag.update({ where: { id: prev.id }, data: { reasons: eff.reasons as any } });
       }
@@ -53,6 +58,7 @@ export async function reconcileEndpoint(endpointId: string): Promise<ReconcileRe
         await prisma.endpointTag.delete({ where: { id: prev.id } });
         const tag = await prisma.tag.findUnique({ where: { id: prev.tagId } });
         removed.push(tag?.name ?? prev.tagId);
+        changedTagIds.push(prev.tagId);
       }
     }
 
@@ -68,6 +74,9 @@ export async function reconcileEndpoint(endpointId: string): Promise<ReconcileRe
       await publish(QUEUES.enforcementSync, { endpointId, added, removed }).catch(() => {});
       // The agent's own view (tags + the policies they pull in) just changed.
       await publishStateRefresh([endpointId]);
+      // …and so did the peer sets of the hosts that enforce against those
+      // tags. Debounced: a fleet-wide reconcile flushes once, not per endpoint.
+      schedulePeerRefresh(changedTagIds);
     }
 
     return { endpointId, added, removed, unchanged: desired.size - added.length };

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Charon — Sign in a device</title>
+  <script src="/js/theme-init.js"></script>
+  <script src="/js/display-time.js"></script>
+  <link rel="expect" href="#polaris-nav-ready" blocking="render">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/page-transitions.css">
+  <link rel="stylesheet" href="/css/charon.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main">
+      <div class="page-header">
+        <h2>Sign in a device</h2>
+      </div>
+      <!-- The browser half of `charon-agent login`: any signed-in user binds
+           their OWN identity to the device whose terminal shows the code. The
+           code is typed here, never taken from the address bar — a link alone
+           must not be able to complete a sign-in. -->
+      <div class="settings-cards-flow">
+        <div class="settings-card" id="agent-login-card">
+          <h4>Confirm a device</h4>
+          <p class="agent-login-hint">
+            Run <code>charon-agent login</code> on the device, then type the code it shows.
+          </p>
+
+          <form id="agent-login-form" autocomplete="off">
+            <div class="form-group">
+              <label for="agent-login-code">Code from the device</label>
+              <input type="text" id="agent-login-code" class="agent-login-code" inputmode="latin" maxlength="9"
+                     placeholder="XXXX-XXXX" spellcheck="false" autocapitalize="characters" required>
+            </div>
+            <button type="submit" class="btn btn-primary" id="agent-login-lookup">Continue</button>
+          </form>
+
+          <div id="agent-login-confirm" hidden>
+            <p class="agent-login-hint">This code belongs to:</p>
+            <dl class="agent-login-device">
+              <dt>Device</dt><dd id="agent-login-hostname"></dd>
+              <dt>Platform</dt><dd id="agent-login-platform"></dd>
+              <dt>Requested from</dt><dd id="agent-login-ip"></dd>
+            </dl>
+            <p class="agent-login-warning">
+              Confirm only if this is the device in front of you and you started this sign-in yourself.
+              Confirming gives the device your network access.
+            </p>
+            <div class="agent-login-actions">
+              <button type="button" class="btn btn-primary" id="agent-login-yes">Sign in this device</button>
+              <button type="button" class="btn btn-secondary" id="agent-login-no">Cancel</button>
+            </div>
+          </div>
+
+          <div id="agent-login-done" hidden>
+            <p class="agent-login-success" id="agent-login-done-text"></p>
+            <p class="agent-login-hint">You can close this page and return to the device.</p>
+          </div>
+
+          <p class="agent-login-error" id="agent-login-error" role="alert" hidden></p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/brand-logo.js"></script>
+  <script src="/js/app.js"></script>
+  <span id="polaris-nav-ready" hidden></span>
+  <script src="/js/row-menu.js"></script>
+  <script src="/js/agent-login.js"></script>
+</body>
+</html>

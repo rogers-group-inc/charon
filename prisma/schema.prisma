@@ -85,6 +85,36 @@ enum SyncStatus {
 
 // ─── Operators + RBAC ───────────────────────────────────────────────────────
 
+/// What a segmentation policy does with matching traffic.
+enum PolicyAction {
+  allow
+  deny
+}
+
+/// Where a segmentation policy is enforced: on the endpoints' own host
+/// firewalls (by the agent), on the Fortinet firewalls, or both.
+enum PolicyTargets {
+  host
+  fortinet
+  both
+}
+
+/// Transport protocol of a ServiceObject. `any` = every protocol, no ports.
+enum ServiceProtocol {
+  tcp
+  udp
+  icmp
+  any
+}
+
+/// Host-firewall enforcement on one endpoint. `monitor` reports what would
+/// change and writes nothing; `enforce` lets the agent program the host
+/// firewall. Default monitor — the host-side twin of EnforcementMode.
+enum HostEnforcementMode {
+  monitor
+  enforce
+}
+
 model Role {
   id          String   @id @default(uuid())
   name        String   @unique
@@ -413,6 +443,17 @@ model Endpoint {
   boundUserKey  String?   @map("bound_user_key")
   boundUserName String?   @map("bound_user_name")
   boundAt       DateTime? @map("bound_at")
+  /// How the binding was made: "login" (the person authenticated — CLI or
+  /// browser) or "os-user" (the agent reported who is signed in to the OS and
+  /// the operator opted in to trusting that). Null when unbound. A login
+  /// binding is never replaced by an os-user one.
+  boundVia      String?   @map("bound_via")
+  /// Interactive OS sessions the agent last reported ([{name, domain}]). Kept
+  /// so the os-user resolution only runs when the set changes.
+  osUsers       Json      @default("[]") @map("os_users")
+
+  /// Host-firewall enforcement for this endpoint (micro-segmentation).
+  hostEnforcementMode HostEnforcementMode @default(monitor) @map("host_enforcement_mode")
 
   // Posture: raw telemetry blob + the evaluated state.
   posture      Json         @default("{}") // OS/patch, disk encryption, AV/EDR, firewall, ...
@@ -447,6 +488,7 @@ model Endpoint {
 
   tags             EndpointTag[]
   enforcementState EnforcementState[]
+  loginRequests    AgentLoginRequest[]
 
   @@index([status])
   @@index([bearerPrefix])
@@ -513,9 +555,10 @@ model Tag {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  sources      TagSource[]
-  endpointTags EndpointTag[]
-  policies     Policy[]
+  sources         TagSource[]
+  endpointTags    EndpointTag[]
+  policiesAsSrc   Policy[]      @relation("PolicySrcTag")
+  policiesAsDst   Policy[]      @relation("PolicyDstTag")
 
   @@map("tags")
 }
@@ -561,21 +604,56 @@ model EndpointTag {
 /// A Charon-managed dynamic firewall policy. Always namespaced `charon-*` at the
 /// Fortinet boundary so Charon never touches operator-authored policies.
 model Policy {
-  id          String   @id @default(uuid())
-  name        String   @unique // Charon-side name; `charon-` prefix applied on push
+  id          String  @id @default(uuid())
+  name        String  @unique // Charon-side name; `charon-` prefix applied on push
   description String?
-  tagId       String   @map("tag_id")
-  tag         Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
-  // Policy intent: source/destination/service/action, kept abstract here and
-  // rendered to FortiGate CMDB shape by the enforcement service.
-  spec        Json     @default("{}")
-  enabled     Boolean  @default(true)
-  createdBy   String   @map("created_by")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
 
-  @@index([tagId])
+  // Who may talk to whom. A null tag means "any" on that side; at least one
+  // side names a tag (policyService enforces it). The tag's members are the
+  // endpoints that hold it — resolved to addresses at each enforcement point.
+  srcTagId String? @map("src_tag_id")
+  srcTag   Tag?    @relation("PolicySrcTag", fields: [srcTagId], references: [id], onDelete: Cascade)
+  dstTagId String? @map("dst_tag_id")
+  dstTag   Tag?    @relation("PolicyDstTag", fields: [dstTagId], references: [id], onDelete: Cascade)
+
+  /// The protocol/port objects the policy covers. Empty = any service.
+  services ServiceObject[]
+
+  action   PolicyAction  @default(allow)
+  /// Where it is enforced (host firewall via the agent / Fortinet / both).
+  targets  PolicyTargets @default(both)
+  /// Evaluation order, lowest first. Ties break on name.
+  priority Int           @default(100)
+  enabled  Boolean       @default(true)
+
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([srcTagId])
+  @@index([dstTagId])
   @@map("policies")
+}
+
+/// A named protocol/port set a Policy references ("https" = tcp/443). One
+/// definition feeds both enforcement surfaces: the agent's host-firewall
+/// rules and (later) a `charon-*` custom service object on Fortinet.
+model ServiceObject {
+  id          String          @id @default(uuid())
+  name        String          @unique // `charon-` prefix applied at the Fortinet boundary
+  description String?
+  protocol    ServiceProtocol
+  /// Destination ports for tcp/udp: "443", "80,443", "8000-8100" or a mix.
+  /// Null for icmp / any.
+  ports       String?
+  /// Seeded starter object. Editable and deletable like any other.
+  builtin     Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  policies Policy[]
+
+  @@map("service_objects")
 }
 
 /// Desired-vs-actual sync record for a Charon-owned Fortinet object on a given
@@ -624,6 +702,31 @@ model VerificationSession {
   @@index([endpointId])
   @@index([userKey])
   @@map("verification_sessions")
+}
+
+/// A pending browser sign-in for one endpoint (`charon-agent login` when the
+/// active auth mode is SAML / OIDC). The agent holds the device code (stored
+/// here only as SHA-384) and polls with it; the person types the short user
+/// code into the signed-in confirmation page. Single-use, ten-minute life.
+model AgentLoginRequest {
+  id             String    @id @default(uuid())
+  endpointId     String    @map("endpoint_id")
+  endpoint       Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  /// SHA-384 of the device code the agent polls with. Never stored in clear.
+  deviceCodeHash String    @unique @map("device_code_hash")
+  /// Short code the person reads off the terminal and types into the browser.
+  userCode       String    @unique @map("user_code")
+  /// Address the agent's start request came from (shown on the confirm page).
+  requestIp      String?   @map("request_ip")
+  expiresAt      DateTime  @map("expires_at")
+  /// Set when a signed-in person confirmed the code; the binding is made then.
+  completedAt    DateTime? @map("completed_at")
+  userKey        String?   @map("user_key")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([endpointId])
+  @@index([expiresAt])
+  @@map("agent_login_requests")
 }
 
 // ─── API tokens + audit log ──────────────────────────────────────────────────

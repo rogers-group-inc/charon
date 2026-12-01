@@ -109,6 +109,19 @@ export const agentLoginLimiter = rateLimit({
   message: { error: "Too many login attempts from this device. Please try again in 15 minutes." },
 });
 
+// Browser side of `charon-agent login` (look a code up, confirm it). The user
+// code is 8 characters from a 31-symbol alphabet and lives ten minutes, so
+// guessing one is not practical — this bounds a signed-in account that tries
+// anyway. Keyed by the signed-in operator, not the address.
+export const agentLoginConfirmLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.session?.userId ?? ipKeyGenerator(req.ip ?? ""),
+  message: { error: "Too many sign-in code attempts. Please try again in 15 minutes." },
+});
+
 // Destructive administrator actions (backup restore, in-app update, restart,
 // certificate upload). Already permission-gated; this caps a stolen session or
 // API token, or a runaway script. Keyed by operator so admins sharing a jump

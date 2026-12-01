@@ -529,6 +529,7 @@ async function openAuthSettingsModal() {
     api.auth.passkeySettings().catch(function () { return { settings: { mode: "both", rpId: "", requireUserVerification: true }, availability: {} }; }),
     api.auth.sessionSettings().catch(function () { return { autoLogoutMinutes: 0, skipLoginPage: false }; }),
     api.auth.agentMode().catch(function () { return { mode: "local" }; }),
+    api.auth.agentUserBinding().catch(function () { return { mode: "login" }; }),
   ]);
   var saml = results[0], oidc = results[1], ldap = results[2], entraProxy = results[3];
   var policy = results[4].policy;
@@ -536,6 +537,7 @@ async function openAuthSettingsModal() {
   var passkeys = results[6];
   var session = results[7];
   var agentMode = results[8].mode || "local";
+  var agentBinding = results[9].mode === "os-user" ? "os-user" : "login";
   var canWriteAuth = permAtLeast("authentication", "write");
 
   var body =
@@ -550,7 +552,7 @@ async function openAuthSettingsModal() {
     '<div class="settings-tab-panel' + (_authActiveTab === "oidc" ? ' active' : '') + '" id="tab-oidc">' + buildOidcTab(oidc) + '</div>' +
     '<div class="settings-tab-panel' + (_authActiveTab === "ldap" ? ' active' : '') + '" id="tab-ldap">' + buildLdapTab(ldap) + '</div>' +
     '<div class="settings-tab-panel' + (_authActiveTab === "entra-proxy" ? ' active' : '') + '" id="tab-entra-proxy">' + buildEntraProxyTab(entraProxy) + '</div>' +
-    '<div class="settings-tab-panel' + (_authActiveTab === "settings" ? ' active' : '') + '" id="tab-settings">' + buildSettingsTab(session, policy, loginAccess, passkeys, agentMode) + '</div>';
+    '<div class="settings-tab-panel' + (_authActiveTab === "settings" ? ' active' : '') + '" id="tab-settings">' + buildSettingsTab(session, policy, loginAccess, passkeys, agentMode, agentBinding) + '</div>';
 
   // Read-only viewers (authentication:read) get Close only — Test saves first.
   var footer = canWriteAuth
@@ -715,6 +717,13 @@ async function openAuthSettingsModal() {
       ["Session", function () { return api.auth.updateSessionSettings(getSessionFormData()); }],
       ["Endpoint agent sign-in", function () { return api.auth.updateAgentMode({ mode: document.getElementById("f-agent-mode").value }); }],
     ];
+    // The user-binding switch needs authentication FULLWRITE (it lowers what
+    // counts as proof of identity), so it is saved only when it was changed —
+    // a write-level operator saving the rest must not see it fail every time.
+    var bindingEl = document.getElementById("f-agent-binding");
+    if (bindingEl && !bindingEl.disabled && bindingEl.value !== bindingEl.getAttribute("data-initial")) {
+      sections.push(["Endpoint agent user binding", function () { return api.auth.updateAgentUserBinding({ mode: bindingEl.value }); }]);
+    }
     btn.disabled = true;
     var failed = [];
     for (var i = 0; i < sections.length; i++) {
@@ -1116,19 +1125,27 @@ function buildEntraProxyTab(s) {
  * and which sign-in the endpoint agent shows. Trusted Networks is
  * `loginAccessConfig` — the Web Server tab only shows a read-only summary.
  */
-function buildSettingsTab(session, policy, loginAccess, passkeys, agentMode) {
+function buildSettingsTab(session, policy, loginAccess, passkeys, agentMode, agentBinding) {
   return authSectionHeading("Session", true) + buildSessionSection(session) +
     authSectionHeading("Password Complexity") + buildPasswordPolicySection(policy) +
     authSectionHeading("Trusted Networks for Login") + buildLoginAccessSection(loginAccess) +
     authSectionHeading("Passkeys") + buildPasskeySection(passkeys) +
-    authSectionHeading("Endpoint Agent Sign-in") + buildAgentModeSection(agentMode);
+    authSectionHeading("Endpoint Agent Sign-in") + buildAgentModeSection(agentMode, agentBinding);
 }
 
-/** Which login the endpoint agent's GUI shows — local (incl. LDAP), SAML or OIDC. */
-function buildAgentModeSection(mode) {
+/**
+ * How a user gets bound to an endpoint: which sign-in `charon-agent login`
+ * uses (local incl. LDAP, SAML or OIDC), and whether the agent's report of the
+ * signed-in OS user may bind one without a login.
+ */
+function buildAgentModeSection(mode, binding) {
   function opt(value, label) {
     return '<option value="' + value + '"' + (mode === value ? ' selected' : '') + '>' + label + '</option>';
   }
+  function bindOpt(value, label) {
+    return '<option value="' + value + '"' + (binding === value ? ' selected' : '') + '>' + label + '</option>';
+  }
+  var canChangeBinding = permAtLeast("authentication", "fullwrite");
   return '<p style="font-size:0.85rem;color:var(--color-text-secondary);margin-bottom:1rem">' +
       'The sign-in an enrolled endpoint agent asks its user for, which binds that user to the device for tag assignment. ' +
       'Independent of how operators sign in to this console.' +
@@ -1140,7 +1157,17 @@ function buildAgentModeSection(mode) {
         opt("saml", "SAML") +
         opt("oidc", "OIDC") +
       '</select>' +
-      '<p class="hint">SAML and OIDC need that provider configured on its tab. The agent\'s browser sign-in flow for SAML / OIDC is not available yet — agents on those modes cannot complete a sign-in.</p>' +
+      '<p class="hint">Local accounts sign in at the device\'s terminal with <code>charon-agent login</code>. SAML and OIDC need that provider configured on its tab; the command then prints a code to confirm on the Sign in a device page.</p>' +
+    '</div>' +
+    '<div class="form-group">' +
+      '<label>User binding</label>' +
+      '<select id="f-agent-binding" data-initial="' + binding + '"' + (canChangeBinding ? '' : ' disabled') + '>' +
+        bindOpt("login", "Sign-in only") +
+        bindOpt("os-user", "Sign-in, or the user signed in to the device") +
+      '</select>' +
+      '<p class="hint">The second option also binds the one directory user signed in to the device\'s operating system, with no sign-in. ' +
+        'It trusts what the device reports, so anyone with administrator rights on an enrolled device can claim a user. A sign-in always takes precedence.' +
+        (canChangeBinding ? '' : ' Changing this needs full-write access to Authentication.') + '</p>' +
     '</div>';
 }
 

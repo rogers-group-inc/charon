@@ -93,7 +93,17 @@ export async function computeEffectiveTags(endpointId: string): Promise<Effectiv
 
 // ─── Tag CRUD ────────────────────────────────────────────────────────────────
 export async function listTags() {
-  return prisma.tag.findMany({ orderBy: { name: "asc" }, include: { sources: true, _count: { select: { endpointTags: true, policies: true } } } });
+  const rows = await prisma.tag.findMany({
+    orderBy: { name: "asc" },
+    include: { sources: true, _count: { select: { endpointTags: true, policiesAsSrc: true, policiesAsDst: true } }, policiesAsSrc: { select: { id: true, dstTagId: true } } },
+  });
+  // `_count.policies` is what the Tags page reads: the number of DISTINCT
+  // policies naming this tag on either side. A policy from a tag to itself
+  // sits in both relations and must count once.
+  return rows.map(({ policiesAsSrc, ...tag }) => {
+    const selfReferencing = policiesAsSrc.filter((p) => p.dstTagId === tag.id).length;
+    return { ...tag, _count: { endpointTags: tag._count.endpointTags, policies: tag._count.policiesAsSrc + tag._count.policiesAsDst - selfReferencing } };
+  });
 }
 
 export async function createTag(input: { name: string; description?: string; color?: string }, actor?: string) {

@@ -36,7 +36,7 @@ commit (`/charon-docs-sync`).
 | Endpoints | `public/endpoints.html` (+ Deployments section: deploy modal and row actions at `endpoints:fullwrite`; the credential picker needs `credentials:read`, discovered devices `directory:read`) | `endpoints:read` |
 | Tags & Policies | `public/tags.html` | `tags:read` |
 | Groups | `public/groups.html` | `groups:read` |
-| Integrations | `public/integrations.html` — folder tabs Integrations · Agents (`integrations.js → wirePageTabs`). The Agents tab (polaris "Polaris Agents", minus its Discovery Rules card) holds the Charon Agent card (`agent-cards.js`) and the SSH Deployment card (`agent-ssh-onboarding.js` + `pinned-tls-certs.js`), each section gated on its own route's key (`serverSettingsData` installers, `endpoints` push-deployed summary, `serverSettingsSystem` server URL + SSH card); the tab shows only when one is readable (`CharonAgentCards.anyVisible`) | `integrations:read` |
+| Integrations | `public/integrations.html` — folder tabs Integrations · Agents (`integrations.js → wirePageTabs`). The Agents tab (polaris "Polaris Agents", minus its Discovery Rules card) holds the Charon Agent card (shell: `agent-cards.js`; body: `agent-build.js`, polaris's card ported whole — binaries, Build, fleet line + Upgrade all, Installed agents slide-in, Clean up, server URL, auto-upgrade, cert pin rotation, code signing; pane order pinned by `tests/unit/agentCardWiring.test.ts`) and the SSH Deployment card (`agent-ssh-onboarding.js` + `pinned-tls-certs.js`). Every control is gated on its own route's key: `serverSettingsSystem` read for the card and the SSH card, write for Build / Clean up / server URL / signing, **fullwrite** for staging or retiring a pin; `endpoints` read for the fleet line and the Installed agents list, fullwrite for per-host actions; Upgrade all and the auto-upgrade switch need `serverSettingsSystem` write **and** `endpoints` fullwrite. The tab shows when `serverSettingsSystem` or `endpoints` is readable (`CharonAgentCards.anyVisible`) | `integrations:read` |
 | Events | `public/events.html` | `events:read` |
 | Users | `public/users.html` + `public/js/users.js` (polaris port) | nav: `users:read` OR `authentication:read`; Roles section `roles:read`; Group Mappings `users:fullwrite`; Authentication button `authentication:read` (Save / Test at write) |
 | My Account | `public/account.html` + `public/js/account.js` (account menu → My account; the only place to set up password / 2FA / passkeys) | — (any signed-in operator; own password / 2FA / passkeys) |
@@ -85,10 +85,12 @@ only `credentials` or `apiTokens` read gets no sidebar link (the nav checks the 
   `settings-api.js` replaces Charon's `api.js` (not loaded there). Never mix the two layers on
   one page; code on a port page calls `settings-api.js`, not `window.api`. The one sanctioned
   crossing is `agent-tab-bridge.js` on `integrations.html`: it defines exactly the port globals
-  the three agent modules call (`api.serverSettings.*` over `window.api`, `permAtLeast`,
-  `showToast`, `showConfirm`, `escapeHtml`, slide-over helpers) — an `api.serverSettings`
+  the agent modules call (`api.serverSettings.*` and `api.agentDeployments.*` over
+  `window.api`, `permAtLeast`, `showToast`, `showConfirm`, `escapeHtml`, `formatBytes`, and
+  the slide-over helpers incl. polaris's `buildSlideover`) — an `api.serverSettings`
   method those modules start calling must be added there too, or the Agents tab breaks
-  silently while Server Settings keeps working. The polaris
+  silently while Server Settings keeps working (`tests/unit/agentCardWiring.test.ts` checks
+  every call `agent-build.js` makes against the bridge). The polaris
   row-context menu is `public/js/row-menu.js` (`showRowMenu`) — polaris's row gestures ride a
   `<tr data-row-menu-row>`: right-click anywhere on the row shows its menu, double-click
   anywhere replays its trigger (the primary verb, else the menu); fields, buttons, labels and

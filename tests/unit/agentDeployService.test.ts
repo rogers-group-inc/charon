@@ -27,6 +27,9 @@ const h = vi.hoisted(() => {
     events: [] as any[],
     revoked: [] as string[],
     serverUrl: "https://charon.example.test" as string | undefined,
+    groups: [] as any[][],
+    groupByArgs: [] as any[],
+    setting: null as unknown,
   };
 });
 
@@ -37,9 +40,10 @@ vi.mock("../../src/db.js", () => ({
       findUnique: vi.fn(async ({ where }: any) => h.rows.get(where.id) ?? null),
       update: vi.fn(async ({ where, data }: any) => { const r = { ...h.rows.get(where.id), ...data }; h.rows.set(where.id, r); return r; }),
       updateMany: vi.fn(async () => ({ count: 0 })),
+      groupBy: vi.fn(async (args: any) => { h.groupByArgs.push(args); return h.groups[args.by[0] === "status" ? 0 : 1] ?? []; }),
     },
     invitationCode: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    setting: { findUnique: vi.fn(async () => null) },
+    setting: { findUnique: vi.fn(async () => (h.setting === null ? null : { value: h.setting })) },
   },
 }));
 vi.mock("../../src/services/eventService.js", () => ({ logEvent: vi.fn(async (e: any) => { h.events.push(e); }) }));
@@ -55,6 +59,7 @@ vi.mock("../../src/utils/remoteExec.js", () => ({ withSshClient: vi.fn(), sshExe
 
 import {
   __setDeployTransportsForTests, retryDeployment, startUpgrade, startUninstall, BULK_POOL, DEPLOY_CODE_TTL_MINUTES,
+  installedSummary, inferAgentServerUrl, deriveAgentServerUrl, AGENT_AUTO_UPGRADE_SETTING_KEY,
   type DeployTransports,
 } from "../../src/services/agentDeployService.js";
 
@@ -105,6 +110,7 @@ beforeEach(() => {
   seedManifest();
   h.rows.clear(); h.codes.length = 0; h.events.length = 0; h.revoked.length = 0;
   sent = []; arch = "amd64";
+  h.groups = []; h.groupByArgs.length = 0; h.setting = null;
   process.env.CHARON_PUBLIC_URL = "https://charon.example.test";
   __setDeployTransportsForTests(recorder);
 });
@@ -239,5 +245,52 @@ describe("uninstall", () => {
 describe("scale", () => {
   it("bulk runs stay bounded", () => {
     expect(BULK_POOL).toBe(5);
+  });
+});
+
+describe("installedSummary (the Charon Agent card's fleet line)", () => {
+  const c = (n: number) => ({ _count: { _all: n } });
+
+  it("counts installed agents per version against the manifest, from two grouped queries", async () => {
+    h.groups = [
+      [{ status: "active", ...c(7) }, { status: "upgrade_failed", ...c(2) }, { status: "upgrading", ...c(3) }, { status: "uninstalled", ...c(4) }, { status: "failed", ...c(1) }],
+      [{ agentVersion: "0.2.0", ...c(5) }, { agentVersion: "0.1.9", ...c(3) }, { agentVersion: null, ...c(1) }],
+    ];
+    expect(await installedSummary()).toEqual({
+      currentVersion: "0.2.0",
+      byStatus: { active: 7, upgrade_failed: 2, upgrading: 3, uninstalled: 4, failed: 1 },
+      outdated: 4,
+      // Installed = active + upgrade_failed + upgrading; never failed installs or uninstalled records.
+      totalActive: 12,
+      upgrading: 3,
+      upgradeFailed: 2,
+      outOfDate: 4,
+      byVersion: { "0.2.0": 5, "0.1.9": 3, unknown: 1 },
+    });
+    // Aggregates only — no row scan, whatever the fleet size.
+    expect(h.groupByArgs).toHaveLength(2);
+    expect(h.groupByArgs[1].where).toEqual({ status: { in: ["active", "upgrade_failed"] } });
+  });
+
+  it("with no build on disk nothing is out of date, and an empty fleet is all zeros", async () => {
+    rmSync(join(h.dist, "manifest.json"));
+    h.groups = [[{ status: "active", ...c(2) }], [{ agentVersion: "0.1.9", ...c(2) }]];
+    expect(await installedSummary()).toMatchObject({ currentVersion: null, outOfDate: 0, outdated: 0, totalActive: 2 });
+    h.groups = [[], []];
+    expect(await installedSummary()).toMatchObject({ totalActive: 0, upgrading: 0, upgradeFailed: 0, outOfDate: 0, byVersion: {} });
+  });
+});
+
+describe("agent server URL", () => {
+  it("the derived URL ignores the override; the effective one prefers it", async () => {
+    h.setting = { url: "https://override.example.test" };
+    expect(await inferAgentServerUrl()).toBe("https://override.example.test");
+    expect(await deriveAgentServerUrl()).toBe("https://charon.example.test");
+    h.setting = null;
+    expect(await inferAgentServerUrl()).toBe("https://charon.example.test");
+  });
+
+  it("names the auto-upgrade Setting key the build hook and the route share", () => {
+    expect(AGENT_AUTO_UPGRADE_SETTING_KEY).toBe("agent.autoUpgradeOnNewBuild");
   });
 });

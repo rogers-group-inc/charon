@@ -54,7 +54,7 @@ src/
 │           ├── apiTokens.ts      # api-docs; apiTokensRouter (/api-tokens)
 │           ├── ha.ts             # haRouter (/ha); haEnrollRouter (/ha/enroll, PUBLIC)
 │           ├── agentUserBinding.ts # /server-settings/agents/user-binding: login vs os-user binding (authentication key)
-│           └── agents.ts         # /server-settings/agents/*: SSH Deployment (windows-ssh), Intune publish, pinned SSH keys / TLS certs, server URL, installed, upgrade-all
+│           └── agents.ts         # /server-settings/agents/*: SSH Deployment (windows-ssh), Intune publish, pinned SSH keys / TLS certs, server URL, installed, upgrade-all, auto-upgrade-setting, build, signing (+ keystore upload)
 ├── services/                 # see references/services/*.md — one entry per file
 │   ├── crypto/identity:      apiTokenService, agentTokenService, authService, verificationService, eventService
 │   ├── operators/auth:       userService, roleService, groupMappingService, sessionRevocationService, passwordPolicyService,
@@ -74,7 +74,7 @@ src/
 │   │                         agentHeartbeatService, agentStateService (GET /agents/state), agentLoginService (browser sign-in),
 │   │                         osUserBindingService (Setting agent.userBinding)
 │   ├── agent deploy:         agentDeployService (push install / upgrade / uninstall lifecycle), agentInstallScripts,
-│   │                         agentBuildService (in-app Go build + manifest), agentSigningService (optional Windows signing),
+│   │                         agentBuildService (in-app Go build + manifest), agentSigningService (optional Windows signing + the uploaded keystore),
 │   │                         sshOffboardingScript
 │   │                         (the scripts + preseed, pure), windowsSshOnboardingService + sshOnboardingScript
 │   │                         (SSH Deployment card: deployment keypair, onboarding scripts), intunePublishService
@@ -117,7 +117,7 @@ src/
 │   ├── webauthnChallenge.ts  # in-flight passkey ceremonies (single-use, 5 min, process-local)
 │   ├── webauthnRp.ts         # WebAuthn relying party from the request (secure context, hostname, override)
 │   ├── version.ts            # major.minor + git commit count (CHARON_BUILD_COMMIT_COUNT)
-│   ├── paths.ts              # STATE_DIR, ENV_FILE, SETUP_COMPLETE_MARKER, BACKUP_DIR, UPLOADS_DIR, AGENT_DIST_DIR
+│   ├── paths.ts              # STATE_DIR, ENV_FILE, SETUP_COMPLETE_MARKER, BACKUP_DIR, UPLOADS_DIR, AGENT_DIST_DIR, SIGNING_DIR (uploaded signing keystore; never web-served)
 │   ├── metricsServer.ts      # metrics-only listener for enforcer/worker
 │   ├── envFile.ts            # set/replace one key in the runtime .env (token generate, advisor stage)
 │   ├── deploymentContext.ts  # runtimeIsContainer(), hasSystemd(), DB connection mode — cached heuristics

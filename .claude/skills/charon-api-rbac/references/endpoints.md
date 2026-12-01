@@ -205,12 +205,14 @@ declares its own `requirePermission`. "sys" = `serverSettingsSystem`, "data" =
 - `POST /server-settings/agents/windows-ssh/generate` (sys write **+ `credentials write`**, `adminActionLimiter`) — the deployment keypair
 - `GET /server-settings/agents/windows-ssh/script?platform=&kind=` (sys read) — onboarding remediation / detection script, or `kind=offboarding`
 - `GET /server-settings/agents/build/inventory`, `/build/current`, `/build/:buildId` (sys read); `POST /agents/build` (sys write, `adminActionLimiter`, 202); `DELETE /agents/build/:buildId` (sys write); `POST /agents/prune` (sys write, limiter) — the in-app agent build
-- `GET|PUT /server-settings/agents/auto-build` (sys read / write); `GET /agents/signing` (sys read — never the jar path), `PUT /agents/signing`, `POST /agents/signing/test` (sys write, limiter)
+- `GET|PUT /server-settings/agents/auto-build` (sys read / write); `GET /agents/signing` (sys read — config masked, availability incl. the resolved jar path read-only, `certInfo`, `keystoreManaged`, `managedKeystorePath`; never a password), `PUT /agents/signing` (strict body — no jar path field), `POST /agents/signing/test` (sys write, limiter)
+- `POST /server-settings/agents/signing/keystore` (sys write, `adminActionLimiter`, multipart `file` + `password`, 256 KB → 413) — validate, then install the uploaded PKCS#12; `DELETE /agents/signing/keystore` (sys write, limiter) — remove the uploaded keystore only
+- `GET /server-settings/agents/auto-upgrade-setting` (sys read) → `{ enabled }`, default false; `PUT` (sys write **+ `endpoints fullwrite`**, `adminActionLimiter`) — a standing upgrade-all after each published build
 - `GET /server-settings/agents/script-publish/targets` (sys read); `POST /script-publish/intune` (sys write **+ `integrations fullwrite`**) — always UNASSIGNED
 - `GET /server-settings/agents/script-publish/arc/machines?integrationId=` (sys read) — the Azure Arc machine roster for the picker, each with the enrolled agent reporting its hostname; `POST /script-publish/arc` `{ integrationId, armIds[] }` (sys write **+ `integrations fullwrite`**) — RUNS the onboarding script as root / SYSTEM on the named machines (explicit ids only, 200 per run, opt-in `allowRunCommand`); `GET /script-publish/arc/result?integrationId=&armId=` (sys read) — one machine's outcome
 - `GET /server-settings/agents/ssh-host-keys`, `GET /tls-cert-pins`, `GET /archived-host-pins` (sys read); `DELETE /ssh-host-keys/:id`, `DELETE /tls-cert-pins/:id`, `POST /tls-cert-pins/:id/trust {fingerprint}` (sys write) — business rule 11
-- `GET|PUT /server-settings/agents/server-url` (sys read / write) — override + effective URL (allowlisted)
-- `GET /server-settings/agents/installed`, `/installed-summary` (`endpoints read`)
+- `GET|PUT /server-settings/agents/server-url` (sys read / write) — override + effective URL (allowlisted) + `derived` (what it would be without the override)
+- `GET /server-settings/agents/installed` (`endpoints read`) → `{ agents, currentVersion }`; `/installed-summary` (`endpoints read`) → `agentDeployService → installedSummary()` (per-status and per-version counts for the card's fleet line)
 - `GET|PUT /server-settings/agents/user-binding` (`agentUserBinding.ts`; **`authentication` read / fullwrite**) — `{ mode: "login" | "os-user" }` (business rule 15)
 - `POST /server-settings/agents/upgrade-all` (sys write **+ `endpoints fullwrite`**, `adminActionLimiter`)
 - `GET|PUT /server-settings/ipv6` (read / write),

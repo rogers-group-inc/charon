@@ -27,7 +27,10 @@ finding:
 
 - Every host action needs `endpoints` fullwrite. `endpoints write` already revokes bearers, and
   installing software fleet-wide is a larger blast radius. Upgrade-all chains
-  `serverSettingsSystem` write as well.
+  `serverSettingsSystem` write as well — and so does switching on the auto-upgrade
+  (`agent.autoUpgradeOnNewBuild`, default off), which is upgrade-all on a standing order: it
+  runs only after a build has published its manifest, as `system:auto-upgrade-on-new-build`,
+  bounded like any upgrade-all, and each kickoff is its own Event.
 - The transport is rule 11's: the SSH host key and the WinRM certificate are pinned before the
   credential is sent.
 - The installer must have a SHA-256 in the manifest. `selectInstaller()` never picks one without,
@@ -80,7 +83,11 @@ under this rule, and what did not:
   (`utils/agentUnit.ts`), which is what makes "root" here unable to override file
   permissions, change ownership or trace processes.
 - **Signing** of the Windows binaries is optional and fail-open; the jsign jar is never
-  settable from the UI and the keystore password never follows a changed keystore path.
+  settable from the UI (its resolved path is shown read-only) and the keystore password never
+  follows a changed keystore path. A keystore uploaded through the UI is validated before it
+  replaces the installed one, is stored owner-only outside every web-served directory, and its
+  password is never logged or returned.
 
 Tests: `tests/unit/agentInstallScripts.test.ts`, `tests/unit/agentUnit.test.ts`,
-`tests/unit/agentBuildService.test.ts`, `tests/unit/agentDeployService.test.ts`.
+`tests/unit/agentBuildService.test.ts`, `tests/unit/agentDeployService.test.ts`,
+`tests/unit/agentSigningKeystore.test.ts`, `tests/unit/agentBuildRoutes.test.ts`.

@@ -86,7 +86,8 @@ agree across the script, the sudoers line and `CHARON_NGINX_APPLY_SCRIPT` (env-v
 `src/utils/pgClientTools.ts`; credentials via PG* env, never argv, `src/utils/pgEnv.ts`) to
 `data/backups/` with owner-only modes (`src/utils/privateFiles.ts`), optionally AES-256-GCM
 under a passphrase. A database backup covers the **database only**: the built agent binaries
-(`data/agents/`, rebuildable), the uploaded logo (`public/uploads/`), the TLS key and `.env`
+(`data/agents/`, rebuildable), an uploaded code-signing keystore (`data/signing/`, a private
+key — back it up like the TLS key), the uploaded logo (`public/uploads/`), the TLS key and `.env`
 (`CHARON_DATA_KEY`) are files under the state dir and need a file-level backup. Device icons are
 in the DB and are covered. Scheduled backups (`src/jobs/scheduledBackup.ts`,
 leader-only, default off) can copy each finished backup to an off-host directory.

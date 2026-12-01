@@ -1,6 +1,6 @@
 ---
 name: charon-tech-lifecycle
-description: "Version lifecycle of the Charon tech stack: the committed end-of-life dataset (scripts/data/platformEol.json) and its refresh procedure, the version-pin inventory (every Node.js / PostgreSQL / OpenSSL / Rust MSRV pin and the file it lives in, as a lockstep table), the upgrade playbooks, the check:versions pin-consistency guard, and the npm dependency-audit procedure. Load when a task says EOL, end-of-life, LTS, upgrade, bump, version pin, minimum version, npm audit, npm outdated, Dependabot, CodeQL, or names a runtime version (Node 20 / 22 / 24, PostgreSQL 15 / 16 / 17, OpenSSL 3.5, rust-version) — and whenever a change edits engines.node, @types/node, a FROM line in a Dockerfile, an image tag in a compose file, node-version in a workflow, a version in deploy/install-rhel.sh or deploy/nginx/Dockerfile.pqc, or rust-version in agent/src-tauri/Cargo.toml."
+description: "Version lifecycle of the Charon tech stack: the committed end-of-life dataset (scripts/data/platformEol.json) and its refresh procedure, the version-pin inventory (every Node.js / PostgreSQL / OpenSSL / Go pin and the file it lives in, as a lockstep table), the upgrade playbooks, the check:versions pin-consistency guard, and the npm dependency-audit procedure. Load when a task says EOL, end-of-life, LTS, upgrade, bump, version pin, minimum version, npm audit, npm outdated, Dependabot, CodeQL, or names a runtime version (Node 20 / 22 / 24, PostgreSQL 15 / 16 / 17, OpenSSL 3.5, Go 1.26) — and whenever a change edits engines.node, @types/node, a FROM line in a Dockerfile, an image tag in a compose file, node-version in a workflow, a version in deploy/install-rhel.sh or deploy/nginx/Dockerfile.pqc, the go line in agent/go.mod, or GO_MINIMUM in src/services/agentBuildService.ts."
 ---
 
 # Charon tech-stack lifecycle
@@ -40,9 +40,9 @@ dataset is read at check time only; nothing fetches EOL data at runtime.
 
 ## Current state (re-derive with `npm run check:versions`)
 
-Node.js floor 22 / pin 24 (Debian trixie images), PostgreSQL pin 17, OpenSSL 3.5.9 + nginx 1.30.6 in the PQC build, Rust MSRV 1.85. Held back on purpose:
+Node.js floor 22 / pin 24 (Debian trixie images), PostgreSQL pin 17, OpenSSL 3.5.9 + nginx 1.30.6 in the PQC build, Go 1.26 (the agent toolchain). Held back on purpose:
 TypeScript 7 (the native-port rewrite) and Prisma 8 (release candidate only) — each is its own
 reviewed upgrade, not a refresh.
 
 Related: `deploy` (the deploy-surface audit runs `check:versions`), `charon-agent`
-(the Rust MSRV), `charon-docs-sync` (routes a pin change here).
+(the Go toolchain the server builds the agent with), `charon-docs-sync` (routes a pin change here).

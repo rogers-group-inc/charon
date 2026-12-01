@@ -112,13 +112,57 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
 12. **A push deploy runs as root only behind fullwrite, a pinned transport, a verified installer
    and a sealed single-use code** — Deploy, retry, upgrade, uninstall and upgrade-all
    (`src/services/agentDeployService.ts`) need `endpoints` fullwrite. The transport is pinned
-   (rule 11). The installer must carry a SHA-256 in the agent manifest
-   (`agentInstallScripts.selectInstaller()` never picks one without) and the host checks it
-   before running it; Windows downloads it from `/api/v1/agents/binary` accepting only an agent
-   certificate pin. Unix runs stage in a fresh private directory (`utils/remoteStaging.ts`).
-   Every install mints its own invitation code (`maxUses: 1`, 10-minute TTL) into an
-   enrollment preseed readable by root / SYSTEM + Administrators only
-   (`renderEnrollmentPreseed()`; `PRESEED_PATHS`); the server URL in it passes the script-safe
-   allowlist (`utils/agentServerUrl.ts`). Every substituted script value is allowlisted.
-   Uninstall revokes the endpoint's bearer. Leans on rules 3, 4, 11.
+   (rule 11). The binary must carry a SHA-256 in the agent manifest
+   (`agentInstallScripts.selectAgentBinary()` never picks one without); the digest is computed
+   by the build from the bytes it publishes (`agentBuildService`), re-checked on the server
+   before upload, and checked on the host before anything is installed; Windows downloads it
+   from `/api/v1/agents/binary` accepting only an agent certificate pin. Unix runs stage in a
+   fresh private directory (`utils/remoteStaging.ts`). Every install mints its own invitation
+   code (`maxUses: 1`, 10-minute TTL) into an `agent.conf` readable by root / SYSTEM +
+   Administrators only (`renderAgentConf()`; `AGENT_CONF_PATHS`); the server URL in it passes
+   the script-safe allowlist (`utils/agentServerUrl.ts`). Every substituted script value is
+   allowlisted. The Linux agent runs as root with only `CAP_NET_ADMIN` in its bounding set
+   (`utils/agentUnit.ts`). Uninstall revokes the endpoint's bearer. Leans on rules 3, 4, 11.
    → [narrative-12.md#rule-12](narrative-12.md#rule-12)
+
+13. **The agent CLI's privilege is the operating system's** — `charon-agent` is one binary: a
+   root / LocalSystem service and a CLI that asks it questions over a local channel
+   (`agent/internal/ipc`). The service listens on TWO endpoints and a command is admitted by
+   the endpoint it arrived on, never by anything the request says: the user endpoint (Unix
+   socket mode 0666; Windows pipe open to Authenticated Users) carries `status`, `login`,
+   `logout`; the admin endpoint (socket mode 0600; pipe DACL SYSTEM + Administrators) carries
+   `tags`, `policies`, `firewall` (`agent/cmd/charon-agent/ipc_handler.go → adminCommands`,
+   `handleIPC()`). The bearer never crosses the channel — the service is the only process that
+   talks to the server. `status` is readable by any local user, so it carries counts and never
+   a tag or policy name. The CLI can read and bind a user; it cannot run anything: the agent
+   has no remote-command surface. Leans on rule 4.
+   → [narrative-13.md#rule-13](narrative-13.md#rule-13)
+
+14. **An endpoint's state is server-authoritative and bearer-scoped** — `GET /agents/state`
+   (`src/services/agentStateService.ts → getEndpointState()`) hands an agent its tags (with
+   reasons), the policies they pull in (`policyService → resolvePoliciesForTags()`), its
+   `hostEnforcementMode` and bound user. It is computed for `req.agent.endpointId` — the
+   bearer's endpoint, never an id from the request — from rows the reconciler wrote; nothing
+   the agent sends feeds it. The payload carries tag / policy NAMES only: no ids, no
+   `charon-` Fortinet spelling, no other endpoint's data. A tag disabled since the last
+   reconcile neither shows nor pulls its policies in. `revision` is a hash of the content
+   (`computeRevision()`), served as the ETag with `Cache-Control: no-store`. The WebSocket
+   `refresh-state` frame is a body-less nudge (`agentChannelService → publishStateRefresh()`);
+   the data always travels the pinned HTTP path. Receiving a policy enforces nothing:
+   `hostEnforcementMode` defaults to `monitor`. Leans on rules 2, 4.
+   → [narrative-14.md#rule-14](narrative-14.md#rule-14)
+
+15. **A user binding is only as strong as the way it was made** — `Endpoint.boundVia` records
+   it. `login`: the person authenticated — `POST /agents/login` (local; a TOTP account binds
+   only after `authService → totpLoginStep()` verifies, never on the password alone) or the
+   browser flow (`src/services/agentLoginService.ts`): the agent holds a device code stored
+   only as SHA-384, the person TYPES a short user code into `/agent-login.html`, sees which
+   device asked, and confirms with a CSRF-protected POST from their own session
+   (`requireSessionUser` — never an API token); requests are single-use and live ten minutes.
+   `os-user`: the agent reported who is signed in to the OS — opt-in (Setting
+   `agent.userBinding`, `authentication` fullwrite), resolved only to an account
+   `DirectoryObject` already mirrors, and ambiguity binds nobody
+   (`osUserBindingService → applyOsUsers()`). A login binding is never displaced or cleared by
+   an os-user one: `verificationService → bindOsUser()` / `clearBinding(id, "os-user")` are
+   conditional writes. Every binding change reconciles the endpoint's tags.
+   → [narrative-15.md#rule-15](narrative-15.md#rule-15)

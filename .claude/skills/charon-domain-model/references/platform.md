@@ -53,6 +53,10 @@ model Event {
 |---|---|---|---|
 | `agent.cert_pins` | `{ canonical, staged[] }` — leaf-cert SHA-256 pins handed to agents | `src/services/certPinService.ts` | enrollment, `GET /agents/config` |
 | `cert.leaf` | `{ pem, certPath, keyPath }` — the served leaf certificate (the key stays on disk, 0600) | `src/services/webServerService.ts → rotateCertAndKey()` | `webServerService.ts` (HTTPS facts, rotate) |
+| `agent.autoBuildOnVersionMismatch` | `{ enabled }` (default on) — rebuild the agent at boot when `agent/VERSION` moved | `PUT /server-settings/agents/auto-build` | `src/jobs/autoBuildAgents.ts` |
+| `agent.codeSigning` | `{ enabled, keystorePath, keystorePassword (sealed), alias, tsaUrl }` — optional Windows signing | `src/services/agentSigningService.ts → updateSigningConfig()` | the in-app build |
+| `agent.signing.lastFailure` | the last signing failure, for the card's alert | `agentSigningService → recordSigningFailure()` | `getSigningAlert()` |
+| `agent.userBinding` | `{ mode }` — `login` (default) or `os-user`: whether the agent's OS-session report may bind a user (business rule 15) | `src/services/osUserBindingService.ts → updateUserBindingSettings()` (`PUT /server-settings/agents/user-binding`) | `osUserBindingService → applyOsUsers()` (every heartbeat) |
 | `auth.mode` | `{ mode }` — the endpoint agent's sign-in mode (local / saml / oidc) | `src/services/authService.ts → setAgentAuthMode()` (`PUT /auth/agent-mode`) | `authService.ts → getActiveAuthMode()` (`GET /agent/auth-config`, `/agents/login`) |
 | `passwordPolicyConfig` | `{ minLength (8–128), requireLowercase/Uppercase/Number/Special, forceChangeOnLogin }` | `src/services/passwordPolicyService.ts` | every password write, the login re-check |
 | `saml` | `{ enabled, applicationUrl, idpEntityId, idpLoginUrl, idpLogoutUrl, idpCertificate, wantResponseSigned }` — no secret | `src/services/samlAuthService.ts` | SAML sign-in, `/auth/saml/config` |

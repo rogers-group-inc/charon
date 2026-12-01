@@ -27,3 +27,23 @@ source edit (fleet-wide), manual `/tags/reconcile`.
 | `posture` | the endpoint's PostureState equals the source ref |
 
 Each effective tag carries `reasons[]` — the audit breadcrumb stored on EndpointTag.
+
+## Segmentation policies and the agent's own view
+
+Tags are also the vocabulary of **micro-segmentation**. A `Policy` is source tag → destination
+tag over `ServiceObject`s, allow or deny (`src/services/policyService.ts`), with `targets`
+saying where it is enforced: the endpoints' host firewalls (via the agent), Fortinet, or both.
+
+| Stage | What happens | State today |
+|---|---|---|
+| define | policy / service-object CRUD (`/policies`, `/service-objects`, `policies` key) | live |
+| resolve | `policyService → resolvePoliciesForTags()` — the enabled policies naming a tag the endpoint holds; an "any" side never pulls an endpoint in | live |
+| deliver | `GET /agents/state` (`agentStateService`) + the `refresh-state` WebSocket nudge after a reconcile change, a policy / service edit, or a binding change | live |
+| show | `charon-agent tags` / `policies` on the host | live |
+| enforce on the host | the agent programs its own namespace on the host firewall | **not built** — every endpoint is `hostEnforcementMode = monitor` |
+| enforce on Fortinet | `charon-*` policy / service objects | **not built** |
+
+Delivering a policy enforces nothing (business rule 14). The agent can already READ the host
+firewall (`charon-agent firewall show`; nftables on Linux, Windows Defender Firewall on
+Windows) and marks which objects are Charon's — the same ownership boundary rule 1 draws on
+Fortinet.

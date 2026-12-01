@@ -363,15 +363,58 @@ Event is throttled.
 
 ## services/verificationService.ts
 
-**What it owns:** the `{user↔device↔IP}` binding + VerificationSession.
-**Public API:** `bindVerification`, `clearBinding`.
-**Cross-service deps:** Writes Endpoint.boundUser*, VerificationSession;
-`eventService → logEvent()` (`agent.login` / `agent.logout`).
-**Used by:** routes/agents login/logout (`src/api/routes/agents.ts`).
+**What it owns:** the `{user↔device↔IP}` binding + VerificationSession, and its provenance
+(`Endpoint.boundVia`).
+**Public API:** `bindVerification` (a login), `bindOsUser` (the agent's OS-session report),
+`clearBinding(endpointId, only?)`; type `BindingSource`.
+**Cross-service deps:** Writes Endpoint.boundUser* / boundVia, VerificationSession;
+`eventService → logEvent()` (`agent.login` / `agent.os_user_bound` / `agent.logout`).
+**Used by:** `src/api/routes/agents.ts` (login / logout), `agentLoginService → confirmLogin()`,
+`osUserBindingService → applyOsUsers()`.
 **Invariants:** changing the binding MUST trigger a reconcile (user-derived tags depend on
-boundUserKey).
+boundUserKey). A login binding is never displaced or cleared by an os-user one — `bindOsUser()`
+and `clearBinding(id, "os-user")` are conditional writes (business rule 15).
 **When changing this:** expiry handling must clear the binding the same way logout does.
 
+---
+
+## services/agentLoginService.ts
+
+**What it owns:** the browser sign-in behind `charon-agent login` (AgentLoginRequest): device
+code + typed user code, describe, confirm, poll.
+**Public API:** `startLogin`, `describeLogin`, `confirmLogin`, `pollLogin`, `normalizeUserCode`,
+`formatUserCode`, `LOGIN_REQUEST_TTL_MS`, `LOGIN_POLL_INTERVAL_SEC`; types `LoginStart`,
+`LoginRequestView`, `LoginPoll`.
+**Cross-service deps:** `verificationService → bindVerification()`; `eventService → logEvent()`
+(`agent.login.browser_confirmed`, with both addresses); `src/utils/crypto.ts → sha384hex()`.
+**Used by:** `src/api/routes/agents.ts` (`/login/start`, `/login/poll`),
+`src/api/routes/agentLogin.ts` (`/agent-login/request`, `/confirm`).
+**Invariants:** business rule 15 — hash-only device code, single use, ten minutes, one live
+request per endpoint, identical failures for unknown / expired / used codes, the bound user is
+the session's.
+**When changing this:** never put the user code in the link, and never let
+`public/js/agent-login.js` read it from the address bar. `tests/unit/agentLogin.test.ts`.
+
+---
+
+## services/osUserBindingService.ts
+
+**What it owns:** Setting `agent.userBinding` and binding a user from the agent's OS-session
+report.
+**Public API:** `getUserBindingSettings`, `updateUserBindingSettings`,
+`invalidateUserBindingSettings`, `parseUserBindingSettings`, `applyOsUsers`, `normalizeOsUsers`,
+`identifierCandidates`, `USER_BINDING_SETTING_KEY`, `MAX_OS_USERS`; types `UserBindingMode`,
+`UserBindingSettings`, `OsUser`.
+**Cross-service deps:** `settingsStore → createSettingStore()`;
+`verificationService → bindOsUser()` / `clearBinding()`; `eventService → logEvent()`
+(`agent.user_binding.mode_changed`); reads DirectoryObject.
+**Used by:** `agentHeartbeatService → recordHeartbeat()`,
+`src/api/routes/settings/agentUserBinding.ts`.
+**Invariants:** off by default; an outage reading the setting answers `login`; resolves only
+to a mirrored directory user; ambiguity binds nobody; the directory lookup runs only when the
+reported set changed (it is on the heartbeat path of every endpoint).
+**When changing this:** scale-check at 2000 endpoints × one heartbeat a minute.
+`tests/unit/osUserBinding.test.ts`.
 ---
 
 ## services/eventService.ts

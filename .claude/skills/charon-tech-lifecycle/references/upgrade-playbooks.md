@@ -46,7 +46,9 @@ it with `npm run check:versions`, and have a human review before merge.
    `openssl s_client -connect <host>:443 -groups X25519MLKEM768 -tls1_3`.
 3. Any change to TLS needs a security-qualified reviewer (`CONTRIBUTING.md`).
 
-## Rust MSRV
+## Go (the agent)
 
-Raise `rust-version` in `agent/src-tauri/Cargo.toml` only when a dependency requires it; bump
-`agent/VERSION`.
+Move all four checked sites together (version-pin-inventory.md → Go), plus
+`deploy/install-rhel.sh` by hand, then `npm run check:versions`. Bump `agent/VERSION`, run
+`make winres` in `agent/`, and run the agent's gofmt / vet / test on Linux and Windows. A
+`go.mod` dependency bump alone needs only `go mod tidy` + the tests + the VERSION bump.

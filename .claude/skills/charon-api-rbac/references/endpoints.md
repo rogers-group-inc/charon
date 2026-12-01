@@ -77,11 +77,22 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 ### Public — agent (`src/api/routes/agent.ts`, `src/api/routes/agents.ts`, `src/api/routes/agentsWs.ts`)
 - `GET    /agent/auth-config`   — server-dictated agent login mode
 - `POST   /agents/enroll`       — invitation code → bearer + cert pins (rate-limited)
-- `POST   /agents/heartbeat`    — agent bearer
+- `POST   /agents/heartbeat`    — agent bearer; address, OS, agent version and `osUsers` (≤ 32); reconciles + pushes `refresh-state` when the os-user binding changed
 - `POST   /agents/posture`      — agent bearer; enqueues a reconcile when the state changed
 - `GET    /agents/config`       — agent bearer; current pins (rotation) + active auth mode
-- `POST   /agents/login`        — agent bearer; `agentLoginLimiter` (per endpoint); binds {user↔device↔IP}, enqueues reconcile
+- `GET    /agents/state`        — agent bearer; the bearer's OWN tags + policies + `hostEnforcementMode` + bound user; ETag = content revision, 304 on `If-None-Match`, `Cache-Control: no-store` (business rule 14)
+- `POST   /agents/login`        — agent bearer; `agentLoginLimiter` (per endpoint); local mode only; `{ mfaRequired }` until a second call carries a `totp` that verifies; binds {user↔device↔IP}, enqueues reconcile
+- `POST   /agents/login/start`  — agent bearer; `agentLoginLimiter`; begins the browser sign-in → `{ url, code, userCode, expiresInSec, pollIntervalSec }` (the url carries no code)
+- `POST   /agents/login/poll`   — agent bearer; `{ code }` → `pending` | `bound` | `expired`
 - `POST   /agents/logout`       — agent bearer; clears the binding, enqueues reconcile
+
+Every bearer route acts on `req.agent.endpointId` and ignores any endpoint id in the request.
+
+### Sign in a device — any signed-in SESSION (`src/api/routes/agentLogin.ts`, mounted at `/agent-login`)
+The browser half of `charon-agent login` (business rule 15). No function key — it binds the
+caller's own identity; `requireSessionUser` (an API token is refused) + `agentLoginConfirmLimiter`.
+- `GET    /agent-login/request?code=` — which device the typed user code belongs to (changes nothing)
+- `POST   /agent-login/confirm`       — `{ code }`; binds the session's user to that endpoint, reconciles, pushes `refresh-state`
 - WS `GET /agents/ws`           — telemetry (bearer in `Sec-WebSocket-Protocol`)
 
 ### Endpoints — `endpoints read` (`src/api/routes/endpoints.ts`)
@@ -101,7 +112,7 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 - `DELETE /agent-deployments/:id`            — forget the record — **`endpoints fullwrite`**
 
 ### Public — agent installer download (`src/api/routes/agentBinary.ts`)
-- `GET    /agents/binary/:file` — manifest installers only, `agentBinaryLimiter`; mounted BEFORE `/agents` (whose router demands a bearer). The Windows push install pulls from here pinning the agent cert and checking the SHA-256.
+- `GET    /agents/binary/:file` — manifest binaries only, `agentBinaryLimiter`; mounted BEFORE `/agents` (whose router demands a bearer). The Windows push install pulls from here pinning the agent cert and checking the SHA-256.
 
 ### Integrations — `integrations read` (`src/api/routes/integrations.ts`)
 - `GET    /integrations/types`
@@ -132,8 +143,14 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 - `POST   /tags/reconcile` — `tags write`; fleet-wide reconcile
 
 ### Policies — `policies read` (`src/api/routes/policies.ts`)
-- `GET    /policies`
-- `POST   /policies`, `PUT /policies/:id`, `DELETE /policies/:id` — `policies write`
+- `GET    /policies` — with `srcTag`, `dstTag`, `services`
+- `POST   /policies`, `PUT /policies/:id`, `DELETE /policies/:id` — `policies write`. Body:
+  `srcTagId` / `dstTagId` (null = any; at least one), `serviceIds[]`, `action`, `targets`,
+  `priority`, `enabled`. Each write pushes `refresh-state` to the endpoints holding either tag.
+
+### Service objects — `policies read` (`src/api/routes/serviceObjects.ts`, mounted at `/service-objects`)
+- `GET    /service-objects`
+- `POST   /service-objects`, `PUT /service-objects/:id`, `DELETE /service-objects/:id` — `policies write`; a delete is 409 while a policy uses the object
 
 ### Public — login branding (`src/api/routes/settings/customization.ts` → `publicBrandingRouter`)
 Mounted at `/branding` BEFORE `requireAuth`; rate-limited (120/min). Returns only
@@ -186,11 +203,14 @@ declares its own `requirePermission`. "sys" = `serverSettingsSystem`, "data" =
 **Agents** (`agents.ts`, mounted at `/server-settings`; ported from polaris)
 - `GET|PUT /server-settings/agents/windows-ssh` (sys read / write) — SSH Deployment onboarding config
 - `POST /server-settings/agents/windows-ssh/generate` (sys write **+ `credentials write`**, `adminActionLimiter`) — the deployment keypair
-- `GET /server-settings/agents/windows-ssh/script?platform=&kind=` (sys read) — onboarding remediation / detection script
+- `GET /server-settings/agents/windows-ssh/script?platform=&kind=` (sys read) — onboarding remediation / detection script, or `kind=offboarding`
+- `GET /server-settings/agents/build/inventory`, `/build/current`, `/build/:buildId` (sys read); `POST /agents/build` (sys write, `adminActionLimiter`, 202); `DELETE /agents/build/:buildId` (sys write); `POST /agents/prune` (sys write, limiter) — the in-app agent build
+- `GET|PUT /server-settings/agents/auto-build` (sys read / write); `GET /agents/signing` (sys read — never the jar path), `PUT /agents/signing`, `POST /agents/signing/test` (sys write, limiter)
 - `GET /server-settings/agents/script-publish/targets` (sys read); `POST /script-publish/intune` (sys write **+ `integrations fullwrite`**) — always UNASSIGNED
 - `GET /server-settings/agents/ssh-host-keys`, `GET /tls-cert-pins`, `GET /archived-host-pins` (sys read); `DELETE /ssh-host-keys/:id`, `DELETE /tls-cert-pins/:id`, `POST /tls-cert-pins/:id/trust {fingerprint}` (sys write) — business rule 11
 - `GET|PUT /server-settings/agents/server-url` (sys read / write) — override + effective URL (allowlisted)
 - `GET /server-settings/agents/installed`, `/installed-summary` (`endpoints read`)
+- `GET|PUT /server-settings/agents/user-binding` (`agentUserBinding.ts`; **`authentication` read / fullwrite**) — `{ mode: "login" | "os-user" }` (business rule 15)
 - `POST /server-settings/agents/upgrade-all` (sys write **+ `endpoints fullwrite`**, `adminActionLimiter`)
 - `GET|PUT /server-settings/ipv6` (read / write),
   `GET /login-access` (read; the read-only Web Server card — editing is `PUT /auth/login-access`)
@@ -237,7 +257,7 @@ declares its own `requirePermission`. "sys" = `serverSettingsSystem`, "data" =
   `adminActionLimiter`)
 
 ### Maintenance — agent installers — `serverSettingsData read` (`src/api/routes/maintenance.ts`)
-- `GET    /server-settings/maintenance/agents`, `GET …/agents/download/:file` — prebuilt installers (manifest allowlist)
+- `GET    /server-settings/maintenance/agents`, `GET …/agents/download/:file` — the built agent binaries (manifest allowlist)
 
 Capacity, backups, updates and restart moved to `src/api/routes/settings/maintenance.ts` above.
 

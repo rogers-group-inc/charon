@@ -104,14 +104,12 @@ Page scripts call `Charon.init()` first and build after it resolves; an unauthen
 finalize the server process exits; the page polls `/health` until the configured app answers,
 then redirects to login (`deploy` → cross-cutting-deployment.md → First-run wizard).
 
-## The agent GUI
+## The agent has no GUI
 
-`agent/ui/` (vanilla JS, `index.html` + `app.js`) reuses the Charon stylesheet so the agent
-matches the server: an enrollment view → the server-dictated login view. See `charon-agent`.
-`agent/ui/css/styles.css`, `agent/ui/css/charon.css` and `agent/ui/js/theme-init.js` are
-byte-for-byte copies of the `public/` files (`tests/unit/agentUiSync.test.ts`); the agent's
-own layout is `agent/ui/css/agent.css`. The agent has no theme band — it follows the OS
-(morning / nightfall). After re-copying `styles.css` from polaris, copy it on into
-`agent/ui/css/` too and bump `agent/VERSION`. Use `type="text"` (with `inputmode`) rather than
-`type="url"` / `type="email"`: the polaris stylesheet styles only text, password, number and
-datetime-local inputs.
+The endpoint agent is a service + CLI (`charon-agent`); the Tauri window and its `agent/ui/`
+copies of the stylesheet are gone. The one page the agent leans on is
+`public/agent-login.html` (`public/js/agent-login.js`, styles `.agent-login-*` in
+`charon.css`) — the browser half of `charon-agent login`, an ordinary Charon page behind the
+ordinary sign-in. See `charon-agent`. Form-input note that page relies on: use `type="text"`
+(with `inputmode`) rather than `type="url"` / `type="email"` — the polaris stylesheet styles
+only text, password, number and datetime-local inputs.

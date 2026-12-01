@@ -30,13 +30,16 @@ enforcement via the enforcement-sync payload.
 EndpointTag.
 **Public API:** `reconcileEndpoint`, `reconcileAll`; type `ReconcileResult`.
 **Cross-service deps:** `tagService → computeEffectiveTags()`; `eventService → logEvent()`
-(breadcrumb); publishes `QUEUES.enforcementSync` (`src/jobs.ts → publish()`).
+(breadcrumb); publishes `QUEUES.enforcementSync` (`src/jobs.ts → publish()`);
+`agentChannelService → publishStateRefresh()`.
 **Used by:** `src/jobs/tagReconcileJob.ts` (worker consumer), `src/api/routes/tags.ts`
 (`POST /tags/reconcile`), `src/services/integrationService.ts` (after directory discovery).
 **Invariants:**
 - Idempotent: diff desired vs stored EndpointTag, apply the delta, publish `enforcementSync`
   only on change.
 - Ownership-scoped by construction: only Charon's own EndpointTag/Tag rows are touched here.
+- On a change it also pushes `refresh-state` to that endpoint's agent
+  (`agentChannelService → publishStateRefresh()`), after the enforcement publish.
 **When changing this:** keep the "enqueue only on change" property — an unconditional publish
 turns every login into a Fortinet write attempt.
 
@@ -60,15 +63,40 @@ affected endpoints — TODO: populate when the group-edit → reconcile trigger 
 
 ## services/policyService.ts
 
-**What it owns:** Policy CRUD (intent only; the enforcer applies it).
-**Public API:** `listPolicies`, `createPolicy`, `updatePolicy`, `deletePolicy`; type
-`PolicySpec`.
-**Cross-service deps:** `eventService → logEvent()`.
-**Used by:** `src/api/routes/policies.ts`.
-**Invariants:** namespaced `charon-*` at the Fortinet boundary (rule 1); applied dry-run unless
-the integration's enforce toggle is ON (rule 2).
-**When changing this:** TODO: populate when policy push lands in `fortinetEnforcementService`.
+**What it owns:** segmentation-policy CRUD and resolving which policies involve an endpoint.
+**Public API:** `listPolicies`, `createPolicy`, `updatePolicy`, `deletePolicy`, `policyRole`,
+`resolvePoliciesForTags`, `resolveEndpointPolicies`; types `PolicyInput`, `PolicyUpdate`,
+`PolicyAction`, `PolicyTargets`, `PolicyRole`, `ResolvedPolicy`.
+**Cross-service deps:** `eventService → logEvent()`;
+`agentChannelService → publishStateRefreshForTags()`.
+**Used by:** `src/api/routes/policies.ts`; `agentStateService → getEndpointState()`.
+**Invariants:**
+- Intent only — nothing here writes a firewall (rules 2, 14). Namespaced `charon-*` at the
+  Fortinet boundary only (rule 1).
+- A policy names a tag on at least one side; never "any → any".
+- Only a NAMED tag involves an endpoint (`policyRole()`): `any → db` does not fan out to the
+  fleet.
+- Every write notifies the endpoints of the tags the policy LEFT as well as the ones it holds.
+**When changing this:** a new field an agent must see goes into `ResolvedPolicy`,
+`agentStateService → computeRevision()` and `agent/internal/transport/client.go → StatePolicy`
+together (bump `agent/VERSION`). `tests/unit/segmentationPolicy.test.ts`.
 
+---
+
+## services/serviceObjectService.ts
+
+**What it owns:** the named protocol/port sets policies reference.
+**Public API:** `listServiceObjects`, `createServiceObject`, `updateServiceObject`,
+`deleteServiceObject`, `normalizePorts`, `resolvePorts`; types `ServiceObjectInput`,
+`ServiceProtocol`.
+**Cross-service deps:** `eventService → logEvent()`;
+`agentChannelService → publishStateRefreshForTags()`.
+**Used by:** `src/api/routes/serviceObjects.ts`.
+**Invariants:** `ports` is canonical — digits, commas, hyphens — because it is rendered into
+firewall rules; tcp / udp need ports, icmp / any have none; an object a policy uses cannot be
+deleted; a protocol / port change notifies the endpoints of every policy using it.
+**When changing this:** a new protocol needs the `ServiceProtocol` enum, the agent's
+`StateService`, and both enforcement renderers.
 ---
 
 ## services/postureService.ts

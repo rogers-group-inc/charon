@@ -5,10 +5,14 @@ reach network resources and enforces by pushing **dynamic tags to Fortinet**, wh
 apply dynamic firewall policies. A member of the Polaris family: it reuses Polaris's stack,
 conventions and UI design system, but shares no runtime or database with it.
 
-Flow: an **endpoint agent** enrolls with a one-time invitation code → opens a telemetry
-connection → shows a **server-dictated login GUI** → the server resolves user + device to **ZTNA
-tags** (directory group / OU / custom group / posture) → syncs tags to FortiManager/FortiGate as
-dynamic address-group members and maintains `charon-*` policies referencing them.
+Flow: an **endpoint agent** (a privileged service + CLI, no GUI) enrolls with a one-time
+invitation code → opens a telemetry connection → a user is bound by `charon-agent login` (the
+server dictates the mode) → the server resolves user + device to **ZTNA tags** (directory group
+/ OU / custom group / posture) → syncs tags to FortiManager/FortiGate as dynamic address-group
+members and maintains `charon-*` policies referencing them. The same tags drive
+**micro-segmentation**: segmentation policies (tag → tag over service objects) are delivered to
+each agent, which will enforce them on the host firewall (delivery and read-only inventory
+today; host enforcement is a later phase, `monitor` by default).
 
 **The repo is PUBLIC.** Security lives in the crypto/protocol, never in obscurity. No secrets or
 real data (PII/COI/CIM/hostnames) ever get committed.
@@ -79,8 +83,8 @@ In-place references the skills point at: `.env.example` (runtime variables, with
 ## Architecture
 
 Code lives in `src/` (`api/routes/`, `api/middleware/`, `services/`, `jobs/`, `utils/`,
-`setup/`, `cli/`). Frontend is vanilla JavaScript in `public/`. The endpoint agent is a Tauri app
-in `agent/`. Database schema in `prisma/schema.prisma`, migrations in `prisma/migrations/`.
+`setup/`, `cli/`). Frontend is vanilla JavaScript in `public/`. The endpoint agent is a Go
+service + CLI in `agent/` (forked from the Polaris agent; the server builds it itself). Database schema in `prisma/schema.prisma`, migrations in `prisma/migrations/`.
 Installer, HA script, systemd units and nginx template in `deploy/`; doc and version guards in
 `scripts/`.
 
@@ -108,7 +112,7 @@ Installer, HA script, systemd units and nginx template in `deploy/`; doc and ver
 | Outbound HTTP | undici (per-call TLS-verify toggle) |
 | Metrics | prom-client |
 | Transport | nginx TLS 1.3 with hybrid `X25519MLKEM768` (OpenSSL 3.5) |
-| Endpoint agent | Tauri (Rust core + web GUI) |
+| Endpoint agent | Go (static binary: service + CLI; nftables / Windows Firewall readers) |
 | Testing | Vitest + Supertest |
 | Frontend | Vanilla JavaScript + HTML, no build step; Polaris UI design system (`styles.css`) + `charon.css` |
 
@@ -170,7 +174,13 @@ is correct for all of them, and cover each shape with a test.
   flipping to `enforce` needs the `enforcement` fullwrite permission + human review. Only ever
   touch `charon-*` objects. Every change logs an Event. (Business rules 1, 2.)
 - **Agent trust:** the agent pins the server **leaf-cert SHA-256** (not system roots) + a
-  per-agent bearer (hashed server-side). Dual-pin rotation supported. (Rule 4.)
+  per-agent bearer (hashed server-side). Dual-pin rotation supported. (Rule 4.) The agent's CLI
+  gets its privilege from the OS, never from the request (rule 13); what an agent is told about
+  itself is server-authoritative and bearer-scoped (rule 14); a login binding outranks an
+  OS-reported one (rule 15).
+- **Host enforcement mirrors Fortinet's.** The agent writes only its own namespace (`charon`
+  nftables table / `charon-*` rules), `Endpoint.hostEnforcementMode` defaults to `monitor`, and
+  delivering a policy enforces nothing.
 - **Roles:** branch on `roleConfig()` flags, never the role string; schedulers start only on the
   leader. (Rules 5, 6.)
 - Services (`src/services/`) contain **all business logic**. Route handlers are thin — validate

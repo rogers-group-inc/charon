@@ -8,7 +8,7 @@
  * THE ONE DELIBERATE DIFFERENCE FROM POLARIS: polaris runs its agent as an
  * unprivileged `DynamicUser`. Charon's agent reads the host firewall today
  * (nftables over netlink — `charon-agent firewall show`, the posture firewall
- * signal) and, in the micro-segmentation phase, programs its own `inet charon`
+ * signal) and, when an endpoint is switched to enforce, programs its own `inet charon`
  * table. Netlink access to nftables needs CAP_NET_ADMIN in the initial user
  * namespace, so the unit runs as root — but with the capability BOUNDING set
  * cut down to what the agent uses, so "root" here cannot load modules, change

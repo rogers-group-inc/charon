@@ -11,8 +11,8 @@ server dictates the mode) → the server resolves user + device to **ZTNA tags**
 group / OU / custom group, posture, and the device itself — hostname, OS, kind, manager) → syncs tags to FortiManager/FortiGate as dynamic address-group
 members and maintains `charon-*` policies referencing them. The same tags drive
 **micro-segmentation**: segmentation policies (tag → tag over service objects) are delivered to
-each agent, which will enforce them on the host firewall (delivery and read-only inventory
-today; host enforcement is a later phase, `monitor` by default).
+each agent, which enforces them on the host firewall (Linux / nftables; per endpoint, `monitor`
+by default — rule 17).
 
 **The repo is PUBLIC.** Security lives in the crypto/protocol, never in obscurity. No secrets or
 real data (PII/COI/CIM/hostnames) ever get committed.
@@ -178,9 +178,9 @@ is correct for all of them, and cover each shape with a test.
   gets its privilege from the OS, never from the request (rule 13); what an agent is told about
   itself is server-authoritative and bearer-scoped (rule 14); a login binding outranks an
   OS-reported one (rule 15).
-- **Host enforcement mirrors Fortinet's.** The agent writes only its own namespace (`charon`
-  nftables table / `charon-*` rules), `Endpoint.hostEnforcementMode` defaults to `monitor`, and
-  delivering a policy enforces nothing.
+- **Host enforcement mirrors Fortinet's.** The agent writes only its own `inet charon` nftables
+  table and can only restrict; `Endpoint.hostEnforcementMode` defaults to `monitor`, turning it
+  on needs `enforcement` fullwrite, and delivering a policy enforces nothing. (Rule 17.)
 - **Roles:** branch on `roleConfig()` flags, never the role string; schedulers start only on the
   leader. (Rules 5, 6.)
 - Services (`src/services/`) contain **all business logic**. Route handlers are thin — validate

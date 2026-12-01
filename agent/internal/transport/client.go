@@ -9,6 +9,7 @@
 //	POST /api/v1/agents/login/start — bearer; begin the browser (SAML/OIDC) flow
 //	POST /api/v1/agents/login/poll  — bearer; has the browser flow bound a user yet
 //	POST /api/v1/agents/logout      — bearer; clear the user binding
+//	POST /api/v1/agents/enforcement — bearer; what the agent did with its state
 //
 // One *http.Client with a pinned TLS transport is reused across all calls.
 // The bearer is stamped into the Authorization header for everything except
@@ -290,6 +291,13 @@ type StateResponse struct {
 	Policies            []StatePolicy `json:"policies"`
 	HostEnforcementMode string        `json:"hostEnforcementMode"` // monitor | enforce
 	BoundUser           string        `json:"boundUser,omitempty"`
+	// Peers holds, for every source tag of a host-targeted policy this
+	// endpoint is the destination of, the current addresses of that tag's
+	// members. Absent from a server that predates host enforcement.
+	Peers map[string][]string `json:"peers,omitempty"`
+	// AlwaysAllow is the operator's list of CIDRs that are accepted inbound
+	// before any policy is consulted (management networks).
+	AlwaysAllow []string `json:"alwaysAllow,omitempty"`
 }
 
 // FetchState pulls this endpoint's tags and policies. ifNoneMatch is the
@@ -324,6 +332,30 @@ func (c *Client) FetchState(ifNoneMatch string) (*StateResponse, error) {
 		return nil, fmt.Errorf("state: decode: %w", err)
 	}
 	return &out, nil
+}
+
+// ─── Host enforcement report ──────────────────────────────────────────
+
+// EnforcementReport tells the server what the agent did with the state it
+// was given. Mirrors the schema of POST /agents/enforcement.
+type EnforcementReport struct {
+	Revision string `json:"revision"`
+	Mode     string `json:"mode"`    // monitor | enforce
+	Status   string `json:"status"`  // monitoring | applied | rolled_back | error | unsupported | held
+	Backend  string `json:"backend"` // nftables | windows-firewall | none
+	Rules    int    `json:"rules"`
+	Sets     int    `json:"sets"`
+	Elements int    `json:"elements"`
+	Detail   string `json:"detail,omitempty"` // ≤ 500 characters
+}
+
+// ReportEnforcement posts the report. A server that predates host
+// enforcement answers 404; the caller treats that as "nobody to tell".
+func (c *Client) ReportEnforcement(r *EnforcementReport) error {
+	if err := c.do("POST", "/api/v1/agents/enforcement", r, nil, true); err != nil {
+		return fmt.Errorf("enforcement report: %w", err)
+	}
+	return nil
 }
 
 // ─── User login / logout ──────────────────────────────────────────────

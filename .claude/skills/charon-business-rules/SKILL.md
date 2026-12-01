@@ -48,6 +48,7 @@ rule from 8 on has a narrative file.
 | change what an agent is told about itself (`/agents/state`, `refresh-state`), or a segmentation policy's shape | 14, 1, 2 |
 | change how a user is bound to an endpoint (agent login, the browser confirmation, OS-user binding) | 15 |
 | add or change a tag source, especially one fed by what the agent reports about the device | 16 |
+| change anything that writes, or decides to write, a HOST firewall (the agent's `inet charon` table, the enforce switch, peer sets, always-allow networks) | 17, 1, 2 |
 | change HA node enrollment or the `/ha/enroll` surface | 9 |
 | add a scheduler, a periodic job, anything that must run exactly once | 5 |
 | gate code on the process role | 6 |
@@ -81,7 +82,8 @@ rule from 8 on has a narrative file.
   [references/narrative-13.md](references/narrative-13.md) (rule 13),
   [references/narrative-14.md](references/narrative-14.md) (rule 14),
   [references/narrative-15.md](references/narrative-15.md) (rule 15),
-  [references/narrative-16.md](references/narrative-16.md) (rule 16).
+  [references/narrative-16.md](references/narrative-16.md) (rule 16),
+  [references/narrative-17.md](references/narrative-17.md) (rule 17).
 
 ## Index
 
@@ -107,6 +109,7 @@ rule from 8 on has a narrative file.
 | 14 | An endpoint's state is server-authoritative and bearer-scoped (names only; delivery is not enforcement) | invariants | narrative-14 |
 | 15 | A user binding is only as strong as the way it was made (login outranks os-user; the browser code is typed and confirmed) | invariants | narrative-15 |
 | 16 | A device's facts are its own assertions (device_* tag sources trust the host's administrator; a rename is audited; manual assignment is the exception) | invariants | narrative-16 |
+| 17 | Host enforcement only restricts, in its own table, and watches by default (monitor default; enforce is fullwrite-gated per endpoint; rollback and local hold) | invariants | narrative-17 |
 
 Related: `charon-change-impact` (where each rule is enforced in code),
 `charon-enforcement` (rules 1, 2, 5 in the pipeline), `charon-agent` (rules 4, 13, 14, 15, 16).

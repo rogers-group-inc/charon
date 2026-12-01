@@ -12,6 +12,11 @@
 (function () {
   "use strict";
   var canWrite = false, canInvite = false, canDeploy = false;
+  var canEnforce = false, canSeeEnforcement = false;
+
+  // What the agent last reported doing with its segmentation policies.
+  var ENF_BADGE = { applied: "badge-active", monitoring: "badge-monitor", held: "badge-warning", rolled_back: "badge-conflict", error: "badge-conflict", unsupported: "badge-deprecated" };
+  var ENF_LABEL = { applied: "enforcing", monitoring: "monitoring", held: "held on host", rolled_back: "rolled back", error: "error", unsupported: "not supported" };
 
   // Polaris badge variants (styles.css).
   var POSTURE_BADGE = { compliant: "badge-available", noncompliant: "badge-conflict", unknown: "" };
@@ -43,6 +48,10 @@
       canWrite = window.Charon.can("endpoints", "write");
       canInvite = window.Charon.can("invitationCodes", "write");
       canDeploy = window.Charon.can("endpoints", "fullwrite");
+      canEnforce = window.Charon.can("enforcement", "fullwrite");
+      canSeeEnforcement = window.Charon.can("enforcement", "read");
+      if (canSeeEnforcement) document.getElementById("allowBtn").style.display = "";
+      wireAllowModal();
       if (!canInvite) document.getElementById("inviteBtn").style.display = "none";
       if (canDeploy) document.getElementById("deployBtn").style.display = "";
       wireInviteModal();
@@ -57,8 +66,12 @@
   function loadEndpoints() {
     window.api.get("/endpoints").then(function (data) {
       var body = document.getElementById("epBody");
-      if (!data.endpoints.length) { body.innerHTML = '<tr><td colspan="8" class="empty-state">No endpoints enrolled yet. Create an invitation code to enroll an agent.</td></tr>'; return; }
+      if (!data.endpoints.length) { body.innerHTML = '<tr><td colspan="9" class="empty-state">No endpoints enrolled yet. Create an invitation code to enroll an agent.</td></tr>'; return; }
       body.innerHTML = data.endpoints.map(epRow).join("");
+      if (canEnforce) data.endpoints.forEach(function (e) {
+        var t = document.querySelector('[data-enforce="' + e.id + '"]');
+        if (t) t.addEventListener("click", function () { toggleEnforcement(e); });
+      });
       if (canWrite) data.endpoints.forEach(function (e) {
         var b = document.querySelector('[data-revoke="' + e.id + '"]');
         if (b) b.addEventListener("click", function () {
@@ -68,6 +81,45 @@
         });
       });
     });
+  }
+
+  // Turning enforcement ON makes the agent write firewall rules on that host,
+  // so it is confirmed in words; turning it off removes them.
+  function toggleEnforcement(e) {
+    var name = e.hostname || e.id.slice(0, 8);
+    var on = e.hostEnforcementMode !== "enforce";
+    var msg = on
+      ? 'Turn host firewall enforcement ON for "' + name + '"?\n\n' +
+        "Its agent will apply the segmentation policies that target it: services named in an allow policy become reachable only from the allowed tags. " +
+        "Traffic from your always-allow networks is never blocked. The agent only restricts, in its own firewall table, and rolls back if it loses contact with Charon."
+      : 'Turn host firewall enforcement off for "' + name + '"?\n\nIts agent removes its rules and goes back to monitoring.';
+    if (!confirm(msg)) return;
+    window.api.patch("/endpoints/" + e.id + "/host-enforcement", { mode: on ? "enforce" : "monitor" })
+      .then(function () {
+        window.Charon.toast(on ? "Enforcement turned on for " + name : "Enforcement turned off for " + name);
+        loadEndpoints();
+      }).catch(err);
+  }
+
+  function enforcementCell(e) {
+    var esc = window.Charon.escapeHtml;
+    if (e.status === "revoked") return '<span class="muted">—</span>';
+    var rep = e.hostEnforcementReport || {};
+    var wanted = e.hostEnforcementMode === "enforce" ? "enforce" : "monitor";
+    var html;
+    if (rep.status) {
+      html = '<span class="badge ' + (ENF_BADGE[rep.status] || "") + '"' + (rep.detail ? ' title="' + esc(rep.detail) + '"' : "") + ">" +
+        esc(ENF_LABEL[rep.status] || rep.status) + "</span>";
+      // The switch and the agent's report disagree until the agent catches up.
+      if (rep.mode && rep.mode !== wanted) html += " <span class='muted'>→ " + wanted + "</span>";
+      if (rep.status === "applied" && typeof rep.rules === "number") html += "<br><span class='muted'>" + rep.rules + " rule" + (rep.rules === 1 ? "" : "s") + "</span>";
+    } else {
+      html = '<span class="badge badge-monitor">' + wanted + "</span><br><span class='muted'>no report yet</span>";
+    }
+    if (canEnforce) {
+      html += ' <button class="btn btn-secondary btn-sm" data-enforce="' + esc(e.id) + '">' + (wanted === "enforce" ? "Stop enforcing" : "Enforce") + "</button>";
+    }
+    return html;
   }
 
   function epRow(e) {
@@ -81,8 +133,37 @@
       "<td>" + esc(e.currentIp || "—") + "<br><span class='muted'>" + esc(e.currentMac || "") + "</span></td>" +
       '<td><span class="badge ' + (POSTURE_BADGE[e.postureState] || "") + '">' + e.postureState + "</span></td>" +
       "<td>" + tags + "</td>" +
+      "<td>" + enforcementCell(e) + "</td>" +
       "<td>" + (e.lastSeenAt ? formatDateTime(e.lastSeenAt) : "—") + "</td>" +
       "<td>" + revoke + "</td></tr>";
+  }
+
+  // ─── Always-allow networks (host enforcement) ──────────────────────────────
+
+  function wireAllowModal() {
+    var modal = document.getElementById("allowModal");
+    var close = function () { modal.classList.remove("open"); };
+    document.getElementById("allowClose").addEventListener("click", close);
+    document.getElementById("allowClose2").addEventListener("click", close);
+    document.getElementById("allowBtn").addEventListener("click", function () {
+      var errEl = document.getElementById("allowError");
+      errEl.hidden = true;
+      var box = document.getElementById("allowCidrs");
+      var save = document.getElementById("allowSave");
+      box.disabled = !canEnforce;
+      save.style.display = canEnforce ? "" : "none";
+      window.api.get("/endpoints/host-enforcement/always-allow").then(function (d) {
+        box.value = (d.cidrs || []).join("\n");
+        modal.classList.add("open");
+      }).catch(err);
+    });
+    document.getElementById("allowSave").addEventListener("click", function () {
+      var cidrs = document.getElementById("allowCidrs").value.split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      window.api.put("/endpoints/host-enforcement/always-allow", { cidrs: cidrs }).then(function () {
+        close();
+        window.Charon.toast("Always-allow networks saved");
+      }).catch(function (e) { var el = document.getElementById("allowError"); el.textContent = e.message; el.hidden = false; });
+    });
   }
 
   // ─── Deployments ──────────────────────────────────────────────────────────

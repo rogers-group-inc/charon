@@ -291,6 +291,7 @@ live WebSocket in every process; `agentEnrollmentService → enroll()` — refus
 **Public API:** `getEndpointState`, `computeRevision`, `revisionMatches`; types
 `EndpointState`, `EndpointStateTag`.
 **Cross-service deps:** `policyService → resolvePoliciesForTags()`;
+`hostEnforcementService → peerTagsOf()` / `resolvePeerAddresses()` / `getAlwaysAllow()`;
 `src/utils/crypto.ts → sha256hex()`. Reads Endpoint, EndpointTag, Tag.
 **Used by:** `src/api/routes/agents.ts` (`GET /state`).
 **Invariants:** business rule 14 — bearer-scoped, names only, a disabled tag is not in force,

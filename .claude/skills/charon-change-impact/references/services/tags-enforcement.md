@@ -146,3 +146,34 @@ intentionally dry-run-only until the policy-package install is completed.
 EnforcementState/Event/metrics shape); never widen scope past `charon-*`. FortiManager and
 standalone FortiGate are paired surfaces — a feature added to one path is evaluated for the
 other in the same change.
+
+---
+
+## services/hostEnforcementService.ts
+
+**What it owns:** the server side of host-firewall enforcement — the per-endpoint switch
+(`Endpoint.hostEnforcementMode`), the always-allow networks (Setting
+`hostEnforcement.alwaysAllow`), the peer address sets a destination host needs, the debounced
+fan-out when memberships or addresses change, and the agent's enforcement reports.
+**Public API:** `setHostEnforcementMode`, `getAlwaysAllow`, `setAlwaysAllow`,
+`invalidateAlwaysAllow`, `normalizeCidr`, `parseAlwaysAllow`, `resolvePeerAddresses`,
+`peerTagsOf`, `endpointsDependingOnTags`, `schedulePeerRefresh`, `flushPeerRefresh`,
+`schedulePeerRefreshForEndpoint`, `recordEnforcementReport`, `ALWAYS_ALLOW_SETTING_KEY`,
+`MAX_ALWAYS_ALLOW`, `MAX_PEERS_PER_TAG`, `ENFORCEMENT_STATUSES`; types `HostEnforcementMode`,
+`EnforcementStatus`, `EnforcementReport`.
+**Cross-service deps:** `agentChannelService → publishStateRefresh()`;
+`settingsStore → createSettingStore()`; `eventService → logEvent()`
+(`host_enforcement.mode.changed`, `.always_allow.changed`, `.applied`, `.rolled_back`,
+`.error`, `.held`). Reads EndpointTag, Policy; writes Endpoint, Setting.
+**Used by:** `src/api/routes/endpoints.ts` (the switch, always-allow),
+`src/api/routes/agents.ts` (`POST /enforcement`; an address change on heartbeat),
+`agentStateService → getEndpointState()` (peers, always-allow), `tagReconciler` (membership
+changes).
+**Invariants:** business rule 17. Monitor is the default and only the fullwrite-gated switch
+changes it; only literal addresses become peers; an allow-everything network is refused; a
+report never changes mode or policy; an outage reading always-allow answers none.
+**When changing this:** the state shape is hand-mirrored in
+`agent/internal/transport/client.go → StateResponse` and consumed by the agent's planner
+(`agent/internal/firewall`) — change both and bump `agent/VERSION`. Scale-check the fan-out:
+`schedulePeerRefresh` exists because a fleet reconcile changes thousands of memberships.
+`tests/unit/hostEnforcement.test.ts`.

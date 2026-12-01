@@ -1,6 +1,6 @@
 ---
 name: charon-agent
-description: "The Charon endpoint agent (a Go service + CLI in agent/, forked from the Polaris agent; no GUI) end to end: enrollment with a one-time invitation code, the per-agent bearer, leaf-cert SHA-256 pinning instead of system roots and dual-pin rotation (preflight → stage → swap → retire, Server Settings → Web Server), the heartbeat + posture loops, the config / state polls and the telemetry WebSocket (refresh-config, refresh-state), what an agent is told about itself (GET /agents/state: tags, segmentation policies, hostEnforcementMode), the agent CLI (charon-agent status / tags / policies / firewall show / login / logout) and its two-endpoint local IPC, user binding (terminal login with TOTP, the browser confirmation at /agent-login.html, OS-user binding), posture collectors, the read-only host firewall inventory (nftables, Windows Firewall), how the server builds the agent itself (agentBuildService, the manifest, signing) and serves it, push deployment (AgentDeployment: SSH / WinRM install, upgrade, upgrade-all, uninstall; agent.conf with the enrollment code; the systemd unit; the SSH Deployment card and onboarding / offboarding scripts; Intune publishing; the Charon Agent card — on Integrations → Agents), the agent WebSocket session manager (refresh-config, refresh-state, revoke-disconnect, silence → offline), and agent/VERSION. Load for anything under agent/, push deploy / deploy agent / install agent remotely, onboarding script, deployment keypair, the /agents/* and /agent/* and /agent-login routes, enrollment, invitation codes, cert pins or certificate rotation, agent bearer revocation, posture reporting, micro-segmentation on the host, charon-agent CLI, or agent build / upgrade."
+description: "The Charon endpoint agent (a Go service + CLI in agent/, forked from the Polaris agent; no GUI) end to end: enrollment with a one-time invitation code, the per-agent bearer, leaf-cert SHA-256 pinning instead of system roots and dual-pin rotation (preflight → stage → swap → retire, Server Settings → Web Server), the heartbeat + posture loops, the config / state polls and the telemetry WebSocket (refresh-config, refresh-state), what an agent is told about itself (GET /agents/state: tags, segmentation policies, hostEnforcementMode), the agent CLI (charon-agent status / tags / policies / firewall show|diff|disable|enable|clear / login / logout) and its two-endpoint local IPC, host firewall enforcement on Linux (the inet charon nftables table, monitor vs enforce, verify-or-roll-back, the local hold, POST /agents/enforcement), user binding (terminal login with TOTP, the browser confirmation at /agent-login.html, OS-user binding), posture collectors, the read-only host firewall inventory (nftables, Windows Firewall), how the server builds the agent itself (agentBuildService, the manifest, signing) and serves it, push deployment (AgentDeployment: SSH / WinRM install, upgrade, upgrade-all, uninstall; agent.conf with the enrollment code; the systemd unit; the SSH Deployment card and onboarding / offboarding scripts; Intune publishing; the Charon Agent card — on Integrations → Agents), the agent WebSocket session manager (refresh-config, refresh-state, revoke-disconnect, silence → offline), and agent/VERSION. Load for anything under agent/, push deploy / deploy agent / install agent remotely, onboarding script, deployment keypair, the /agents/* and /agent/* and /agent-login routes, enrollment, invitation codes, cert pins or certificate rotation, agent bearer revocation, posture reporting, micro-segmentation on the host, charon-agent CLI, or agent build / upgrade."
 ---
 
 # Charon agent
@@ -8,8 +8,8 @@ description: "The Charon endpoint agent (a Go service + CLI in agent/, forked fr
 The agent is one static Go binary (`agent/`, forked from the Polaris agent) that runs as a
 privileged service and doubles as the administrator's CLI on the host. It enrolls with a
 one-time invitation code, pins the server's leaf certificate, reports heartbeat + posture,
-receives its own ZTNA tags and segmentation policies, and reads the host firewall. There is no
-GUI. Its trust model is business rule 4: **pin + bearer** — never system roots.
+receives its own ZTNA tags and segmentation policies, reads the host firewall, and on Linux
+enforces those policies in its own nftables table. There is no GUI. Its trust model is business rule 4: **pin + bearer** — never system roots.
 
 ## Which file
 
@@ -38,8 +38,11 @@ GUI. Its trust model is business rule 4: **pin + bearer** — never system roots
   `firewall` only on the admin endpoint; the bearer never crosses the local channel; `status`
   names no tag or policy.
 - **What an agent is told is server-authoritative and bearer-scoped** (rule 14), and
-  delivering a policy enforces nothing — every endpoint is `hostEnforcementMode = monitor` and
-  the agent's firewall package is read-only.
+  delivering a policy enforces nothing — an endpoint is `hostEnforcementMode = monitor` until
+  an operator with `enforcement` fullwrite switches it.
+- **Host enforcement only restricts, and only in the agent's own table** (rule 17): Linux
+  `inet charon`, never another table; apply → verify the server is reachable → else roll back;
+  a local `firewall disable` hold outranks the server. agent-protocol.md → "Host enforcement".
 - **A login binding outranks an OS-reported one** (rule 15). A login, logout, os-user change
   or posture-state change must reconcile tags — `src/jobs/tagReconcileJob.ts →
   enqueueReconcile()` from the agent routes.
@@ -59,4 +62,4 @@ GUI. Its trust model is business rule 4: **pin + bearer** — never system roots
 
 Related: `charon-api-rbac` (the public agent routes and CSRF exemption),
 `charon-change-impact` → services/agent-trust.md (the server-side services),
-`charon-business-rules` (rules 3, 4, 12–15).
+`charon-business-rules` (rules 3, 4, 12–17).

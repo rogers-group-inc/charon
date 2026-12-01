@@ -324,6 +324,11 @@ export function unixUninstallScript(os: "linux" | "darwin"): string {
   const body = os === "linux"
     ? `systemctl stop    ${AGENT_UNIT_NAME} 2>/dev/null || true
 systemctl disable ${AGENT_UNIT_NAME} 2>/dev/null || true
+# Remove the agent's own firewall table (host enforcement). The agent leaves it
+# in place when it stops, on purpose — a restart must not open the host — so
+# an uninstall has to take it out, or the host keeps rules nothing manages.
+# Only the "inet charon" table is ever touched.
+${AGENT_BINARY_PATH} firewall clear 2>/dev/null || nft delete table inet charon 2>/dev/null || true
 rm -f /etc/systemd/system/${AGENT_UNIT_NAME}.service
 systemctl daemon-reload || true
 

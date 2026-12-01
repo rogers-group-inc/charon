@@ -25,9 +25,11 @@ Fortinet estate (FortiManager + FortiGate) using dynamic, tag-driven firewall po
    members and maintains dynamic firewall policies that reference them — kept continuously
    up to date as users log in and out and as posture changes.
 5. The same tags drive **micro-segmentation**: policies of the form *source tag → destination
-   tag over named services* are delivered to each agent. Today the agent receives and reports
-   them and can read the host firewall (nftables, Windows Firewall); enforcing them on the
-   host is not implemented yet.
+   tag over named services* are delivered to each agent. On Linux the agent can enforce them
+   in its own nftables table (`inet charon`) — it never edits the host's other rules, so it
+   can only restrict. Every endpoint starts in **monitor** (report what would be applied,
+   write nothing); an operator turns enforcement on per endpoint. On Windows the agent reads
+   the firewall but does not enforce yet.
 
 ## Architecture (high level)
 

@@ -144,7 +144,10 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    `hostEnforcementMode` and bound user. It is computed for `req.agent.endpointId` — the
    bearer's endpoint, never an id from the request — from rows the reconciler wrote; nothing
    the agent sends feeds it. The payload carries tag / policy NAMES only: no ids, no
-   `charon-` Fortinet spelling, no other endpoint's data. A tag disabled since the last
+   `charon-` Fortinet spelling. Peer ADDRESSES are included only where the endpoint must
+   enforce — for the source tags of host-targeted policies it is the destination of
+   (`hostEnforcementService → peerTagsOf()` / `resolvePeerAddresses()`); a host that enforces
+   nothing learns no other endpoint's address. A tag disabled since the last
    reconcile neither shows nor pulls its policies in. `revision` is a hash of the content
    (`computeRevision()`), served as the ETag with `Cache-Control: no-store`. The WebSocket
    `refresh-state` frame is a body-less nudge (`agentChannelService → publishStateRefresh()`);
@@ -184,3 +187,20 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    a tag never outlives the fact that granted it. Where a host must not be able to talk its
    way into a tag, use `device_manual`. Leans on rules 14, 15.
    → [narrative-16.md#rule-16](narrative-16.md#rule-16)
+
+17. **Host enforcement only restricts, in its own table, and watches by default** —
+   `Endpoint.hostEnforcementMode` starts `monitor`: the agent computes what it would do and
+   writes nothing. Only `PATCH /endpoints/:id/host-enforcement` turns `enforce` on, behind
+   `enforcement` fullwrite and an Event (`hostEnforcementService → setHostEnforcementMode()`);
+   no policy edit, tag change, deploy or agent report ever does. An enforcing agent writes
+   ONLY the `inet charon` nftables table (`agent/internal/firewall`), applied as one atomic
+   batch, at input priority -10 with policy accept — a drop there is final, an accept only
+   passes the packet on, so Charon can restrict a host and never open what its own firewall
+   blocks. Loopback, established traffic and the always-allow networks
+   (Setting `hostEnforcement.alwaysAllow`; a network covering every address is refused) are
+   accepted ahead of any policy. A service named in an allow policy becomes reachable only by
+   the allowed tags; a port no allow policy names is untouched. If the server cannot be
+   reached after an apply the agent rolls back; a local administrator can always hold
+   enforcement off (`charon-agent firewall disable`). Back to `monitor` removes the table.
+   Leans on rules 1, 2, 13, 14, 16.
+   → [narrative-17.md#rule-17](narrative-17.md#rule-17)

@@ -43,6 +43,7 @@ import (
 	"github.com/charon/agent/internal/collectors"
 	"github.com/charon/agent/internal/config"
 	"github.com/charon/agent/internal/devicefacts"
+	"github.com/charon/agent/internal/enforce"
 	"github.com/charon/agent/internal/firewall"
 	"github.com/charon/agent/internal/ipc"
 	"github.com/charon/agent/internal/osuser"
@@ -81,9 +82,13 @@ type agent struct {
 	factsMu sync.Mutex
 	facts   *transport.DeviceFacts
 	factsAt time.Time
-	client  *transport.Client
-	store   *state.Store
-	fw      firewall.Backend
+
+	// enf owns every decision about the agent's own firewall table
+	// (monitor / apply / roll back / hold) — business rule 17.
+	enf    *enforce.Controller
+	client *transport.Client
+	store  *state.Store
+	fw     firewall.Backend
 
 	authMode       atomic.Value // string
 	heartbeatSec   atomic.Int64
@@ -146,6 +151,7 @@ func runAgent(ctx context.Context, confPath string) {
 		fw:      firewall.New(),
 		verbose: cfg.Verbose,
 	}
+	a.enf = enforce.New(firewall.NewApplier(), cfg.Dir(), a.heartbeat, client.ReportEnforcement)
 	a.authMode.Store("")
 	a.lastHeartbeatE.Store("")
 	a.heartbeatSec.Store(int64(intervalOr(cfg.HeartbeatIntervalSec, defaultHeartbeatIntervalSec)))
@@ -164,6 +170,11 @@ func runAgent(ctx context.Context, confPath string) {
 	// within seconds of install, and /config + /state are what the CLI shows.
 	a.heartbeatOnce()
 	a.refreshConfig()
+	// Bring the host firewall in line with the last state we were given
+	// BEFORE asking for a newer one: after a reboot the kernel table is gone,
+	// and an endpoint in enforce must not sit open until the server answers.
+	// (A plan this host already verified is re-applied without a new trial.)
+	a.enforceNow()
 	a.refreshState()
 
 	jitter := time.Duration(rand.Int63n(int64(maxStartJitter)))
@@ -242,7 +253,45 @@ func (a *agent) heartbeatLoop(ctx context.Context, jitter time.Duration) {
 	}
 }
 
+// enforceNow reconciles the host firewall with the cached state. It can take
+// up to enforce.VerifyWindow (the post-apply reachability trial), so callers
+// on a hot path run it in a goroutine; the controller serializes them.
+func (a *agent) enforceNow() {
+	snap := a.store.Get()
+	if snap == nil {
+		return
+	}
+	res := a.enf.Reconcile(&snap.StateResponse)
+	if res != nil && (a.verbose || res.Status != enforce.StatusMonitoring) {
+		log.Printf("enforcement: mode %s → %s (%s)", res.Mode, res.Status, res.Detail)
+	}
+}
+
+// heartbeat sends one heartbeat and says whether the server took it. It is
+// also the reachability proof the enforcement controller asks for after it
+// applies a new ruleset.
+func (a *agent) heartbeat() error {
+	_, err := a.sendHeartbeat()
+	return err
+}
+
 func (a *agent) heartbeatOnce() {
+	resp, err := a.sendHeartbeat()
+	if err != nil {
+		log.Printf("heartbeat: %v", err)
+		return
+	}
+	if a.verbose {
+		log.Printf("heartbeat ok (stateRevision=%s)", resp.StateRevision)
+	}
+	// The WebSocket push is the fast path; this catches a push that was
+	// missed while the socket was down.
+	if resp.StateRevision != "" && resp.StateRevision != a.store.Revision() {
+		a.refreshState()
+	}
+}
+
+func (a *agent) sendHeartbeat() (*transport.HeartbeatResponse, error) {
 	info := collectors.SystemInfoOnce(version)
 	resp, err := a.client.Heartbeat(&transport.HeartbeatBody{
 		IP:        info.PrimaryIP,
@@ -254,19 +303,11 @@ func (a *agent) heartbeatOnce() {
 	})
 	if err != nil {
 		a.lastHeartbeatE.Store(err.Error())
-		log.Printf("heartbeat: %v", err)
-		return
+		return nil, err
 	}
 	a.lastHeartbeat.Store(time.Now())
 	a.lastHeartbeatE.Store("")
-	if a.verbose {
-		log.Printf("heartbeat ok (stateRevision=%s)", resp.StateRevision)
-	}
-	// The WebSocket push is the fast path; this catches a push that was
-	// missed while the socket was down.
-	if resp.StateRevision != "" && resp.StateRevision != a.store.Revision() {
-		a.refreshState()
-	}
+	return resp, nil
 }
 
 // factsMaxAge bounds how stale the device facts may be. A host that joins a
@@ -382,6 +423,9 @@ func (a *agent) refreshState() error {
 	}
 	log.Printf("state: revision %s — %d tag(s), %d policy(ies), mode %s",
 		resp.Revision, len(resp.Tags), len(resp.Policies), resp.HostEnforcementMode)
+	// New state → reconcile the host firewall. Off this goroutine: an apply
+	// is followed by a reachability trial that can last half a minute.
+	go a.enforceNow()
 	return nil
 }
 

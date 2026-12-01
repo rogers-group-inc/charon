@@ -34,6 +34,13 @@ Usage:
   charon-agent policies [-json]      segmentation policies for this host    (admin)
   charon-agent firewall show [-json] [-raw] [-all]
                                      the host firewall, read-only           (admin)
+  charon-agent firewall diff [-json] what Charon would enforce vs what is
+                                     installed                              (admin)
+  charon-agent firewall disable      stop enforcing on this host and remove
+                                     Charon's rules — works offline         (admin)
+  charon-agent firewall enable       resume enforcement                     (admin)
+  charon-agent firewall clear        remove Charon's table without the
+                                     service (for uninstall)                (root)
   charon-agent login                 sign in and bind your user to this device
   charon-agent logout                clear the user binding
   charon-agent version               print the agent version
@@ -173,7 +180,11 @@ func cliStatus(args []string) error {
 	fmt.Fprintf(w, "Managed by\t%s\n", managed)
 	fmt.Fprintf(w, "Sign-in mode\t%s\n", orDash(st.AuthMode))
 	fmt.Fprintf(w, "Bound user\t%s\n", orDash(st.BoundUser))
-	fmt.Fprintf(w, "Host enforcement\t%s\n", orDash(st.HostEnforcementMode))
+	enforcement := orDash(st.HostEnforcementMode)
+	if st.EnforcementStatus != "" {
+		enforcement += " (" + strings.ReplaceAll(st.EnforcementStatus, "_", " ") + ")"
+	}
+	fmt.Fprintf(w, "Host enforcement\t%s\n", enforcement)
 	fmt.Fprintf(w, "Tags / policies\t%d / %d  (as of %s)\n", st.TagCount, st.PolicyCount, localTime(st.StateFetchedAt))
 	fmt.Fprintf(w, "Pinned certificates\t%d\n", st.PinCount)
 	return w.Flush()
@@ -281,8 +292,20 @@ func serviceList(svcs []transport.StateService) string {
 // ─── firewall ──────────────────────────────────────────────────────────
 
 func cliFirewall(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "diff":
+			return cliFirewallDiff(args[1:])
+		case "disable":
+			return cliFirewallHold(cmdFwDisable)
+		case "enable":
+			return cliFirewallHold(cmdFwEnable)
+		case "clear":
+			return cliFirewallClear()
+		}
+	}
 	if len(args) == 0 || args[0] != "show" {
-		return errors.New("usage: charon-agent firewall show [-json] [-raw] [-all]")
+		return errors.New("usage: charon-agent firewall show | diff | disable | enable | clear")
 	}
 	fs, asJSON := jsonFlagSet("firewall show")
 	raw := fs.Bool("raw", false, "Linux: print the full `nft list ruleset` text")
@@ -315,6 +338,9 @@ func printFirewall(out io.Writer, inv *firewall.Inventory, raw, all bool) {
 	}
 	fmt.Fprintf(out, "\nFiltering inbound traffic: %s\n", state)
 	fmt.Fprintf(out, "Rules: %d total, %d owned by Charon\n", inv.RuleCount, inv.OwnedRuleCount)
+	if inv.OwnedRuleCount > 0 {
+		fmt.Fprintln(out, "Charon's rules can only restrict: a drop there is final, an accept still passes through the host's own rules.")
+	}
 
 	if len(inv.Profiles) > 0 {
 		fmt.Fprintln(out)
@@ -408,6 +434,123 @@ func clip(s string, max int) string {
 		return s
 	}
 	return string(r[:max-1]) + "…"
+}
+
+func cliFirewallDiff(args []string) error {
+	fs, asJSON := jsonFlagSet("firewall diff")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	var d diffReply
+	if err := call(cmdFwDiff, nil, &d); err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(&d)
+	}
+	printFirewallDiff(os.Stdout, &d)
+	return nil
+}
+
+func printFirewallDiff(out io.Writer, d *diffReply) {
+	fmt.Fprintf(out, "Mode: %s", d.Mode)
+	if d.Status != "" {
+		fmt.Fprintf(out, "   Status: %s", strings.ReplaceAll(d.Status, "_", " "))
+	}
+	fmt.Fprintf(out, "   Backend: %s\n", d.Backend)
+	if d.Held {
+		fmt.Fprintln(out, "Enforcement is HELD on this host — `charon-agent firewall enable` resumes it.")
+	}
+	if !d.Supported {
+		fmt.Fprintln(out, "This platform cannot enforce yet: the plan below is what a Linux host would install.")
+	}
+	if d.Detail != "" {
+		fmt.Fprintf(out, "%s\n", d.Detail)
+	}
+	if d.PlanError != "" {
+		fmt.Fprintf(out, "\nThe policies could not be compiled, so nothing would be applied:\n  %s\n", d.PlanError)
+		return
+	}
+	if d.Planned == nil {
+		return
+	}
+
+	fmt.Fprintf(out, "\nPlanned — table inet %s, chain %s (hook input, priority %d, policy accept):\n",
+		firewall.TableName, firewall.ChainName, firewall.ChainPriority)
+	for i, line := range d.Rules {
+		fmt.Fprintf(out, "  %3d  %s\n", i+1, line)
+	}
+	if len(d.Planned.Sets) > 0 {
+		fmt.Fprintln(out)
+		w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(w, "SET\tFAMILY\tHOLDS\tADDRESSES")
+		for _, s := range d.Planned.Sets {
+			holds := "always-allowed sources"
+			if s.Tag != "" {
+				holds = "tag " + s.Tag
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\n", s.Name, s.Family, holds, s.Elements())
+		}
+		w.Flush()
+	}
+	if d.Planned.Skipped > 0 {
+		fmt.Fprintf(out, "\n%d invalid address(es) from the server were left out.\n", d.Planned.Skipped)
+	}
+	if d.Planned.Ignored > 0 {
+		fmt.Fprintf(out, "%d polic(ies) are not enforced here (this host is their source, or they target Fortinet only).\n", d.Planned.Ignored)
+	}
+
+	fmt.Fprintln(out)
+	switch {
+	case d.Installed == nil:
+		fmt.Fprintln(out, "Installed: could not be read.")
+	case !d.Installed.Present:
+		fmt.Fprintln(out, "Installed: nothing — Charon has no table on this host.")
+	case d.InSync:
+		fmt.Fprintf(out, "Installed: %d rule(s), %d set(s) — matches the plan.\n", d.Installed.Rules, d.Installed.Sets)
+	default:
+		fmt.Fprintf(out, "Installed: %d rule(s), %d set(s) — DIFFERS from the plan.\n", d.Installed.Rules, d.Installed.Sets)
+	}
+	fmt.Fprintln(out, "Charon's rules can only restrict: a drop there is final, an accept still passes through the host's own rules.")
+}
+
+func cliFirewallHold(cmd string) error {
+	var r enforcementReply
+	if err := call(cmd, nil, &r); err != nil {
+		return err
+	}
+	if cmd == cmdFwDisable {
+		fmt.Println("Enforcement is held on this host and Charon's firewall table is removed.")
+		fmt.Println("It stays off across restarts and policy changes until you run `charon-agent firewall enable`.")
+		return nil
+	}
+	fmt.Printf("Enforcement resumed — mode %s, status %s.\n", r.Mode, strings.ReplaceAll(r.Status, "_", " "))
+	if r.Detail != "" {
+		fmt.Println(r.Detail)
+	}
+	return nil
+}
+
+// cliFirewallClear removes Charon's table directly, with no service — what
+// the uninstall script runs after stopping the agent. It does not set a
+// hold: a running agent in enforce mode would put the table back.
+func cliFirewallClear() error {
+	applier := firewall.NewApplier()
+	if !applier.Supported() {
+		fmt.Println("Nothing to clear: this platform has no Charon firewall table.")
+		return nil
+	}
+	before, _ := applier.Installed()
+	if err := applier.Remove(); err != nil {
+		return fmt.Errorf("%w (this needs root)", err)
+	}
+	if before != nil && !before.Present {
+		fmt.Printf("No table inet %s to remove.\n", firewall.TableName)
+		return nil
+	}
+	fmt.Printf("Removed table inet %s.\n", firewall.TableName)
+	fmt.Println("A running agent in enforce mode installs it again on its next policy change; use `charon-agent firewall disable` to keep it off.")
+	return nil
 }
 
 // ─── login / logout ────────────────────────────────────────────────────

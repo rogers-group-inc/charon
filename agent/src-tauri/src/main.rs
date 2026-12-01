@@ -45,8 +45,10 @@ struct EnrollResponse {
 #[tauri::command]
 async fn enroll(server_url: String, code: String, state: State<'_, AppState>) -> Result<(), String> {
     let hostname = hostname();
-    // First contact uses the unpinned client (no pins yet); the response
-    // carries the pins we persist and pin from here on.
+    // No pins exist yet, and an empty pin set trusts nothing (client.rs), so
+    // this interactive path cannot complete a TLS handshake. Push deploy
+    // enrolls through the preseed instead, pinned from the first request
+    // (enroll_from_preseed). The response carries the pins we persist.
     let http = client::pinned_client(&[]).map_err(|e| e.to_string())?;
     let body = serde_json::json!({
         "code": code,

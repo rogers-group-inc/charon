@@ -82,9 +82,9 @@ library. Without `install_ssldirs` there is no `openssl.cnf` and `openssl req` f
 
 ## Rust (agent MSRV)
 
-**Floor 1.77**, 1 checked site: `agent/src-tauri/Cargo.toml` `rust-version = "1.77"`. Rust
+**Floor 1.85**, 1 checked site: `agent/src-tauri/Cargo.toml` `rust-version = "1.85"`. Rust
 supports only the latest stable toolchain, so there is no EOL track; the MSRV moves when a
-dependency demands it.
+dependency demands it (1.85 is `reqwest` 0.13's `rust-version`).
 
 ## Family index
 
@@ -93,7 +93,7 @@ dependency demands it.
 | `node-major` | major | 22 → 24 | `node` |
 | `postgres-major` | major | — → 17 | `postgres` |
 | `openssl-minor` | major.minor | — → 3.5 | `openssl` |
-| `rust-msrv` | major.minor | 1.77 → — | — |
+| `rust-msrv` | major.minor | 1.85 → — | — |
 
 ## Things that are NOT pins
 

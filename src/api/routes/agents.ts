@@ -203,7 +203,8 @@ agentsRouter.post("/login/start", agentLoginLimiter, async (req, res, next) => {
     // CHARON_PUBLIC_URL when the operator set one; otherwise the origin the
     // agent itself reached us on (which a browser on the same network can
     // reach too). Never required: the page path is the same either way.
-    // trimTrailing, not /\/+$/ (rule 116): the Host header is caller-supplied.
+    // trimTrailing, not /\/+$/ (quadratic on a run of slashes — see
+    // utils/trimTrailing.ts): the Host header is caller-supplied.
     const base = trimTrailing(process.env.CHARON_PUBLIC_URL || `${req.protocol}://${req.get("host") ?? ""}`, "/");
     res.json({ url: `${base}/agent-login.html`, ...started });
   } catch (err) { next(err); }

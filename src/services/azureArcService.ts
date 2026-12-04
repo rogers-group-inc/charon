@@ -540,7 +540,7 @@ export function normalizeSubscriptionId(raw: unknown): string | null {
   let v = raw.trim().toLowerCase();
   const m = v.match(/^\/?subscriptions\/([^/]+)/);
   if (m) v = m[1];
-  // Loops, not /^\/+|\/+$/g (rule 116).
+  // Loops, not /^\/+|\/+$/g (quadratic on a run of slashes — see utils/trimTrailing.ts).
   v = trimTrailing(v, "/");
   let start = 0;
   while (start < v.length && v[start] === "/") start++;

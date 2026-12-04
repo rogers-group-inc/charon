@@ -421,17 +421,37 @@ export function restartService(): void {
   spawn("systemd-run", ["--no-block", "systemctl", "restart", "charon.target"], { stdio: "ignore", detached: true }).unref();
 }
 
-function runStep(cmd: string, args: string[], timeout: number): Promise<void> {
+/**
+ * The install → generate → build → migrate steps, as [step index, command, argv, timeout].
+ * `npm ci --include=dev`: the service runs with NODE_ENV=production (from .env), which npm
+ * reads as "omit devDependencies" — and typescript, prisma and every @types/* package are
+ * devDependencies, so without the flag the build step can never pass on an installed host.
+ */
+export const UPDATE_BUILD_STEPS: ReadonlyArray<readonly [number, string, readonly string[], number]> = [
+  [2, "npm", ["ci", "--include=dev", "--no-audit", "--no-fund"], 15 * 60_000],
+  [3, "npx", ["prisma", "generate"], 5 * 60_000],
+  [4, "npm", ["run", "build"], 10 * 60_000],
+  [5, "npx", ["prisma", "migrate", "deploy"], 15 * 60_000],
+];
+
+/**
+ * Runs one update step. On failure the error carries the tail of stdout AND stderr
+ * interleaved: tsc (and many npm scripts) print their errors to stdout, so stderr
+ * alone was often empty ("no stderr").
+ */
+export function runUpdateStep(cmd: string, args: readonly string[], timeout: number, cwd: string = APP_DIR): Promise<void> {
   return new Promise((res, rej) => {
-    const p = spawn(cmd, args, { cwd: APP_DIR, stdio: ["ignore", "ignore", "pipe"], shell: process.platform === "win32" && cmd === "npm" });
-    let stderr = "";
-    p.stderr?.on("data", (d: Buffer) => { stderr = (stderr + d.toString()).slice(-4000); });
+    const p = spawn(cmd, [...args], { cwd, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" && cmd === "npm" });
+    let output = "";
+    const keep = (d: Buffer) => { output = (output + d.toString()).slice(-8000); };
+    p.stdout?.on("data", keep);
+    p.stderr?.on("data", keep);
     const t = setTimeout(() => { p.kill("SIGKILL"); rej(new Error(`${cmd} ${args.join(" ")} timed out after ${Math.round(timeout / 1000)}s`)); }, timeout);
     p.on("error", (e) => { clearTimeout(t); rej(e); });
     p.on("close", (code) => {
       clearTimeout(t);
       if (code === 0) res();
-      else rej(new Error(`${cmd} ${args.join(" ")} exited ${code}: ${stderr.trim().slice(-1500) || "no stderr"}`));
+      else rej(new Error(`${cmd} ${args.join(" ")} exited ${code}: ${output.trim().slice(-1500) || "no output"}`));
     });
   });
 }
@@ -544,16 +564,10 @@ export async function applyUpdate(password?: string | null, allowWithoutBackup =
     }
 
     // ── 3-6. Install / generate / build / migrate ──
-    const cmds: Array<[number, string, string[], number]> = [
-      [2, "npm", ["ci", "--no-audit", "--no-fund"], 15 * 60_000],
-      [3, "npx", ["prisma", "generate"], 5 * 60_000],
-      [4, "npm", ["run", "build"], 10 * 60_000],
-      [5, "npx", ["prisma", "migrate", "deploy"], 15 * 60_000],
-    ];
-    for (const [idx, cmd, args, timeout] of cmds) {
+    for (const [idx, cmd, args, timeout] of UPDATE_BUILD_STEPS) {
       setStep(idx, "running");
       try {
-        await runStep(cmd, args, timeout);
+        await runUpdateStep(cmd, args, timeout);
         setStep(idx, "done");
       } catch (err: any) {
         failUpdate(idx, err?.message ?? String(err));

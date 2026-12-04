@@ -85,7 +85,8 @@ in `.update-status.json`; Settings `update.train` / `update.skip_backup`.
 `clearUpdateStatus`, `checkForUpdates`, `checkImageForUpdates`, `applyUpdate`,
 `restartService`, `getRecentCommits`, `getUpdateRepoInfo`, `get/setUpdateTrain`,
 `get/setSkipBackup`, `isUpdateMechanismAvailable`, `isImageUpdateMode`, `detectHaPair`,
-`isSafeGitRef`, `isSafeRepoUrl`, `DEFAULT_UPDATE_IMAGE`; types `UpdateStatus`, `UpdateTrain`.
+`isSafeGitRef`, `isSafeRepoUrl`, `DEFAULT_UPDATE_IMAGE`, `UPDATE_BUILD_STEPS`, `runUpdateStep`;
+types `UpdateStatus`, `UpdateTrain`.
 **Cross-service deps:** `backupService`; `src/utils/imageRegistry.ts`,
 `src/utils/deploymentContext.ts`; `eventService`; env `CHARON_UPDATE_REPO`,
 `CHARON_UPDATE_IMAGE`.
@@ -93,6 +94,14 @@ in `.update-status.json`; Settings `update.train` / `update.skip_backup`.
 **Invariants:** updater self-updates ONLY from a git checkout outside Docker; restart targets the
 whole `charon.target`. Every git/npm call is `execFile` with an argv array; a dirty checkout is
 refused, never reset; a failed pre-update backup is fatal unless the operator opted out.
+The install step is `npm ci --include=dev`: the service inherits `NODE_ENV=production` from
+`.env`, which makes a plain `npm ci` drop typescript / prisma / `@types/*` and the build can
+never pass. A failing step reports the tail of stdout + stderr (tsc reports on stdout). There
+is no rollback: a failed step stops before the restart, and a failed `tsc` may already have
+emitted into `dist/` (no `noEmitOnError`), which the next restart would run.
+Known gap: the nightly check compares HEAD with `origin/main` (`resolveNightlyRef()`), but the
+apply runs `git pull --ff-only` on whatever branch is checked out — a host on another branch,
+or holding a commit not on `origin`, is shown "N behind" and then fails at the pull.
 **When changing this:** HA note: the updater requires a "this node is safe" confirm — follow
 the standby-first order in `deploy/HA.md`.
 

@@ -45,8 +45,10 @@ a link built from `CHARON_PUBLIC_URL`, else from the origin the agent reached; s
 ### nginx
 
 `deploy/nginx/charon.conf.template` (`{{TOKENS}}`) → `src/services/nginxRenderer.ts` →
-`src/services/nginxApplyService.ts` stages it → `deploy/scripts/charon-nginx-apply.sh` (scoped
-sudoers) runs `nginx -t`, reloads, or rolls back. TLS 1.3 with hybrid `X25519MLKEM768`;
+`src/services/nginxApplyService.ts` stages it and writes a request file → the root
+`charon-nginx-apply.path` / `.service` pair runs the root-owned copy of
+`deploy/scripts/charon-nginx-apply.sh` (`/usr/local/libexec/charon/`), which runs `nginx -t`,
+reloads, or rolls back (business rule 18). TLS 1.3 with hybrid `X25519MLKEM768`;
 HTTP/2 + HTTP/3. A new location or upstream → template + renderer tokens + the settings feeding
 them.
 
@@ -74,11 +76,38 @@ existing install keeps its major), nginx, a SHA-256-verified PQC OpenSSL 3.5 bui
 `/opt/openssl-3.5` (hard requirement; rebuilt when older than the pinned patch), the `charon` system user +
 `/opt/charon`, DB + least-privilege role, generated secrets + `.env` (including
 `CHARON_DATA_KEY`), migrations + seed, the per-role units, nginx render, firewalld + SELinux.
+Also runs unchanged on Rocky / Alma 9 (no OS check; the lab dev server is Rocky 9.9, whose stock
+OpenSSL is already 3.5, so the `/opt` build is skipped).
 
-It writes one scoped sudoers file: `/etc/sudoers.d/charon-nginx`
-(`deploy/scripts/charon-nginx-apply.sh`). Charon does not manage the host clock (the Time & NTP
-tab and its chrony wrapper were removed) — configure chrony with the host. The wrapper path must
-agree across the script, the sudoers line and `CHARON_NGINX_APPLY_SCRIPT` (env-vars.md).
+Three EL9 facts the installer handles (all found by the first real install, 2026-12-04):
+- **`npm ci` runs `prisma generate` before `.env` exists**, and the Prisma config needs
+  `DATABASE_URL` → a placeholder is exported when `.env` is absent (generate never connects;
+  the Dockerfile does the same).
+- **The template needs nginx ≥ 1.25.1** (`http2 on;`); EL9's default stream is 1.20 → a host
+  below that is switched to the newest `nginx` module stream (1.26 on EL 9.9). A host already on
+  ≥ 1.25.1 is left alone.
+- **HTTP/3 is rendered only when `nginx -V` shows `--with-http_v3_module`** (otherwise
+  `{{QUIC_LISTEN}}` / `{{ALT_SVC_HEADER}}` become comments and the installer warns), and then UDP
+  443 is labelled `http_port_t` — the targeted policy labels only TCP 443, and nginx's bind fails.
+  The UI's `http3Enabled` default stays `true`; on an nginx without http_v3 a re-render is caught
+  by the apply wrapper's `nginx -t` rollback.
+
+It writes NO sudoers file (and removes the old `/etc/sudoers.d/charon-nginx`): the app units
+run with `NoNewPrivileges=true`, under which sudo refuses, and without polkit systemd refuses a
+non-root restart. Privileged host actions are root `.path` units instead (business rule 18):
+`charon-restart.path` → `charon-restart.service` (`systemctl restart --no-block charon.target`)
+and `charon-nginx-apply.path` → `charon-nginx-apply.service`, both watching
+`/opt/charon/state/host-actions/` (created `charon`-owned, 0700). The installer copies the nginx
+wrapper root-owned to `/usr/local/libexec/charon/` on every run — so a wrapper change reaches a
+host only when the installer re-runs; the in-app updater cannot touch root's copy (by design).
+These four units are not `PartOf=charon.target`. Charon does not manage the host clock (the
+Time & NTP tab and its chrony wrapper were removed) — configure chrony with the host.
+
+PostgreSQL `max_connections` is raised to `--pg-max-connections` (default 300) right after the
+PostgreSQL step: the four role processes need 4 × (Prisma 25 + pg-boss 10) + 20 = 160 at the
+default pools, 260 at the 5000-endpoint pools, 300 for an HA pair (the Capacity Advisor's
+formula). Only raised, never lowered; skipped on a standby (pg_basebackup copies the primary's
+value, and a hot standby needs at least the primary's); applying it restarts PostgreSQL.
 
 ### Backups
 

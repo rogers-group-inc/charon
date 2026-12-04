@@ -1,0 +1,15 @@
+# Validates and installs the app's staged nginx site (charon-nginx-apply.path, rule 18).
+# Runs the ROOT-OWNED copy of the wrapper the installer puts in /usr/local/libexec/charon —
+# never the one in the app-owned checkout, which the app could rewrite. The wrapper reads
+# everything from the spool as the app user and answers in StateDirectory
+# (/var/lib/charon-host-actions, root-owned, world-readable), never in the spool.
+[Unit]
+Description=Charon — apply the app's staged nginx config (rule 18)
+
+[Service]
+Type=oneshot
+Environment=CHARON_USER=charon
+StateDirectory=charon-host-actions
+StateDirectoryMode=0755
+ExecStart=/usr/local/libexec/charon/charon-nginx-apply.sh --request /opt/charon/state/host-actions
+PrivateTmp=true

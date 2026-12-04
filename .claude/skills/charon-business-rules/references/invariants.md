@@ -204,3 +204,17 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    enforcement off (`charon-agent firewall disable`). Back to `monitor` removes the table.
    Leans on rules 1, 2, 13, 14, 16.
    → [narrative-17.md#rule-17](narrative-17.md#rule-17)
+
+18. **The app never holds root; a privileged host action is a request root answers** —
+   The Charon units run as `charon` with `NoNewPrivileges=true`: no sudo, no setuid, no
+   polkit grant. Each privileged host action is a root-owned `.path` unit watching a request
+   file in the app's spool (`/opt/charon/state/host-actions/`) and a one-shot service that
+   does ONE fixed job (`charon-restart` → `systemctl restart --no-block charon.target`;
+   `charon-nginx-apply` → validate-or-roll-back the staged site). The request carries only an
+   id (`hostActionService → requestHostAction()`); root reads anything from the spool AS
+   `charon` (`runuser`), so a planted symlink gains nothing; it answers in its own
+   root-owned `StateDirectory`, never the spool; and it runs only root-owned files — the
+   nginx wrapper from `/usr/local/libexec/charon/`, never the app-owned checkout. Where no
+   unit is installed the action is unavailable and the caller says so; a requested restart
+   that does not happen fails the update step instead of hanging. Leans on rule 7.
+   → [narrative-18.md#rule-18](narrative-18.md#rule-18)

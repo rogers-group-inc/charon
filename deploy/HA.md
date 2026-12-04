@@ -60,6 +60,11 @@ database) removes the replication setup. Container installs are not covered.
   it is the leader and runs all schedulers + the enforcer's scheduling.
 - DC-B `web` is up and serving read-mostly traffic but is NOT leader, so it does
   not double-run reconcilers or enforcement.
+- Both nodes' Charon processes connect to the primary, so its `max_connections` must
+  cover both: `install-rhel.sh` raises it to 300 (`--pg-max-connections`), enough for
+  two nodes at the default pools. The standby inherits the value through
+  `pg_basebackup` — a hot standby needs at least the primary's — so raise it on the
+  primary, then re-seed or set the same value on the standby.
 
 ## Failover (promote DC-B)
 

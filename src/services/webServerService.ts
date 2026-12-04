@@ -209,8 +209,9 @@ export async function getDriftStatus(): Promise<DriftStatus> {
 }
 
 const NO_WRAPPER_MESSAGE =
-  "nginx cannot be reconfigured from Charon in this deployment — the privileged apply wrapper " +
-  "(deploy/scripts/charon-nginx-apply.sh + its sudoers rule) is not installed on this host (Docker or dev). " +
+  "nginx cannot be reconfigured from Charon in this deployment — the root nginx-apply unit " +
+  "(charon-nginx-apply.path + .service, installed by deploy/install-rhel.sh) is not on this host " +
+  "(Docker, dev, or an install that predates it: re-run the installer). " +
   "Render deploy/nginx/charon.conf.template for your nginx yourself.";
 
 export interface ApplyResult {

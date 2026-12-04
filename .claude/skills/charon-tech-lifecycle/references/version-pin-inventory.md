@@ -75,6 +75,12 @@ also pins `NGINX_VERSION` (stable line, 1.30.6) + `NGINX_SHA256` (computed from 
 PGP signature verified against the nginx.org keys) and its `debian:trixie-slim` base. A patch
 bump moves version, hash and comparison together.
 
+nginx on RHEL-family hosts is a **floor, not a pin**: `deploy/install-rhel.sh` requires
+≥ 1.25.1 (the template's `http2 on;`) and, below that, switches to the newest `nginx` AppStream
+module stream rather than naming one — so a newer stream is picked up without an edit. Unchecked;
+raise the `1.25.1` literal (two places in `nginx_ok`) if the template starts using a newer
+directive.
+
 Both OpenSSL builds configure `-Wl,-rpath,/opt/openssl-3.5/lib64` and run `make install_sw
 install_ssldirs`. Without the rpath `bin/openssl` loads the system `libcrypto.so.3` (RHEL's
 3.0/3.2; trixie's own 3.5.x), so the installer's cert and X25519MLKEM768 checks test the wrong

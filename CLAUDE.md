@@ -181,6 +181,9 @@ is correct for all of them, and cover each shape with a test.
 - **Host enforcement mirrors Fortinet's.** The agent writes only its own `inet charon` nftables
   table and can only restrict; `Endpoint.hostEnforcementMode` defaults to `monitor`, turning it
   on needs `enforcement` fullwrite, and delivering a policy enforces nothing. (Rule 17.)
+- **The app never holds root.** Units keep `NoNewPrivileges`; no sudoers, no polkit. A
+  privileged host action is a request file answered by a root `charon-*.path` unit with one
+  fixed job (`hostActionService`). (Rule 18.)
 - **Roles:** branch on `roleConfig()` flags, never the role string; schedulers start only on the
   leader. (Rules 5, 6.)
 - Services (`src/services/`) contain **all business logic**. Route handlers are thin — validate

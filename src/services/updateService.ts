@@ -39,6 +39,7 @@ import { logEvent } from "./eventService.js";
 import { createBackup } from "./backupService.js";
 import { runtimeIsContainer, hasSystemd } from "../utils/deploymentContext.js";
 import { fetchImageBuildInfo } from "../utils/imageRegistry.js";
+import { isHostActionAvailable, requestHostAction } from "./hostActionService.js";
 
 const execFileAsync = promisify(execFile);
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -416,9 +417,46 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
   }
 }
 
-/** Restart the whole charon.target, detached so it survives this process exiting. */
-export function restartService(): void {
-  spawn("systemd-run", ["--no-block", "systemctl", "restart", "charon.target"], { stdio: "ignore", detached: true }).unref();
+/** What an operator runs when the app cannot restart itself. */
+export const RESTART_HINT = "run `sudo systemctl restart charon.target` on the host";
+
+/** How long after a restart request this process may still be alive before it says so. */
+export const RESTART_WATCHDOG_MS = 45_000;
+
+export interface RestartRequest {
+  requested: boolean;
+  via?: "host-action" | "systemd-run";
+  error?: string;
+}
+
+/**
+ * Ask for a restart of the whole charon.target (rule 18). The service runs as `charon` with
+ * NoNewPrivileges, so it cannot restart units itself: the normal route is the root-owned
+ * charon-restart.path unit, triggered by a request file. Where that unit is not installed
+ * (an install from before rule 18, or a host running Charon as root / with a polkit grant) it
+ * falls back to `systemd-run`, and reports systemd's refusal instead of swallowing it — a
+ * swallowed "Access denied" left the updater waiting forever.
+ */
+export async function restartService(): Promise<RestartRequest> {
+  if (isHostActionAvailable("restart")) {
+    try {
+      requestHostAction("restart");
+      return { requested: true, via: "host-action" };
+    } catch (err: any) {
+      return { requested: false, error: `${err?.message ?? String(err)} — ${RESTART_HINT}` };
+    }
+  }
+  try {
+    await execFileAsync("systemd-run", ["--no-block", "systemctl", "restart", "charon.target"], { timeout: 15_000 });
+    return { requested: true, via: "systemd-run" };
+  } catch (err: any) {
+    const why = String(err?.stderr || err?.message || err).trim().split("\n").pop();
+    return {
+      requested: false,
+      error: `systemd refused the restart (${why}); this host has no charon-restart.path unit — ` +
+        `re-run deploy/install-rhel.sh to install it, or ${RESTART_HINT}`,
+    };
+  }
 }
 
 /**
@@ -588,9 +626,20 @@ export async function applyUpdate(password?: string | null, allowWithoutBackup =
       message: `Update applied; restarting charon.target (${Math.round((Date.now() - pipelineStartedAt) / 1000)}s)`,
       details: audit,
     });
-    // Let the UI poll see "restarting" before the process goes away.
+    // Let the UI poll see "restarting" before the process goes away. A refused request, or
+    // one that never turns into a restart, fails the step instead of leaving the UI waiting.
     setTimeout(() => {
-      try { restartService(); } catch (err: any) { logger.error({ err: err?.message }, "update: restart failed"); }
+      void (async () => {
+        const r = await restartService();
+        if (!r.requested) {
+          failUpdate(6, `Built and migrated, but the restart could not be requested: ${r.error}`);
+          return;
+        }
+        setTimeout(() => {
+          failUpdate(6, `Built and migrated; a restart was requested (${r.via}) but charon.target was not ` +
+            `restarted within ${RESTART_WATCHDOG_MS / 1000}s — ${RESTART_HINT} to finish.`);
+        }, RESTART_WATCHDOG_MS).unref();
+      })();
     }, 1500);
   })().catch((err) => {
     logger.error({ err }, "update pipeline crashed");

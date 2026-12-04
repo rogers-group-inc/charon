@@ -1,6 +1,6 @@
 ---
 name: charon-business-rules
-description: "The numbered Charon business rules — each invariant and the incident that forced it. Load BEFORE changing any behavior around Fortinet writes and the charon-* ownership namespace, outbound SSH / TLS trust-on-first-use pins (SshHostKey, TlsCertPin) and a stored secret following its destination, agent push deployment (install scripts, the enrollment preseed, installer SHA-256), the dry-run / enforce toggle (EnforcementMode), at-rest secrets and their masking, bearer / API-token / invitation-code hashing, CHARON_DATA_KEY, agent trust (leaf-cert pin, dual-pin rotation, bearer revocation), leader election and which schedulers run where, API-token role binding, HA node enrollment, Credentials-tab secrets, process roles and roleConfig() flags, or anything that could put secrets, hostnames or real data into this public repo; whenever code, a commit or a doc cites 'business rule N' / 'rule N' / 'rule Na'; and when asked to add or retire a rule, or which rule number is free next."
+description: "The numbered Charon business rules — each invariant and the incident that forced it. Load BEFORE changing any behavior around Fortinet writes and the charon-* ownership namespace, outbound SSH / TLS trust-on-first-use pins (SshHostKey, TlsCertPin) and a stored secret following its destination, agent push deployment (install scripts, the enrollment preseed, installer SHA-256), the dry-run / enforce toggle (EnforcementMode), at-rest secrets and their masking, bearer / API-token / invitation-code hashing, CHARON_DATA_KEY, agent trust (leaf-cert pin, dual-pin rotation, bearer revocation), leader election and which schedulers run where, API-token role binding, HA node enrollment, Credentials-tab secrets, process roles and roleConfig() flags, anything that needs root on the Charon host (restart of charon.target, nginx apply, sudoers, polkit, NoNewPrivileges, the charon-*.path host-action units), or anything that could put secrets, hostnames or real data into this public repo; whenever code, a commit or a doc cites 'business rule N' / 'rule N' / 'rule Na'; and when asked to add or retire a rule, or which rule number is free next."
 user-invocable: false
 ---
 
@@ -53,6 +53,7 @@ rule from 8 on has a narrative file.
 | add a scheduler, a periodic job, anything that must run exactly once | 5 |
 | gate code on the process role | 6 |
 | add a fixture, seed, migration, test data, example config | 7 |
+| need root on the Charon host (restart, nginx, any system file or unit), add a sudoers / polkit rule, or loosen a unit's hardening | 18 |
 
 ## Add or retire a rule
 
@@ -83,7 +84,8 @@ rule from 8 on has a narrative file.
   [references/narrative-14.md](references/narrative-14.md) (rule 14),
   [references/narrative-15.md](references/narrative-15.md) (rule 15),
   [references/narrative-16.md](references/narrative-16.md) (rule 16),
-  [references/narrative-17.md](references/narrative-17.md) (rule 17).
+  [references/narrative-17.md](references/narrative-17.md) (rule 17),
+  [references/narrative-18.md](references/narrative-18.md) (rule 18).
 
 ## Index
 
@@ -110,6 +112,7 @@ rule from 8 on has a narrative file.
 | 15 | A user binding is only as strong as the way it was made (login outranks os-user; the browser code is typed and confirmed) | invariants | narrative-15 |
 | 16 | A device's facts are its own assertions (device_* tag sources trust the host's administrator; a rename is audited; manual assignment is the exception) | invariants | narrative-16 |
 | 17 | Host enforcement only restricts, in its own table, and watches by default (monitor default; enforce is fullwrite-gated per endpoint; rollback and local hold) | invariants | narrative-17 |
+| 18 | The app never holds root; a privileged host action is a request root answers (NoNewPrivileges kept; root `.path` units with one fixed job; spool read as the app; root runs only root-owned files) | invariants | narrative-18 |
 
 Related: `charon-change-impact` (where each rule is enforced in code),
 `charon-enforcement` (rules 1, 2, 5 in the pipeline), `charon-agent` (rules 4, 13, 14, 15, 16).

@@ -12,7 +12,7 @@ a disagreement. Values shown are placeholders or defaults — never real secrets
 | `SESSION_SECRET` | — (required in production) | signs session cookies; long random value |
 | `CHARON_DATA_KEY` | — (required in production) | 32-byte key (base64 or hex) encrypting every at-rest secret (AES-256-GCM). Back it up to Key Vault. Generate: `openssl rand -base64 32` |
 | `HEALTH_TOKEN` / `METRICS_TOKEN` | unset (open) | bearer tokens gating `/health` and `/metrics` |
-| `NODE_ENV` | `production` | |
+| `NODE_ENV` | `production` | inherited by every child the service spawns; npm reads `production` as "omit devDependencies", so the in-app updater installs with `npm ci --include=dev` (the build needs typescript / prisma / `@types/*`) |
 | `LOG_LEVEL` | `info` | Pino level |
 | `PORT` | `3000` | app listen port |
 | `CHARON_BIND` | `127.0.0.1` | app listens localhost-only behind nginx |

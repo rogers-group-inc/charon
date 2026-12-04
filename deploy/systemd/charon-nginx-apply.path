@@ -1,0 +1,13 @@
+# Root-side trigger for an app-requested nginx apply (business rule 18). The app stages
+# nginx.conf.staged beside the request file below, then writes nginx-apply.request;
+# charon-nginx-apply.service validates and installs it. hostActionService reads the path
+# below from this file, so the spool directory is defined in exactly one place per action.
+[Unit]
+Description=Charon — watch for an app-requested nginx apply (rule 18)
+
+[Path]
+PathChanged=/opt/charon/state/host-actions/nginx-apply.request
+Unit=charon-nginx-apply.service
+
+[Install]
+WantedBy=multi-user.target

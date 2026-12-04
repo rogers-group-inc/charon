@@ -71,7 +71,10 @@ role; both no-op gracefully when pg-boss is unavailable.
 **Ref:** `src/utils/crypto.ts` — `encryptSecret`/`decryptSecret` (envelope names
 the alg + key id), `sha384hex`, `generateToken`, `timingSafeHexEqual`.
 
-### nginx render → stage → sudo apply
-**Ref:** `src/services/nginxRenderer.ts` + `nginxApplyService.ts` +
-`deploy/scripts/charon-nginx-apply.sh`. App stages, the scoped sudoers wrapper
-runs `nginx -t` and reloads/rolls back.
+### nginx render → stage → apply through root (host action)
+**Ref:** `src/services/nginxRenderer.ts` + `nginxApplyService.ts` + `hostActionService.ts` +
+`deploy/systemd/charon-nginx-apply.{path,service}` + `deploy/scripts/charon-nginx-apply.sh`.
+App stages and writes a request file; the root one-shot (root-owned wrapper copy) reads the
+stage as `charon`, runs `nginx -t` and reloads/rolls back, and answers in its StateDirectory.
+The same shape is the pattern for ANY privileged host action (rule 18) — never sudo, never
+polkit, never a root process running an app-writable file.

@@ -82,7 +82,7 @@ src/
 │   │                         (publish the onboarding pair to Intune, unassigned), arcPublishService
 │   │                         (run the onboarding script on chosen Azure Arc machines via Run Command),
 │   │                         agentChannelService (agent WS sessions, refresh-config / refresh-state / revoke over NOTIFY)
-│   ├── infra:                leaderElection, certInfo, nginxRenderer, nginxApplyService, backupService, capacityService,
+│   ├── infra:                leaderElection, certInfo, nginxRenderer, nginxApplyService, hostActionService, backupService, capacityService,
 │   │                         updateService, agentDistService
 │   ├── settings (web):       webServerService, proxyConfigService, trustedCaService, webAccessSettingsService
 │   ├── settings (system):    brandingService, rebootSettingsService, apiDocsAccessService

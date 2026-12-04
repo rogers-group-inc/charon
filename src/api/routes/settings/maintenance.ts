@@ -41,6 +41,8 @@ import {
   getBackupScheduleMasked, saveBackupSchedule, MIN_INTERVAL_HOURS, MAX_INTERVAL_HOURS, MIN_RETAIN, MAX_RETAIN,
 } from "../../../services/backupScheduleService.js";
 import { getDatabaseInfo } from "../../../services/dbSizeService.js";
+import { isHostActionAvailable } from "../../../services/hostActionService.js";
+import { logger } from "../../../utils/logger.js";
 import { getCapacitySnapshot, prismaPoolSize, pgbossPoolSize } from "../../../services/capacityService.js";
 import { computeAdvisor, stageAdvisorState, estimateProcessCount } from "../../../services/capacityAdvisorService.js";
 import { computePgTuning } from "../../../services/pgTuningService.js";
@@ -347,10 +349,21 @@ router.post("/restart", adminActionLimiter, requirePermission("serverSettingsDat
       actor: actor(req),
       message: `Operator-triggered restart of charon.target by ${actor(req) ?? "(unknown)"}`,
     });
+    if (isHostActionAvailable("restart")) {
+      // The root unit restarts us within milliseconds: answer first, then ask (rule 18).
+      res.json({ ok: true, message: "Restarting..." });
+      setTimeout(() => {
+        void restartService().then((r) => {
+          if (!r.requested) logger.error({ error: r.error }, "restart request failed");
+        });
+      }, 500);
+      return;
+    }
+    // No root unit: the systemd-run fallback either queues the restart or is refused —
+    // say which, instead of answering "Restarting..." for a restart that never comes.
+    const r = await restartService();
+    if (!r.requested) throw new AppError(503, `Restart not performed: ${r.error}`);
     res.json({ ok: true, message: "Restarting..." });
-    setTimeout(() => {
-      try { restartService(); } catch { /* logged by systemd */ }
-    }, 500);
   } catch (err) { next(err); }
 });
 

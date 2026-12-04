@@ -44,7 +44,8 @@ a disagreement. Values shown are placeholders or defaults — never real secrets
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CHARON_NGINX_APPLY_SCRIPT` | `/opt/charon/deploy/scripts/charon-nginx-apply.sh` | the sudo nginx apply wrapper (`src/services/nginxApplyService.ts`); must match the sudoers line `deploy/install-rhel.sh` writes |
+| `CHARON_SYSTEMD_UNIT_DIR` | `/etc/systemd/system` | test override: where `src/services/hostActionService.ts` looks for the root `charon-*.path` units (rule 18). Replaces the retired `CHARON_NGINX_APPLY_SCRIPT` (the sudo wrapper path — sudo cannot run under the units' NoNewPrivileges) |
+| `CHARON_HOST_ACTION_RESULT_DIR` | `/var/lib/charon-host-actions` | test override: where the root services answer (their `StateDirectory=`) |
 
 ## High availability
 

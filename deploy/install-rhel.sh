@@ -7,12 +7,16 @@
 # hybrid X25519MLKEM768 KEX). Creates the charon system user + /opt/charon,
 # installs deps, provisions the DB + least-privilege role, generates secrets +
 # .env (incl. the AES-256-GCM data key), applies migrations + seeds, installs
-# the per-role systemd units, renders nginx, and handles firewalld + SELinux.
+# the per-role systemd units and the root host-action units (restart, nginx
+# apply), raises PostgreSQL max_connections, renders nginx, and handles
+# firewalld + SELinux.
 #
-# Usage: sudo ./install-rhel.sh [--server-name charon.example.com] [--help]
+# Usage: sudo ./install-rhel.sh [--server-name charon.example.com]
+#                               [--pg-max-connections 300] [--help]
 set -euo pipefail
 
 SERVER_NAME=""
+PG_MAX_CONNECTIONS=300
 APP_DIR=/opt/charon
 CHARON_USER=charon
 DB_NAME=charon
@@ -23,19 +27,21 @@ warn() { printf '\033[33m[charon-install] WARN:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31m[charon-install] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,18p' "$0"
+  sed -n '2,15p' "$0"
   exit 0
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --server-name) SERVER_NAME="$2"; shift 2 ;;
+    --pg-max-connections) PG_MAX_CONNECTIONS="$2"; shift 2 ;;
     --help|-h) usage ;;
     *) die "unknown arg: $1 (try --help)" ;;
   esac
 done
 
 [[ $EUID -eq 0 ]] || die "run as root (sudo)."
+[[ "$PG_MAX_CONNECTIONS" =~ ^[0-9]+$ ]] && (( PG_MAX_CONNECTIONS >= 100 )) || die "--pg-max-connections must be a whole number >= 100."
 [[ -n "$SERVER_NAME" ]] || warn "no --server-name given; nginx will use _ (default server). Pass --server-name for a real SAN match."
 
 # ── 1. Packages ────────────────────────────────────────────────────────────────
@@ -78,6 +84,28 @@ if ! command -v psql >/dev/null; then
   dnf install -y postgresql17-server postgresql17 >/dev/null
   [[ -d /var/lib/pgsql/17/data/base ]] || /usr/pgsql-17/bin/postgresql-17-setup initdb
   systemctl enable --now postgresql-17
+fi
+
+# PostgreSQL's default max_connections (100) is too small for Charon's own processes: each
+# of the four role units below opens a Prisma pool (DATABASE_POOL_SIZE, 25) and a pg-boss
+# pool (CHARON_PGBOSS_POOL_SIZE, 10) — 4 x 35 + 20 headroom = 160 at the default pools, 260
+# at the 5000-endpoint pools, 300 for an HA pair at the defaults (the Capacity Advisor's
+# formula, capacityAdvisorService → computeAdvisor()). Only ever raised: a higher value an
+# operator set stays. A standby is skipped — pg_basebackup copies the primary's setting,
+# and a hot standby needs max_connections >= the primary's anyway.
+PG_SVC="$(systemctl list-unit-files 'postgresql-*.service' --no-legend 2>/dev/null | awk '{print $1}' | sort -V | tail -1)"
+PG_CUR="$(sudo -u postgres psql -tAc 'SHOW max_connections' 2>/dev/null || true)"
+PG_STANDBY="$(sudo -u postgres psql -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
+if [[ ! "$PG_CUR" =~ ^[0-9]+$ ]]; then
+  warn "Could not read PostgreSQL max_connections — set it to at least $PG_MAX_CONNECTIONS yourself."
+elif [[ "$PG_STANDBY" == t ]]; then
+  log "PostgreSQL is a standby — max_connections ($PG_CUR) follows the primary."
+elif (( PG_CUR < PG_MAX_CONNECTIONS )); then
+  log "Raising PostgreSQL max_connections $PG_CUR → $PG_MAX_CONNECTIONS (restarts PostgreSQL)…"
+  sudo -u postgres psql -qc "ALTER SYSTEM SET max_connections = $PG_MAX_CONNECTIONS"
+  if [[ -n "$PG_SVC" ]]; then systemctl restart "$PG_SVC"; else warn "No postgresql-*.service found — restart PostgreSQL to apply max_connections."; fi
+else
+  log "PostgreSQL max_connections is $PG_CUR (>= $PG_MAX_CONNECTIONS) — leaving it."
 fi
 
 # The site template needs nginx >= 1.25.1 (`http2 on;`). EL9's default stream is
@@ -177,9 +205,23 @@ sudo -u "$CHARON_USER" bash -lc "cd $APP_DIR && set -a && . .env && set +a && np
 
 # ── 7. systemd units ─────────────────────────────────────────────────────────────
 log "Installing systemd units…"
-cp "$APP_DIR"/deploy/systemd/charon-*.service "$APP_DIR"/deploy/systemd/charon.target /etc/systemd/system/
+cp "$APP_DIR"/deploy/systemd/charon-*.service "$APP_DIR"/deploy/systemd/charon-*.path "$APP_DIR"/deploy/systemd/charon.target /etc/systemd/system/
+
+# Privileged host actions (business rule 18). The app runs as $CHARON_USER with
+# NoNewPrivileges, so it never sudoes: it writes a request file into its spool and a
+# root-owned .path unit runs one fixed job. Root never executes a file the app can write —
+# the nginx wrapper runs from a root-owned copy, refreshed on every run of this script —
+# and reads the spool only as the app user (see the wrapper).
+install -d -o root -g root -m 0755 /usr/local/libexec/charon
+install -o root -g root -m 0755 "$APP_DIR/deploy/scripts/charon-nginx-apply.sh" /usr/local/libexec/charon/charon-nginx-apply.sh
+restorecon -R /usr/local/libexec/charon >/dev/null 2>&1 || true
+install -d -o "$CHARON_USER" -g "$CHARON_USER" -m 0700 "$APP_DIR/state" "$APP_DIR/state/host-actions"
+# Superseded: a sudo rule cannot work under NoNewPrivileges, and it ran an app-writable file.
+rm -f /etc/sudoers.d/charon-nginx
+
 systemctl daemon-reload
 systemctl enable charon-migrate.service charon-web.service charon-endpoint@1.service charon-enforcer@1.service charon-worker@1.service charon.target
+systemctl enable --now charon-restart.path charon-nginx-apply.path
 systemctl start charon.target || true
 
 # ── 8. nginx ──────────────────────────────────────────────────────────────────────
@@ -218,10 +260,6 @@ sed -e "s|{{SERVER_NAME}}|${SERVER_NAME:-_}|g" \
 # ^ The proxy-control defaults above match proxyConfigService.defaultProxyConfig();
 #   Server Settings → Web Server → nginx Proxy re-renders them once adopted.
 
-# Scoped sudoers so the app can apply nginx config from the Certificates tab.
-echo "$CHARON_USER ALL=(root) NOPASSWD: $APP_DIR/deploy/scripts/charon-nginx-apply.sh" > /etc/sudoers.d/charon-nginx
-chmod 440 /etc/sudoers.d/charon-nginx
-
 # ── 9. firewalld + SELinux ────────────────────────────────────────────────────────
 log "Configuring firewalld + SELinux…"
 systemctl enable --now firewalld >/dev/null 2>&1 || true
@@ -236,8 +274,6 @@ if [[ "$QUIC_LISTEN" == listen* ]]; then
   semanage port -a -t http_port_t -p udp 443 >/dev/null 2>&1 \
     || semanage port -m -t http_port_t -p udp 443 >/dev/null 2>&1 || true
 fi
-semanage fcontext -a -t bin_t "$APP_DIR/deploy/scripts/charon-nginx-apply.sh" >/dev/null 2>&1 || true
-restorecon -R "$APP_DIR/deploy/scripts" >/dev/null 2>&1 || true
 
 if nginx -t >/dev/null 2>&1; then systemctl enable --now nginx && systemctl reload nginx; else warn "nginx -t failed — review /etc/nginx/conf.d/charon.conf"; fi
 

@@ -2,8 +2,10 @@
 # the Postgres advisory lock ensures only the leader runs schedulers/enforcement
 # scheduling, so a standby web stays read-mostly until it wins the lock.
 #
-# ExecStartPre re-renders + applies the nginx config on (re)start so a config
-# drift is healed on every cycle (the updater relies on this).
+# NoNewPrivileges below means this process can never gain root (no sudo): the
+# few privileged host actions it needs — restarting charon.target, applying
+# nginx config — go through the root-owned charon-restart.path /
+# charon-nginx-apply.path units (business rule 18).
 [Unit]
 Description=Charon — web role (UI/API)
 After=network-online.target postgresql.service charon-migrate.service

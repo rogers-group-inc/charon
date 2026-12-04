@@ -39,16 +39,42 @@ disabled control renders as a comment line.
 
 ## services/nginxApplyService.ts
 
-**What it owns:** stage → validate → sudo-apply of the rendered nginx config.
+**What it owns:** stage → validate → apply of the rendered nginx config, through root (rule 18).
 **Public API:** `renderAndApply`, `applyNginxContents`, `isWrapperAvailable`,
-`readLiveNginxConfig`, `LIVE_NGINX_CONF`; type `ApplyResult`.
-**Cross-service deps:** `nginxRenderer`; `deploy/scripts/charon-nginx-apply.sh` via a scoped
-sudoers rule (path overridable by `CHARON_NGINX_APPLY_SCRIPT`).
+`readLiveNginxConfig`, `LIVE_NGINX_CONF`, `STAGED_NAME`; type `ApplyResult`.
+**Cross-service deps:** `nginxRenderer`; `hostActionService` (the `nginx-apply` action: stages
+`nginx.conf.staged` in the spool, writes the request, waits up to 45 s for the answer);
+root side `deploy/systemd/charon-nginx-apply.{path,service}` → the root-owned copy of
+`deploy/scripts/charon-nginx-apply.sh` in `/usr/local/libexec/charon/`.
 **Used by:** `src/services/webServerService.ts` (Save & Apply, cert rotation).
 **Invariants:** apply validates with `nginx -t` and rolls back on failure. Best-effort in
-dev/Docker: returns "skipped" instead of throwing.
-**When changing this:** the wrapper script and the sudoers rule installed by
-`deploy/install-rhel.sh` must agree on paths.
+dev/Docker (no root unit): returns "skipped" instead of throwing. No sudo — the units run with
+NoNewPrivileges, under which sudo refuses.
+**When changing this:** the staged file name (`STAGED_NAME`) and the wrapper's
+`$SPOOL/nginx.conf.staged` must agree; a change to the wrapper reaches hosts only when the
+installer re-runs (it copies it root-owned) — the in-app updater cannot change root's copy.
+
+---
+
+## services/hostActionService.ts
+
+**What it owns:** privileged host actions as request files (rule 18): `restart`
+(charon.target) and `nginx-apply`. Reads the spool path from the installed
+`/etc/systemd/system/charon-<action>.path` (its `PathChanged=`), writes `<action>.request`
+(write-then-rename, content = a request id only), polls `/var/lib/charon-host-actions/<action>.result`.
+**Public API:** `isHostActionAvailable`, `requestHostAction`, `awaitHostActionResult`,
+`requestFilePath`, `spoolDir`, `parseWatchedPath`, `parseResult`, `unitDir`, `resultDir`,
+`pathUnitName`; types `HostAction`, `HostActionResult`.
+**Cross-service deps:** none (filesystem only); env `CHARON_SYSTEMD_UNIT_DIR`,
+`CHARON_HOST_ACTION_RESULT_DIR` (test overrides).
+**Used by:** `src/services/nginxApplyService.ts`, `src/services/updateService.ts →
+restartService()`, `src/api/routes/settings/maintenance.ts` (`/restart`).
+**Invariants:** a request carries no command, path or argument; root reads the spool only as
+the app user and answers outside it; root never executes an app-writable file. No unit =
+unavailable (Docker, dev, a pre-rule-18 install) — callers say so, never hang.
+**When changing this:** a new action = a `.path` + one-shot `.service` pair in
+`deploy/systemd/`, the installer's copy/enable lines, and a deploy-artifact test
+(`tests/unit/hostActionService.test.ts`); keep its job fixed and its input read as `charon`.
 
 ---
 
@@ -85,8 +111,8 @@ in `.update-status.json`; Settings `update.train` / `update.skip_backup`.
 `clearUpdateStatus`, `checkForUpdates`, `checkImageForUpdates`, `applyUpdate`,
 `restartService`, `getRecentCommits`, `getUpdateRepoInfo`, `get/setUpdateTrain`,
 `get/setSkipBackup`, `isUpdateMechanismAvailable`, `isImageUpdateMode`, `detectHaPair`,
-`isSafeGitRef`, `isSafeRepoUrl`, `DEFAULT_UPDATE_IMAGE`, `UPDATE_BUILD_STEPS`, `runUpdateStep`;
-types `UpdateStatus`, `UpdateTrain`.
+`isSafeGitRef`, `isSafeRepoUrl`, `DEFAULT_UPDATE_IMAGE`, `UPDATE_BUILD_STEPS`, `runUpdateStep`,
+`RESTART_HINT`, `RESTART_WATCHDOG_MS`; types `UpdateStatus`, `UpdateTrain`, `RestartRequest`.
 **Cross-service deps:** `backupService`; `src/utils/imageRegistry.ts`,
 `src/utils/deploymentContext.ts`; `eventService`; env `CHARON_UPDATE_REPO`,
 `CHARON_UPDATE_IMAGE`.
@@ -99,6 +125,10 @@ The install step is `npm ci --include=dev`: the service inherits `NODE_ENV=produ
 never pass. A failing step reports the tail of stdout + stderr (tsc reports on stdout). There
 is no rollback: a failed step stops before the restart, and a failed `tsc` may already have
 emitted into `dist/` (no `noEmitOnError`), which the next restart would run.
+`restartService()` asks through the `restart` host action (rule 18), falling back to
+`systemd-run` only where no root unit is installed, and returns `{ requested, via, error }`; the
+updater fails step 7 on a refusal, and after `RESTART_WATCHDOG_MS` (45 s, inside the UI's 60 s
+restart poll) if the process is still alive — never an endless "Waiting for server to restart".
 Known gap: the nightly check compares HEAD with `origin/main` (`resolveNightlyRef()`), but the
 apply runs `git pull --ff-only` on whatever branch is checked out — a host on another branch,
 or holding a commit not on `origin`, is shown "N behind" and then fails at the pull.

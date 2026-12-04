@@ -1,0 +1,9 @@
+# Restarts charon.target when the app asks (charon-restart.path, business rule 18).
+# --no-block: queue the restart and return, so this one-shot is not itself waiting on the
+# units it is cycling. Not PartOf=charon.target — it must survive the restart it causes.
+[Unit]
+Description=Charon — restart charon.target on the app's request (rule 18)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart --no-block charon.target

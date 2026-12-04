@@ -244,7 +244,9 @@ transitive membership (`discoverDirectory`, Charon), the read-only API console, 
 **Cross-service deps:** `utils/entraClientCredentials`, `utils/graphThrottle`, `utils/mac`,
 `utils/integrationFilter`, `directoryTypes`.
 **Used by:** `discovery/directoryDiscovery`, the integrations route (console).
-**Invariants:** every Graph URL is asserted to be `graph.microsoft.com`; reads are read-only.
+**Invariants:** every Graph URL is asserted to be `graph.microsoft.com`; reads are read-only;
+the console's `/v1.0/` | `/beta/` prefix is re-checked on the URL-normalized path (dot segments
+collapse).
 Intune is `config.enableIntune`, not a type. Membership is read group-wise; a failed group read
 marks the directory read incomplete (the sweep then refuses).
 **When changing this:** a new Graph read → its application permission in the Entra form's help
@@ -326,12 +328,15 @@ read. No database access.
 readers Charon does not call (VM-instance / SQL / cluster normalizers and queries, the
 observed-blob builders, `inferArcAssetType`, `fetchArcSoftware` against Log Analytics).
 **Cross-service deps:** `utils/entraClientCredentials.ts`, `utils/concurrency.ts`,
-`utils/integrationFilter.ts`, `utils/num.ts`, `utils/sleep.ts`; global `fetch` with system TLS.
+`utils/integrationFilter.ts`, `utils/num.ts`, `utils/sleep.ts`, `utils/trimTrailing.ts`; global
+`fetch` with system TLS.
 **Used by:** `discovery/directoryDiscovery.ts` (preflight, `readDirectory()`),
 `arcPublishService.ts`, `src/api/routes/integrations.ts` (config schema, the console).
 **Invariants:** only GUID-validated subscription ids are interpolated into Resource Graph
 KQL; `proxyQuery()` is GET plus POST to the Resource Graph endpoint only, host fixed to
-`management.azure.com`, `api-version` required; `dispatchRunCommand()` refuses unless
+`management.azure.com`, `api-version` required, the path restricted to ARM path characters
+with no dot segment, and the `/subscriptions/` | `/providers/` prefix re-checked on the
+URL-normalized path; `dispatchRunCommand()` refuses unless
 `config.allowRunCommand === true`, sends each machine the script for its own OS and SKIPS a
 machine whose OS is unknown; the polaris enrichment paths stay unreachable because the config
 schema strips their toggles.

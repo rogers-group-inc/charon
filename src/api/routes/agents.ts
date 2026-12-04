@@ -40,6 +40,7 @@ import { agentLoginLimiter } from "../middleware/rateLimits.js";
 import { enqueueReconcile } from "../../jobs/tagReconcileJob.js";
 import { AGENT_HEARTBEAT_INTERVAL_SEC } from "../../jobs/endpointSilenceJob.js";
 import { AppError } from "../../utils/errors.js";
+import { trimTrailing } from "../../utils/trimTrailing.js";
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -202,7 +203,9 @@ agentsRouter.post("/login/start", agentLoginLimiter, async (req, res, next) => {
     // CHARON_PUBLIC_URL when the operator set one; otherwise the origin the
     // agent itself reached us on (which a browser on the same network can
     // reach too). Never required: the page path is the same either way.
-    const base = (process.env.CHARON_PUBLIC_URL || `${req.protocol}://${req.get("host") ?? ""}`).replace(/\/+$/, "");
+    // trimTrailing, not /\/+$/ (quadratic on a run of slashes — see
+    // utils/trimTrailing.ts): the Host header is caller-supplied.
+    const base = trimTrailing(process.env.CHARON_PUBLIC_URL || `${req.protocol}://${req.get("host") ?? ""}`, "/");
     res.json({ url: `${base}/agent-login.html`, ...started });
   } catch (err) { next(err); }
 });

@@ -374,6 +374,19 @@ describe("proxyQuery — the API console", () => {
     }
     for (const c of armCalls()) expect(new URL(c.url).host).toBe("management.azure.com");
   });
+
+  it("refuses dot segments that would leave the allowed roots once normalized", async () => {
+    for (const path of [
+      "/subscriptions/../tenants",
+      "/subscriptions/%2e%2e/tenants",
+      "/providers/./../tenants",
+      "/subscriptions/x?api-version=1",
+      "/subscriptions/x#frag",
+    ]) {
+      await expect(proxyQuery(CONFIG, "GET", path, { "api-version": "2022-12-01" })).rejects.toMatchObject({ httpStatus: 400 });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("run command — exact request shapes", () => {

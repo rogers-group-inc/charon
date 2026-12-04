@@ -1342,7 +1342,7 @@ async function loadDatabaseInfo() {
       '<div class="settings-card" id="update-card">' +
         '<h4>Application Updates</h4>' +
         '<p id="update-card-intro" style="font-size:0.82rem;color:var(--color-text-secondary);margin-bottom:1rem">' +
-          'Check for new versions and apply updates directly from the browser. Automatic rollback on failure.' +
+          'Check for new versions and apply updates directly from the browser. A failed step stops the update before the restart; nothing is rolled back.' +
         '</p>' +
         '<div id="update-status-area">' +
           '<div class="db-info-grid" style="margin-bottom:1rem">' +

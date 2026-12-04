@@ -230,10 +230,12 @@ export async function getSigningConfigRaw(): Promise<AgentSigningConfig> {
   let password = "";
   try {
     password = openSettingSecret(s.keystorePassword);
-  } catch (err) {
+  } catch {
     // CHARON_DATA_KEY changed, or the envelope is damaged: signing cannot run,
-    // which the fail-open build reports; never crash the build over it.
-    logger.warn({ err }, "The stored code-signing keystore password could not be opened");
+    // which the fail-open build reports; never crash the build over it. The
+    // error is not logged: it was raised while handling the password, and a
+    // decrypt failure has only those two causes to report anyway.
+    logger.warn("The stored code-signing keystore password could not be opened (CHARON_DATA_KEY changed, or the stored value is damaged)");
   }
   return { ...s, keystorePassword: password };
 }

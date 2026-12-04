@@ -57,6 +57,7 @@ import { matchesWildcard } from "../utils/integrationFilter.js";
 import { buildClientCredentialsTokenRequest } from "../utils/entraClientCredentials.js";
 import { mapSettledWithConcurrency, mapWithConcurrency } from "../utils/concurrency.js";
 import { parseFiniteOrNull } from "../utils/num.js";
+import { trimTrailing } from "../utils/trimTrailing.js";
 
 // ─── API versions (verify-on-real-tenant) ───────────────────────────────────
 
@@ -539,7 +540,11 @@ export function normalizeSubscriptionId(raw: unknown): string | null {
   let v = raw.trim().toLowerCase();
   const m = v.match(/^\/?subscriptions\/([^/]+)/);
   if (m) v = m[1];
-  v = v.replace(/^\/+|\/+$/g, "");
+  // Loops, not /^\/+|\/+$/g (rule 116).
+  v = trimTrailing(v, "/");
+  let start = 0;
+  while (start < v.length && v[start] === "/") start++;
+  v = v.slice(start);
   return GUID_RE.test(v) ? v : null;
 }
 
@@ -1453,6 +1458,16 @@ export async function testConnection(config: AzureArcConfig): Promise<{
 
 // ─── Manual query (UI tool) ─────────────────────────────────────────────────
 
+// An ARM resource path: the two allowed roots, then only the characters ARM
+// resource ids and provider paths use. No `..` / `.` segment, backslash, `@`
+// or `?` / `#` — the query travels separately, as key/value pairs.
+const ARM_CONSOLE_PATH = /^\/(?:subscriptions|providers)\/[A-Za-z0-9._~()%,=:+!$*' -]*(?:\/[A-Za-z0-9._~()%,=:+!$*' -]*)*$/;
+
+function isArmConsolePath(p: string): boolean {
+  if (!ARM_CONSOLE_PATH.test(p)) return false;
+  return !p.split("/").some((seg) => seg === "." || seg === ".." || /^(?:%2e|\.){1,2}$/i.test(seg));
+}
+
 /**
  * Proxy a read against Azure Resource Manager using stored credentials, for
  * the manual API query tool in the UI.
@@ -1470,7 +1485,7 @@ export async function proxyQuery(
   query?: Record<string, string>,
   body?: unknown,
 ): Promise<unknown> {
-  if (!path.startsWith("/subscriptions/") && !path.startsWith("/providers/")) {
+  if (!isArmConsolePath(path)) {
     throw new AppError(400, "Path must begin with /subscriptions/ or /providers/");
   }
   if (method === "POST" && path.toLowerCase() !== "/providers/microsoft.resourcegraph/resources") {
@@ -1480,6 +1495,10 @@ export async function proxyQuery(
   // Literal origin + "/" as the prefix (not ARM_BASE + path): the host is fixed
   // before the caller's path is appended. The ARM_HOST check below stays.
   const url = new URL(`https://management.azure.com/${path.slice(1)}`);
+  // URL parsing collapses dot segments: re-check the prefix on what will be sent.
+  if (!isArmConsolePath(url.pathname)) {
+    throw new AppError(400, "Path must begin with /subscriptions/ or /providers/");
+  }
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (k) url.searchParams.set(k, v);

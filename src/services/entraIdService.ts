@@ -588,6 +588,11 @@ export async function proxyQuery(
     throw new AppError(400, "Path must begin with /v1.0/ or /beta/");
   }
   const url = new URL("https://graph.microsoft.com" + path);
+  // URL parsing collapses dot segments (`/v1.0/../x` → `/x`): re-check the
+  // prefix on the path that will actually be sent.
+  if (url.host !== "graph.microsoft.com" || (!url.pathname.startsWith("/v1.0/") && !url.pathname.startsWith("/beta/"))) {
+    throw new AppError(400, "Path must begin with /v1.0/ or /beta/");
+  }
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (k) url.searchParams.set(k, v);

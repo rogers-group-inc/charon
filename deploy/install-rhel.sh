@@ -80,7 +80,19 @@ if ! command -v psql >/dev/null; then
   systemctl enable --now postgresql-17
 fi
 
+# The site template needs nginx >= 1.25.1 (`http2 on;`). EL9's default stream is
+# 1.20, so a host below that moves to the newest nginx module stream AppStream
+# offers (1.26 on EL 9.9). A host already on >= 1.25.1 is left as it is.
+nginx_ok() { command -v nginx >/dev/null && [[ "$(printf '%s\n' "$(nginx -v 2>&1 | awk -F/ '{print $2}')" 1.25.1 | sort -V | head -1)" == 1.25.1 ]]; }
+if ! nginx_ok; then
+  NGINX_STREAM="$(dnf -q module list nginx 2>/dev/null | awk '$1=="nginx"{print $2}' | sort -V | tail -1)"
+  if [[ -n "$NGINX_STREAM" ]]; then
+    log "Selecting the nginx:$NGINX_STREAM module stream (the template needs nginx >= 1.25.1)…"
+    dnf -y module switch-to "nginx:$NGINX_STREAM" >/dev/null 2>&1 || dnf -y module enable "nginx:$NGINX_STREAM" >/dev/null || true
+  fi
+fi
 dnf install -y nginx >/dev/null || true
+nginx_ok || warn "nginx $(nginx -v 2>&1 | awk -F/ '{print $2}') is older than 1.25.1 — the rendered config (http2 on;) will not load. Install nginx 1.25.1+."
 
 # ── 2. PQC-capable OpenSSL 3.5+ (hard requirement) ──────────────────────────────
 # RHEL 9.5 ships OpenSSL 3.0/3.2 (no ML-KEM). Provision 3.5+ under /opt and point
@@ -128,7 +140,11 @@ else
 fi
 chown -R "$CHARON_USER:$CHARON_USER" "$APP_DIR"
 log "Installing npm dependencies + building…"
-sudo -u "$CHARON_USER" bash -lc "cd $APP_DIR && npm ci && npm run build"
+# npm ci's postinstall runs `prisma generate`, whose config resolves DATABASE_URL —
+# but on a first install .env is only written in step 5. generate never contacts
+# the database, so a placeholder is enough (the Dockerfile does the same); a re-run
+# with .env present loads the real value through prisma.config.ts's dotenv import.
+sudo -u "$CHARON_USER" bash -lc "cd $APP_DIR && { [[ -f .env ]] || export DATABASE_URL=postgresql://build:build@localhost:5432/build; } && npm ci && npm run build"
 
 # ── 4. Database + least-privilege role ───────────────────────────────────────────
 DB_PASS="$(openssl rand -base64 24 | tr -d '/+=' | head -c 32)"
@@ -178,13 +194,24 @@ if [[ ! -f "$APP_DIR/state/certs/charon.crt" ]]; then
     -keyout "$APP_DIR/state/certs/charon.key" -out "$APP_DIR/state/certs/charon.crt"
   chown -R "$CHARON_USER:$CHARON_USER" "$APP_DIR/state/certs"
 fi
+# HTTP/3 only when this nginx was built with it: EL9's stock nginx (1.20) has no
+# QUIC, and `listen … quic` makes it refuse the whole config.
+if nginx -V 2>&1 | grep -q -- '--with-http_v3_module'; then
+  QUIC_LISTEN='listen 443 quic reuseport;      # HTTP/3'
+  ALT_SVC_HEADER="add_header Alt-Svc 'h3=\":443\"; ma=86400' always;   # advertise HTTP/3"
+else
+  warn "nginx $(nginx -v 2>&1 | awk -F/ '{print $2}') has no HTTP/3 module — serving HTTP/1.1 + HTTP/2 only."
+  warn "  Turn HTTP/3 off in Server Settings → Web Server → nginx Proxy before re-rendering, or install an nginx with http_v3."
+  QUIC_LISTEN='# HTTP/3 (QUIC) unavailable: this nginx was built without http_v3'
+  ALT_SVC_HEADER='# no Alt-Svc: HTTP/3 unavailable'
+fi
 sed -e "s|{{SERVER_NAME}}|${SERVER_NAME:-_}|g" \
     -e "s|{{WEB_PORT}}|3000|g" -e "s|{{ENDPOINT_PORT}}|3001|g" \
     -e "s|{{CERT_PATH}}|$APP_DIR/state/certs/charon.crt|g" \
     -e "s|{{KEY_PATH}}|$APP_DIR/state/certs/charon.key|g" \
     -e "s|{{HTTPS_PORT}}|443|g" -e "s|{{SSL_PROTOCOLS_LIST}}|TLSv1.3|g" \
-    -e "s|{{QUIC_LISTEN}}|listen 443 quic reuseport;      # HTTP/3|g" \
-    -e "s|{{ALT_SVC_HEADER}}|add_header Alt-Svc 'h3=\":443\"; ma=86400' always;   # advertise HTTP/3|g" \
+    -e "s|{{QUIC_LISTEN}}|${QUIC_LISTEN}|g" \
+    -e "s|{{ALT_SVC_HEADER}}|${ALT_SVC_HEADER}|g" \
     -e "s|{{HSTS_HEADER}}|add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always; proxy_hide_header Strict-Transport-Security;|g" \
     -e "s|{{METRICS_ALLOW}}|deny all;|g" \
     "$APP_DIR/deploy/nginx/charon.conf.template" > /etc/nginx/conf.d/charon.conf
@@ -203,6 +230,12 @@ firewall-cmd --permanent --add-port=443/udp >/dev/null 2>&1 || true   # HTTP/3
 firewall-cmd --reload >/dev/null 2>&1 || true
 # Let nginx connect to the localhost app upstreams.
 setsebool -P httpd_can_network_connect 1 >/dev/null 2>&1 || true
+# HTTP/3 listens on UDP 443, which the targeted policy does not label http_port_t
+# (TCP 443 is): without this nginx's bind() is denied and it will not start.
+if [[ "$QUIC_LISTEN" == listen* ]]; then
+  semanage port -a -t http_port_t -p udp 443 >/dev/null 2>&1 \
+    || semanage port -m -t http_port_t -p udp 443 >/dev/null 2>&1 || true
+fi
 semanage fcontext -a -t bin_t "$APP_DIR/deploy/scripts/charon-nginx-apply.sh" >/dev/null 2>&1 || true
 restorecon -R "$APP_DIR/deploy/scripts" >/dev/null 2>&1 || true
 

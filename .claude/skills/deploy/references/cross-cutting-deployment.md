@@ -74,6 +74,21 @@ existing install keeps its major), nginx, a SHA-256-verified PQC OpenSSL 3.5 bui
 `/opt/openssl-3.5` (hard requirement; rebuilt when older than the pinned patch), the `charon` system user +
 `/opt/charon`, DB + least-privilege role, generated secrets + `.env` (including
 `CHARON_DATA_KEY`), migrations + seed, the per-role units, nginx render, firewalld + SELinux.
+Also runs unchanged on Rocky / Alma 9 (no OS check; the lab dev server is Rocky 9.9, whose stock
+OpenSSL is already 3.5, so the `/opt` build is skipped).
+
+Three EL9 facts the installer handles (all found by the first real install, 2026-12-04):
+- **`npm ci` runs `prisma generate` before `.env` exists**, and the Prisma config needs
+  `DATABASE_URL` → a placeholder is exported when `.env` is absent (generate never connects;
+  the Dockerfile does the same).
+- **The template needs nginx ≥ 1.25.1** (`http2 on;`); EL9's default stream is 1.20 → a host
+  below that is switched to the newest `nginx` module stream (1.26 on EL 9.9). A host already on
+  ≥ 1.25.1 is left alone.
+- **HTTP/3 is rendered only when `nginx -V` shows `--with-http_v3_module`** (otherwise
+  `{{QUIC_LISTEN}}` / `{{ALT_SVC_HEADER}}` become comments and the installer warns), and then UDP
+  443 is labelled `http_port_t` — the targeted policy labels only TCP 443, and nginx's bind fails.
+  The UI's `http3Enabled` default stays `true`; on an nginx without http_v3 a re-render is caught
+  by the apply wrapper's `nginx -t` rollback.
 
 It writes one scoped sudoers file: `/etc/sudoers.d/charon-nginx`
 (`deploy/scripts/charon-nginx-apply.sh`). Charon does not manage the host clock (the Time & NTP

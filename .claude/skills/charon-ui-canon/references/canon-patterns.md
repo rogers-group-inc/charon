@@ -24,6 +24,11 @@ sort — `render()` calls `sf.apply(rawRows)` and rebuilds the tbody (cells in t
 SAME order as the headers). `setupColumnLayout(tableEl, {chooserButton, onChange})`
 adds resizable widths + a show/hide column chooser; persist its `getPrefs()` /
 `setPrefs()` in localStorage. Load `table-sf.js` before the page script.
+`table-sf.js` must stay self-contained: it runs on pages of both client layers, so
+it never calls a port-layer global (`escapeHtml`, `showToast`, …) — a page without
+`settings-api.js` throws in `new TableSF()` and the table never loads (Events sat
+at "Loading…"). It escapes with its own `_sfEscapeHtml`;
+`tests/unit/tableSfSelfContained.test.ts` pins this.
 
 ### Folder tabs + folder card, per-tab modules (Server Settings)
 **Ref:** `public/server-settings.html` + `public/js/server-settings.js` + `public/js/folder-tabs.js`,

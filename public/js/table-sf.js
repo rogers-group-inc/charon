@@ -30,6 +30,16 @@ function debounce(fn, ms) {
   };
 }
 
+// HTML-escape for the header / chooser markup this file builds. Its own name, not
+// a bare `escapeHtml`: that global exists only on pages that load settings-api.js
+// (or agent-tab-bridge.js), and on any other page TableSF threw before the
+// table ever loaded — the Events page sat at "Loading…".
+function _sfEscapeHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 function TableSF(tbodyId, onChange) {
   var tbody = document.getElementById(tbodyId);
   this._thead = tbody ? tbody.closest("table").querySelector("thead") : null;
@@ -51,7 +61,7 @@ TableSF.prototype._setup = function () {
 
     var headerHtml =
       '<div class="sf-header">' +
-        '<span class="sf-label">' + escapeHtml(label) + '</span>' +
+        '<span class="sf-label">' + _sfEscapeHtml(label) + '</span>' +
         '<span class="sf-sort-icon">⇅</span>' +
       '</div>';
 
@@ -327,8 +337,8 @@ TableSF.prototype._parseOptions = function (raw) {
 TableSF.prototype._renderOptionList = function (opts) {
   return opts.map(function (o) {
     return '<label class="sf-multi-option">' +
-      '<input type="checkbox" value="' + escapeHtml(o.value) + '">' +
-      '<span>' + escapeHtml(o.label) + '</span></label>';
+      '<input type="checkbox" value="' + _sfEscapeHtml(o.value) + '">' +
+      '<span>' + _sfEscapeHtml(o.label) + '</span></label>';
   }).join("");
 };
 
@@ -928,8 +938,8 @@ function setupColumnLayout(tableEl, options) {
       if (!label) label = id;
       var checked = hidden[id] ? "" : "checked";
       html += '<label class="sf-col-chooser-row sf-multi-option">' +
-        '<input type="checkbox" data-col-id="' + escapeHtml(id) + '" ' + checked + '>' +
-        '<span>' + escapeHtml(label) + '</span></label>';
+        '<input type="checkbox" data-col-id="' + _sfEscapeHtml(id) + '" ' + checked + '>' +
+        '<span>' + _sfEscapeHtml(label) + '</span></label>';
     });
     if (!any) html += '<div class="sf-col-chooser-empty">No optional columns.</div>';
     chooserPop.innerHTML = html;

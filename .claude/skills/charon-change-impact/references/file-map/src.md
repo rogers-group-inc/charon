@@ -18,13 +18,17 @@ src/
 │   │   ├── csrf.ts           # synchronizer token; agent paths, exactly /ha/enroll, session-less bearers exempt
 │   │   ├── permissions.ts    # dynamic-role matrix: FUNCTION_KEYS, requirePermission, session / API-token role snapshot, escalation guards
 │   │   ├── sessionRevalidate.ts # once a minute per session: user row still exists / role still the same
+│   │   ├── deviceRegistration.ts # rule 20: registerSessionDevice / resolveSessionDevice — tie a session to its browser cookie (bearers skipped)
+│   │   ├── deviceGate.ts     # rule 20(b): requireRegisteredDevice (403 device_not_registered), DEVICE_GATE_ALLOWED, deviceGatePasses (page gate)
 │   │   ├── entraProxyHeaders.ts # strip App Proxy identity headers from untrusted sources
-│   │   ├── rateLimits.ts     # login, enroll, agent-login, admin-action, TOTP-code, password-change, passkey, SSO limiters + makeRateLimiter
+│   │   ├── rateLimits.ts     # login, enroll, agent-login, admin-action, TOTP-code, password-change, passkey, SSO, browser-registration limiters + makeRateLimiter
 │   │   └── errorHandler.ts   # AppError → JSON
 │   └── routes/
 │       ├── auth.ts           # login steps (password / totp / password-change), logout, me, own password + TOTP, password policy, session settings, agent mode
 │       ├── authSso.ts        # SAML / OIDC / App Proxy flows + SAML / OIDC / LDAP / App Proxy settings (mounted at /auth)
 │       ├── authPasskeys.ts   # passkey sign-in, second factor, self-service, passkey policy (mounted at /auth)
+│       ├── authDevices.ts    # rule 20: the registration screen (/auth/device*) + My browsers (/auth/devices*) (mounted at /auth)
+│       ├── devices.ts        # /devices: Browser Registration settings + approver list (admin session), approve / reject / revoke, enrollment codes (approver list)
 │       ├── userTimezone.ts   # /me/timezone: the caller's own display zone (GET / PUT, POST /detected); requireAuth only
 │       ├── users.ts          # operator accounts (Users page)
 │       ├── roles.ts          # role CRUD + /roles/functions catalogue
@@ -68,6 +72,8 @@ src/
 │   ├── operators/auth:       userService, roleService, groupMappingService, sessionRevocationService, passwordPolicyService,
 │   │                         sessionSettingsService, totpService, totpStepService, settingsStore (shared Setting-row cache),
 │   │                         userTimezoneService (per-account display timezone)
+│   ├── browser registration: userDeviceService, deviceGateService, deviceGateSettingsService, deviceApproverService,
+│   │                         deviceRegistrationNotifyService, deviceRegistrationMailer (THE email hook point; no transport yet)
 │   ├── operator SSO:         samlAuthService, oidcAuthService, ldapAuthService, entraProxyAuthService, passkeyService,
 │   │                         ssoProvisioning (find-or-provision), ssoProbe (SSRF-guarded IdP reachability)
 │   ├── integrations:         httpClient, integrationConfig, integrationService, integrationHealthService,
@@ -119,6 +125,7 @@ src/
 │   ├── tagReconcileJob.ts         # enqueueReconcile(); worker consumer
 │   ├── enforcementSyncJob.ts      # enforcer consumer for tag-change deltas
 │   ├── retentionPrune.ts          # leader-scheduled (6 h) audit-log + VerificationSession pruning to Setting sampleRetention
+│   ├── expireIdleBrowsers.ts      # leader-scheduled hourly (first run +5 min): registered browsers idle past the lifetime → revoked "expired" (rule 20(d))
 │   ├── ouiRefresh.ts              # leader-scheduled weekly IEEE OUI database refresh (fetches on first run if missing/stale)
 │   ├── scheduledBackup.ts         # leader-scheduled automatic backups (5-min tick, default off), prune + off-host copy
 │   ├── _defineJob.ts              # defineJob(): first-run delay + interval + overlap skip; inert until start() (rule 22(i))
@@ -153,6 +160,11 @@ src/
 │   ├── imageRegistry.ts      # read a published image's build facts from its OCI registry (Docker update check)
 │   ├── ipAllowlist.ts        # IP / CIDR validation + matching (API token trusted hosts, API-docs scope)
 │   ├── ipScope.ts            # source-IP scope matching (Local Login Access)
+│   ├── addressMatcher.ts     # entrySpan / buildAddressMatcher: CIDR / address / IPv4-range list → fast matcher (Auto-Registration)
+│   ├── deviceCookie.ts       # the browser cookie: __Host-charon_device over HTTPS, charon_device otherwise (rule 20(b))
+│   ├── deviceGateConfig.ts   # Browser Registration settings shape, defaults, limits, CHARON_DEVICE_* env parsing (throws on a typo)
+│   ├── deviceLabel.ts        # "Firefox on Windows" from a User-Agent (display only)
+│   ├── deviceRegistrationEmail.ts # the rule 20 email builders (subject / html / text), pure
 │   ├── haAdvisories.ts       # HA guidance arithmetic (RTT bands, WAL rate, RPO/RTO, install shape)
 │   ├── assetTypeMatch.ts     # device-type inference rules (pure; AssetTypeDef.matchRules)
 │   ├── deviceFilterCondition.ts # asset-tag auto-assign filter vocabulary + zod schema + guards
@@ -209,7 +221,8 @@ src/
 │   ├── setupServer.ts        # first-run wizard server
 │   └── setupRoutes.ts        # wizard API (unauthenticated, first-run only)
 ├── cli/
-│   └── seed.ts               # seedDatabase(): built-in roles + optional first admin (dev + container)
+│   ├── seed.ts               # seedDatabase(): built-in roles + optional first admin (dev + container)
+│   └── deviceEnrollCode.ts   # npm run device:enroll-code -- <username>: host break-glass enrollment code (rule 20(b))
 ├── types/
 │   └── express-session.d.ts  # session field typings
 └── generated/                # Prisma client (gitignored, regenerated by postinstall)

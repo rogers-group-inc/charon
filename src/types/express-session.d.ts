@@ -31,6 +31,12 @@ declare module "express-session" {
     oidcState?: string;
     oidcNonce?: string;
     oidcCodeVerifier?: string;
+    // The UserDevice this session is on (middleware/deviceRegistration.ts, business rule 20).
+    deviceId?: string;
+    // Last time this session refreshed its browser's last-seen stamp (ms).
+    deviceSeenAt?: number;
+    // user.device.registration_needed written for this session (rule 20(b)), so a reload is not a second Event.
+    registrationNeededLogged?: boolean;
   }
 }
 
@@ -45,6 +51,14 @@ declare global {
       permissionLevel?: AccessLevel;
       /** The caller's resolved role (bearer token or session), set by requirePermission. */
       roleSnapshot?: SessionRoleSnapshot;
+      /**
+       * Set by `registerSessionDevice` (rule 20(b)) for a signed-in session:
+       * whether the browser's cookie names an ACTIVE, unexpired browser of this
+       * account ("active"), a pending request ("pending"), or nothing usable
+       * ("none"). `requireRegisteredDevice` refuses anything but "active" when
+       * the gate is on.
+       */
+      deviceState?: "active" | "pending" | "none";
     }
   }
 }

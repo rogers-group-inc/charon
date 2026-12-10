@@ -14,6 +14,65 @@
   var currentUser = null;
   var RANK = { none: 0, read: 1, write: 2, fullwrite: 3 };
 
+  // ─── Registered-browser gate (business rule 20) ──────────────────────────────
+  // With the gate on, the server answers every data request from a browser
+  // that is not a registered browser of the signed-in account with ONE
+  // refusal: 403 {code:"device_not_registered"}. On it the page drops what it
+  // holds — Cache Storage, sessionStorage, and every localStorage key but the
+  // appearance ones (DEVICE_GATE_KEEP_KEYS) — and goes to /device.html. The
+  // check sits on window.fetch, so both client layers (api.js and
+  // settings-api.js) and every raw fetch are covered; app.js is on every app
+  // page and loads before any request is made. device.js keeps its own copy of
+  // the keep list (it does not load app.js); a test holds the two equal.
+  var DEVICE_GATE_KEEP_KEYS = { "charon-theme": 1, "charon-branding": 1, "charon-layout": 1 };
+  var deviceLockStarted = false;
+
+  function isDeviceRefusal(status, data) {
+    return status === 403 && !!data && data.code === "device_not_registered";
+  }
+
+  function clearDeviceLocalData() {
+    var jobs = [];
+    try { sessionStorage.clear(); } catch (e) { /* storage blocked */ }
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var key = localStorage.key(i);
+        if (key && !DEVICE_GATE_KEEP_KEYS[key]) localStorage.removeItem(key);
+      }
+    } catch (e) { /* storage blocked */ }
+    try {
+      if (typeof caches !== "undefined" && caches && typeof caches.keys === "function") {
+        jobs.push(caches.keys().then(function (names) {
+          return Promise.all(names.map(function (n) { return caches.delete(n); }));
+        }));
+      }
+    } catch (e) { /* no Cache Storage (plain HTTP) */ }
+    return Promise.all(jobs).then(function () {}, function () {});
+  }
+
+  function deviceLock() {
+    if (deviceLockStarted) return;
+    if (location.pathname === "/device.html") return;
+    deviceLockStarted = true;
+    clearDeviceLocalData().then(function () { location.replace("/device.html"); });
+  }
+
+  window.CharonDeviceGate = { lock: deviceLock, clearLocalData: clearDeviceLocalData, isRefusal: isDeviceRefusal };
+  if (typeof window.fetch === "function" && !window.__charonDeviceFetchWrapped) {
+    window.__charonDeviceFetchWrapped = true;
+    var fetchBeforeDeviceGate = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      return fetchBeforeDeviceGate(input, init).then(function (res) {
+        if (res && res.status === 403 && typeof res.clone === "function") {
+          res.clone().json().then(function (data) {
+            if (isDeviceRefusal(403, data)) deviceLock();
+          }, function () { /* not JSON: not the gate */ });
+        }
+        return res;
+      });
+    };
+  }
+
   // ─── Theme ─────────────────────────────────────────────────────────────────
   //
   // Polaris's theme system, ported from polaris public/js/app.js. styles.css
@@ -456,8 +515,8 @@
   }
 
   // ─── Account menu (polaris openUserMenu) ────────────────────────────────────
-  // Display preferences first (timezone, layout), then My Account, then
-  // Logout. Deliberately shorter than polaris's: password, two-factor and
+  // Display preferences first (timezone, layout), then My Account and My
+  // browsers, then Logout. Deliberately shorter than polaris's: password, two-factor and
   // passkey setup live on My Account only.
   function openUserMenu(anchor) {
     if (typeof showRowMenu !== "function") { location.href = "/account.html"; return; }
@@ -466,6 +525,7 @@
       timezoneMenuItem(),
       layoutMenuItem(anchor),
       { label: "My account", icon: ICONS.users, onSelect: function () { location.href = "/account.html"; } },
+      { label: "My browsers", icon: ICONS.monitor, onSelect: openMyBrowsers },
     ].filter(Boolean).concat([
       { separator: true },
       { label: "Logout", icon: ICONS.logout, danger: true, onSelect: function () { logout(); } },
@@ -708,6 +768,27 @@
   window.refreshConflictDot = refreshConflictDot;
   window.charonAlertSignalCounts = alertSignalCounts;
 
+  // "My browsers" (business rule 20): the browsers this account signed in
+  // from. user-devices.js is loaded on first use rather than by every page
+  // (users.html loads it up front for the Browsers slide-over); it works on
+  // either client layer.
+  var devicesScript = null;
+  function openMyBrowsers() {
+    if (window.CharonDevices) { window.CharonDevices.openMine(); return; }
+    if (!devicesScript) {
+      devicesScript = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = "/js/user-devices.js";
+        s.onload = resolve;
+        s.onerror = function () { devicesScript = null; reject(new Error("load failed")); };
+        document.body.appendChild(s);
+      });
+    }
+    devicesScript.then(function () {
+      if (window.CharonDevices) window.CharonDevices.openMine();
+    }, function () { toast("Could not open My browsers. Reload the page and try again.", "error"); });
+  }
+
   // The layout row. No permission gate and no async state: a display
   // preference held in this browser, labelled with the layout in force.
   function layoutMenuItem(anchor) {
@@ -919,6 +1000,41 @@
     }
   }
 
+  // ─── Browsers waiting for approval (business rule 20) ───────────────────────
+  // Only an approver asks (/auth/me's deviceApprover, false while the gate is
+  // off). The last count is kept so a re-render of the rail keeps the dot.
+  var pendingDevices = 0;
+  var deviceDotTimer = null;
+  function deviceDotLabel(n) { return n === 1 ? "1 browser waiting for approval" : n + " browsers waiting for approval"; }
+  function deviceDotHtml() {
+    var label = deviceDotLabel(pendingDevices);
+    return '<span class="nav-conflict-dot nav-conflict-dot--warning" id="nav-device-dot" role="img"' +
+      ' aria-label="' + escapeHtml(label) + '" title="' + escapeHtml(label) + '"' +
+      (pendingDevices > 0 ? "" : ' style="display:none"') + "></span>";
+  }
+  function refreshDeviceDot() {
+    if (!currentUser || currentUser.deviceApprover !== true) return Promise.resolve();
+    return fetch("/api/v1/devices/pending-count", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (res) {
+        if (!res) return;
+        pendingDevices = res.gate === false ? 0 : (res.count || 0);
+        var dot = document.getElementById("nav-device-dot");
+        if (!dot) return;
+        var label = deviceDotLabel(pendingDevices);
+        dot.style.display = pendingDevices > 0 ? "" : "none";
+        dot.setAttribute("aria-label", label);
+        dot.title = label;
+      })
+      .catch(function () { /* the dot is a hint; the Users page is the record */ });
+  }
+  function startDeviceDot() {
+    if (deviceDotTimer || !currentUser || currentUser.deviceApprover !== true) return;
+    refreshDeviceDot();
+    deviceDotTimer = setInterval(function () { if (!document.hidden) refreshDeviceDot(); }, 30000);
+  }
+  window.refreshDeviceDot = refreshDeviceDot;
+
   function renderNav() {
     var sidebar = document.getElementById("sidebar");
     if (!sidebar) return;
@@ -929,11 +1045,15 @@
       return Array.isArray(n[3]) ? n[3].some(function (k) { return can(k, "read"); }) : can(n[3], "read");
     }).map(function (n) {
       var active = current === n[0] ? " active" : "";
+      // Business rule 20: yellow while a browser waits for approval
+      // (refreshDeviceDot) — approval is the Users row's Browsers slide-over,
+      // where the same colour marks the username.
+      var dot = n[0] === "/users.html" ? deviceDotHtml() : "";
       // The single sidebar alert dot lives on Events — the page whose Alerts
       // panel holds live alerts and conflicts (refreshConflictDot).
-      var dot = n[0] === "/events.html"
-        ? '<span class="nav-conflict-dot" id="nav-conflict-dot" style="display:none" role="img" aria-label="Needs attention"></span>'
-        : "";
+      if (n[0] === "/events.html") {
+        dot = '<span class="nav-conflict-dot" id="nav-conflict-dot" style="display:none" role="img" aria-label="Needs attention"></span>';
+      }
       return '<li><a href="' + n[0] + '" class="' + active.trim() + '">' + ICONS[n[2]] + "<span>" + n[1] + "</span>" + dot + "</a></li>";
     }).join("");
 
@@ -1041,7 +1161,19 @@
   function init(opts) {
     opts = opts || {};
     return fetch("/api/v1/auth/me", { credentials: "same-origin" })
-      .then(function (r) { if (!r.ok) throw new Error("unauth"); return r.json(); })
+      .then(function (r) {
+        if (r.ok) return r.json();
+        // Signed in on a browser that is not registered (rule 20): the fetch
+        // wrapper above is already on its way to /device.html — never race it
+        // to the login page.
+        if (r.status === 403) {
+          return r.json().then(function (data) {
+            if (isDeviceRefusal(403, data)) { deviceLock(); throw Object.assign(new Error("device"), { deviceGate: true }); }
+            throw new Error("unauth");
+          }, function () { throw new Error("unauth"); });
+        }
+        throw new Error("unauth");
+      })
       .then(function (user) {
         // Keep the cached version stamp until the fresh one lands, so the rail
         // does not blink it out.
@@ -1062,6 +1194,7 @@
           startAlertSignals();
           wireNotificationPrefs();
         }
+        startDeviceDot();
         // Best-effort version stamp for the sidebar.
         fetch("/api/v1/server-settings/identification", { credentials: "same-origin" })
           .then(function (r) { return r.ok ? r.json() : null; })
@@ -1075,8 +1208,9 @@
         if (typeof opts.onUser === "function") opts.onUser(user);
         return user;
       })
-      .catch(function () {
+      .catch(function (err) {
         clearUserCache();
+        if (err && err.deviceGate) return;
         if (location.pathname !== "/login.html") location.href = "/login.html";
       });
   }
@@ -1088,6 +1222,8 @@
     csrfHeaders: csrfHeaders,
     can: function (k, l) { return can(k, l); },
     user: function () { return currentUser; },
+    // On the browser approver list, with the gate on (rule 20).
+    isDeviceApprover: function () { return !!(currentUser && currentUser.deviceApprover === true); },
     logout: logout,
     setBranding: setBranding,
     isLightTheme: isLightTheme,

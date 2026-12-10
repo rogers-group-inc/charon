@@ -15,6 +15,8 @@ import { Router } from "express";
 import authRouter from "./routes/auth.js";
 import authSsoRouter from "./routes/authSso.js";
 import authPasskeysRouter from "./routes/authPasskeys.js";
+import authDevicesRouter from "./routes/authDevices.js";
+import devicesRouter from "./routes/devices.js";
 import agentRouter from "./routes/agent.js";
 import eventsRouter from "./routes/events.js";
 import integrationsRouter from "./routes/integrations.js";
@@ -54,6 +56,8 @@ import conflictsRouter from "./routes/conflicts.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
 import { revalidateSessionUser } from "./middleware/sessionRevalidate.js";
+import { registerSessionDevice } from "./middleware/deviceRegistration.js";
+import { requireRegisteredDevice } from "./middleware/deviceGate.js";
 
 export const router = Router();
 
@@ -61,12 +65,23 @@ export const router = Router();
 // (once a minute per session) that the session's account still exists.
 router.use(attachApiToken);
 router.use(revalidateSessionUser);
+// Tie a signed-in session to the browser it is on (business rule 20). After
+// the revalidation, so an ended session never registers a browser. Bearer
+// callers (API tokens, agents) are skipped inside.
+router.use(registerSessionDevice);
+// The registered-browser gate (rule 20(b)): with it on, a signed-in browser
+// that is not an active browser of its account gets 403 device_not_registered
+// on everything but sign-in, sign-out and the registration screen's own
+// routes. Here, ahead of every mount, so no route can skip it; bearer
+// callers and session-less requests pass through untouched.
+router.use(requireRegisteredDevice);
 
 // ─── Public surfaces ─────────────────────────────────────────────────────────
 // Operator auth (login/logout/me) and the agent's public auth-config probe.
 router.use("/auth", authRouter);
 router.use("/auth", authSsoRouter); // SAML / OIDC / App Proxy flows + provider settings (self-gated)
 router.use("/auth", authPasskeysRouter); // passkey sign-in, second factor, self-service, policy (self-gated)
+router.use("/auth", authDevicesRouter); // the registration screen + My browsers (rule 20; self-gated)
 router.use("/agent", agentRouter);
 // Login-page branding (name, subtitle, opt-in logo) — read before sign-in.
 router.use("/branding", publicBrandingRouter);
@@ -145,3 +160,7 @@ router.use("/users", requirePermission("users", "read"), usersRouter);
 // Roles gate per route (roles:read / roles:write) — no mount gate.
 router.use("/roles", rolesRouter);
 router.use("/group-mappings", requirePermission("users", "fullwrite"), groupMappingsRouter);
+// Browser registration (rules 20(b)-(d)): the settings and approver list
+// (admin-equivalent session), approve / reject / revoke, enrollment codes.
+// Gated INSIDE the file: the approver list, not a function key.
+router.use("/devices", devicesRouter);

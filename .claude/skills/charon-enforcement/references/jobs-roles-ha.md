@@ -59,6 +59,9 @@ in `stopSchedulers()`):
 
 The three automation jobs are built on `src/jobs/_defineJob.ts → defineJob()`: nothing runs until
 `start()`, and a tick still in flight when the next is due is skipped, never overlapped (rule 22i).
+| `src/jobs/expireIdleBrowsers.ts` | hourly (first run 5 min after acquiring the lock) | marks registered browsers idle past the Browser Registration lifetime `revoked` / kind `expired` and ends their sessions (`deviceGateService → expireIdleDevices()`, one bounded select + one UPDATE + one batched session DELETE; business rule 20(d)) |
+
+Not a scheduler, and not leader-gated: every process that binds the public listener (`runsHttp || runsAgentComms`) runs `app.ts → deviceGateBootCheck()` at boot — it clears stored Browser Registration values a `CHARON_DEVICE_*` variable now pins (`deviceGateSettingsService → resetEnvLockedStoredFields()`) and, with the gate on and no approver holding a registered browser, logs a warning naming `npm run device:enroll-code`. `deviceGateEnv()` runs first in `startApp()` on every role, so a malformed `CHARON_DEVICE_*` value stops the process.
 
 ## HA / leader election
 

@@ -220,6 +220,8 @@ const protectedPages = [
   // The browser half of `charon-agent login`. Protected so an unauthenticated
   // visit bounces through the ordinary sign-in (any mode) and comes back.
   "/agent-login.html",
+  // One browser's approval page (rule 20(c)) — the approval email links here.
+  "/device-approve.html",
 ];
 app.use(async (req, res, next) => {
   if (!protectedPages.includes(req.path)) return next();
@@ -227,6 +229,14 @@ app.use(async (req, res, next) => {
     // Remember where they were going before choosing how to bounce them.
     rememberLoginTarget(req, res, req.originalUrl);
     return sendToSignIn(req, res);
+  }
+  // Rule 20(b): signed in on a browser that is not a registered browser of
+  // this account → the one registration screen, never the page shell.
+  const { deviceGatePasses } = await import("./api/middleware/deviceGate.js");
+  const passes = await deviceGatePasses(req, res).catch(() => false);
+  if (!passes) {
+    res.set("Cache-Control", "no-store");
+    return res.redirect("/device.html");
   }
   return next();
 });
@@ -268,6 +278,18 @@ app.use("/api/v1", router);
 app.use(errorHandler);
 
 export async function startApp(): Promise<void> {
+  // Rule 20(b)/(d): a typo in a browser-registration variable stops the
+  // process rather than running with a setting nobody chose.
+  const { deviceGateEnv, DEVICE_GATE_ENV_VARS } = await import("./utils/deviceGateConfig.js");
+  const gateEnv = deviceGateEnv();
+  if (gateEnv.locked.length) {
+    logger.info(
+      { locked: gateEnv.locked.map((f) => DEVICE_GATE_ENV_VARS[f]) },
+      "[Browser registration] these settings come from the environment and are locked in Users › Authentication",
+    );
+  }
+  if (BINDS_PUBLIC_LISTENER) void deviceGateBootCheck();
+
   // Schedulers + enforcement scheduling run ONLY on the leader. web/all contend
   // for the advisory lock; a standby web stays read-mostly until it wins the
   // lock after a DB promotion.
@@ -312,6 +334,31 @@ export async function startApp(): Promise<void> {
   }
 }
 
+/**
+ * Rule 20(d)/(b) boot housekeeping (web / endpoint processes): drop stored
+ * values the .env now pins, so removing the .env line returns the field to
+ * its default; then, with the gate on and no approver holding a registered
+ * browser, say loudly how to get back in. Never blocks the boot.
+ */
+async function deviceGateBootCheck(): Promise<void> {
+  try {
+    const { deviceGateConfig, resetEnvLockedStoredFields } = await import("./services/deviceGateSettingsService.js");
+    const reset = await resetEnvLockedStoredFields();
+    if (reset.length) logger.info({ fields: reset }, "[Browser registration] Cleared stored values the .env now sets; removing those .env lines returns them to their defaults");
+    if (!(await deviceGateConfig()).enabled) return;
+    const { approversWithActiveDevice } = await import("./services/deviceGateService.js");
+    if ((await approversWithActiveDevice()) === 0) {
+      logger.warn(
+        "[Browser registration] Require Browser Registration is on but no approver has a registered browser, so "
+          + "nobody can approve browsers from the web. On this host run: npm run device:enroll-code -- <approver username> "
+          + "(or set CHARON_DEVICE_GATE=off in .env and restart).",
+      );
+    }
+  } catch (err) {
+    logger.debug({ err: (err as Error)?.message }, "Browser registration boot check skipped");
+  }
+}
+
 // ─── Scheduler / consumer wiring (extension points) ─────────────────────────────
 // Filled in by later milestones; kept as gated stubs so the role/leader plumbing
 // is exercised from day one.
@@ -333,6 +380,8 @@ function startSchedulers(cfg: RoleConfig): void {
   void import("./jobs/ouiRefresh.js").then((m) => m.scheduleOuiRefresh());
   // Scheduled database backups (Server Settings → Maintenance; default off).
   void import("./jobs/scheduledBackup.js").then((m) => m.scheduleScheduledBackups());
+  // Rule 20(d): registered browsers unused past the idle limit (hourly).
+  void import("./jobs/expireIdleBrowsers.js").then((m) => m.scheduleExpireIdleBrowsers());
   // Agent binaries: one check, a minute after taking the lock — rebuild when
   // agent/VERSION is ahead of the manifest (no-op without a prior build or Go).
   void import("./jobs/autoBuildAgents.js").then((m) => m.scheduleAutoBuildAgents());
@@ -357,6 +406,7 @@ function stopSchedulers(): void {
   void import("./jobs/retentionPrune.js").then((m) => m.stopRetentionPrune());
   void import("./jobs/ouiRefresh.js").then((m) => m.stopOuiRefresh());
   void import("./jobs/scheduledBackup.js").then((m) => m.stopScheduledBackups());
+  void import("./jobs/expireIdleBrowsers.js").then((m) => m.stopExpireIdleBrowsers());
   void import("./jobs/autoBuildAgents.js").then((m) => m.stopAutoBuildAgents());
   void import("./jobs/evaluateNotificationRules.js").then((m) => m.evaluateNotificationRulesJob.stop());
   void import("./jobs/deliverNotifications.js").then((m) => m.deliverNotificationsJob.stop());

@@ -47,6 +47,29 @@ a disagreement. Values shown are placeholders or defaults — never real secrets
 | `CHARON_SYSTEMD_UNIT_DIR` | `/etc/systemd/system` | test override: where `src/services/hostActionService.ts` looks for the root `charon-*.path` units (rule 18). Replaces the retired `CHARON_NGINX_APPLY_SCRIPT` (the sudo wrapper path — sudo cannot run under the units' NoNewPrivileges) |
 | `CHARON_HOST_ACTION_RESULT_DIR` | `/var/lib/charon-host-actions` | test override: where the root services answer (their `StateDirectory=`) |
 
+## Browser registration (business rule 20)
+
+Each variable, when set, overrides the Users › Authentication › Browser Registration field and
+locks it; the tab stores only the default for a locked field, so removing the line returns the
+field to its default (the gate: off). A malformed value stops the process at boot
+(`src/utils/deviceGateConfig.ts → deviceGateEnv()`). Works over any TLS shape — the cookie is
+`__Host-charon_device` when the app sees HTTPS, `charon_device` otherwise.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CHARON_DEVICE_GATE` | unset (tab; default `off`) | `on` / `off`: only a registered browser of the account sees data. API tokens and agent bearers are never gated |
+| `CHARON_DEVICE_TOKEN_LIFETIME_DAYS` | 30 | a registered browser not seen for this many days expires (1–400); renewed at half-life |
+| `CHARON_DEVICE_TOKEN_GRACE_SECONDS` | 600 | how long a replaced token is still accepted (30–86400) |
+| `CHARON_DEVICE_PENDING_MAX` | 3 | waiting registration requests per account (1–50) |
+| `CHARON_DEVICE_ENROLL_CODE_MINUTES` | 15 | enrollment and emailed code lifetime |
+| `CHARON_DEVICE_GATE_AUTO_REGISTER` | unset (tab; default `off`) | a browser signing in from an internal address registers itself; behind a proxy that address comes from `X-Forwarded-For` (trust proxy 1) — confirm it can be trusted first. Never for an Entra App Proxy session or source |
+| `CHARON_DEVICE_GATE_AUTO_REGISTER_CIDRS` | `rfc1918` | `rfc1918` or a comma list of CIDRs / addresses / IPv4 ranges (≤ 200; a range covering every address is refused; `discovered` is refused — Charon has no network registry). Setting either Auto-Registration variable locks both |
+
+Locked out with the gate on? On the host (RHEL: `cd /opt/charon && sudo -u charon npm run
+device:enroll-code -- <username>`; container: `podman exec -it <container> npm run
+device:enroll-code -- <username>`) — prints a one-time code (`src/cli/deviceEnrollCode.ts`), or
+set `CHARON_DEVICE_GATE=off` and restart. Self-approval (rule 20(e)) has no variable.
+
 ## High availability
 
 | Variable | Default | Meaning |

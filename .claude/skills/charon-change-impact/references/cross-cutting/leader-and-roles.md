@@ -13,7 +13,7 @@
   automation jobs built on `src/jobs/_defineJob.ts → defineJob()` (inert until `start()`,
   in-flight tick skipped, never overlapped — business rule 22i): `evaluateNotificationRulesJob`
   (60 s, first run 30 s), `deliverNotificationsJob` (15 s, first 35 s),
-  `escalateNotificationsJob` (60 s, first 45 s).
+  `escalateNotificationsJob` (60 s, first 45 s); and `expireIdleBrowsers` (business rule 20(d)).
 - `src/app.ts` — `runsSchedulers` → `startLeaderElection()`, schedulers start only in
   `onAcquire` and stop in `onLose`; `runsWorkers` → pg-boss consumers (health check, tag
   reconcile); `runsEnforcement` → the enforcement-sync consumer; `runsHttp || runsAgentComms` →

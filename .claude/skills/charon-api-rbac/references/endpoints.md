@@ -14,8 +14,8 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 - `POST   /auth/login/password-change` — forced change, only after every factor; `passwordChangeLimiter`
 - `POST   /auth/logout`
 - `GET    /auth/me`             — 401 when signed out; else user, authProvider, role + colour,
-  permissions, totpEnabled, autoLogoutMinutes, timezone, detectedTimezone, serverTimezone
-  (drives `Charon.init()`)
+  permissions, totpEnabled, autoLogoutMinutes, timezone, detectedTimezone, serverTimezone,
+  deviceApprover (on the browser approver list AND the gate on — rule 20(c)) (drives `Charon.init()`)
 - `/me/timezone` (`userTimezone.ts`, behind `requireAuth`, NO function-key gate; it needs a session):
   `GET` returns `{timezone, serverTimezone, options}`; `PUT {timezone}` (Zod-strict IANA name or
   `"auto"`, audited `user.timezone.changed`); `POST /detected {timezone}` (the browser's zone on
@@ -53,8 +53,36 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
   (current password required), `POST /auth/passkeys/register`, `PATCH|DELETE /auth/passkeys/:id`
 - `GET|PUT /auth/passkey-settings` — `authentication` read / write
 
+### Browser registration — self (`src/api/routes/authDevices.ts`, mounted at `/auth`; business rule 20)
+The registration screen's routes are in `DEVICE_GATE_ALLOWED` (`src/api/middleware/deviceGate.ts`),
+so an unregistered browser can reach them; the rest are gated like everything else.
+- `GET    /auth/device` — this browser's state (`active` / `pending` / unregistered), what the screen
+  may offer (request, self-approve, enrollment code, emailed code — `emailAvailable`), suggestedName
+- `POST   /auth/device/request` (`deviceRequestLimiter`) — ask an approver (409 when the gate is off)
+- `POST   /auth/device/self-approve` (`deviceRequestLimiter`) — only as `selfApproval` allows (20(e))
+- `POST   /auth/device/enroll` (`deviceEnrollAddressLimiter` 15 min / 20 per IP +
+  `deviceEnrollAccountLimiter` 15 min / 5 per account) — redeem a one-time code
+- `POST   /auth/device/email-code` (`selfCodeAddressLimiter` 1 h / 10 + `selfCodeAccountLimiter`
+  1 h / 3) — Self-Registration; 503 while no mail transport is wired
+- My browsers (`requireSessionUser`): `GET /auth/devices` (Endpoint column with `endpoints:read`),
+  `POST /auth/devices/sign-out-others`, `POST /auth/devices/:deviceId/sign-out`,
+  `PATCH|DELETE /auth/devices/:deviceId` — never the browser you are on
+
+### Browser registration — admin and approvers (`src/api/routes/devices.ts`, mounted at `/devices`)
+No function key: gated inside the file.
+- Admin-equivalent SESSION only (`requireAdminSession`: `users` AND `roles` fullwrite, an API token
+  refused): `GET|PUT /devices/approvers`, `POST /devices/approvers/preview`,
+  `GET|PUT /devices/settings` (GET adds `emailAvailable`; PUT 409 `gate_enable_refused` when the
+  actor's or every approver's browser is unregistered)
+- On the approver list (`requireDeviceApprover`, session only): `GET /devices`,
+  `GET /devices/pending-count`, `GET /devices/:id`, `POST /devices/:id/approve` (`replaceDeviceId`
+  at the person's limit), `POST /devices/:id/reject`, `POST /devices/:id/revoke`,
+  `POST /devices/enrollment-codes` — revoke and codes keep rule 10's escalation guard; approving
+  one's own browser or issuing oneself a code is 403 unless `selfApproval` covers the caller
+
 ### Users — `users read` (`src/api/routes/users.ts`)
-- `GET    /users` — accounts + isOnline / totpEnabled / passkeyCount / needsRoleReview
+- `GET    /users` — accounts + isOnline / totpEnabled / passkeyCount / needsRoleReview /
+  deviceCount / signedInDeviceCount (+ pendingDeviceCount for an approver with the browser gate on)
 - `POST   /users` (write) — local account; role may not exceed the caller (`assertGrantWithinCaller`)
 - `PUT    /users/:id/password`, `PUT /users/:id/role`, `DELETE /users/:id/totp`,
   `DELETE /users/:id/passkeys`, `DELETE /users/:id` (write) — refused on an admin-equivalent
@@ -62,6 +90,10 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
   the target's sessions are revoked
 - `DELETE /users/:id/role-review` (write) — dismiss the new-SSO-account flag
 - `GET    /users/:id/passkeys`
+- `GET    /users/:id/devices` — the account's browsers (Endpoint column with `endpoints:read`);
+  `POST /users/:id/devices/sign-out-all`, `POST /users/:id/devices/:deviceId/sign-out`,
+  `PATCH|DELETE /users/:id/devices/:deviceId` (write; same admin-equivalent guard; never the
+  caller's own current browser)
 
 ### Roles — per route (`src/api/routes/roles.ts`)
 - `GET    /roles/functions`, `GET /roles`, `GET /roles/:id` — `roles` read

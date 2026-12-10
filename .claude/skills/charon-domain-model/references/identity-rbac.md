@@ -35,6 +35,21 @@
   legacy fixed-scope list, read only for role-less tokens. `trustedHosts` (IPs / CIDRs matched
   against `req.ip`, ≤ 64) limits source addresses; empty = any.
 
+- **UserDevice** — one browser of one operator (business rule 20). Identity is the browser's
+  own cookie token: only its SHA-384 `tokenHash` is stored (unique per user), with up to three
+  `previousTokenHashes` still accepted for the renewal grace period. `status` is `pending` /
+  `active` / `revoked` (final; `revokeKind` says why — `revoked`, `rejected`, `removed`,
+  `expired`, `replaced`); rows are never deleted. `thumbprint` (eight hex digits of the FIRST
+  token hash) is fixed at creation. `expiresAt` slides with use (idle expiry, rule 20(d));
+  `lastSessionId` lets one sign-in's parallel first requests share a row. With the gate off
+  every browser is registered `active` at sign-in. Writers: `userDeviceService`,
+  `deviceGateService`. Cascades with its user.
+- **DeviceEnrollmentCode** — a one-time code that registers a browser for ONE account (rule
+  20(b)). Only `codeHash` (SHA-384) is stored; 15-minute default lifetime; `usedAt` /
+  `usedDeviceId` mark the single redemption. `createdBy` is the issuer's username, `cli` (the
+  host break-glass `npm run device:enroll-code`) or `self` (Self-Registration). Writer:
+  `deviceGateService`. Cascades with its user.
+
 ## Schema
 
 ```prisma
@@ -92,6 +107,8 @@ model User {
   detectedTimezone String? @map("detected_timezone")
 
   passkeys UserPasskey[]
+  devices UserDevice[]
+  deviceEnrollmentCodes DeviceEnrollmentCode[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -169,6 +186,71 @@ model ApiToken {
   @@index([tokenPrefix])
   @@index([revokedAt])
   @@map("api_tokens")
+}
+
+model UserDevice {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String    @map("token_hash")
+  /// Guessed from the User-Agent at registration ("Chrome on Windows").
+  label         String
+  /// Operator- or owner-set name; shown in place of `label` when set.
+  name          String?
+  userAgent     String?   @map("user_agent")
+  /// "pending" | "active" | "revoked" (rule 20(b)). With the gate off every
+  /// browser is registered "active" at sign-in; with it on a browser starts
+  /// "pending" (a request) or "active" (a code, auto-registration, an
+  /// approval), and only "active" sees data. "revoked" is final.
+  status        String    @default("active")
+  authProvider  String?   @map("auth_provider")
+  firstSeenAt   DateTime  @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  lastIp        String?   @map("last_ip")
+  /// The express-session id that last attached to this row, so the parallel
+  /// first requests of one sign-in land on the SAME row.
+  lastSessionId String?   @map("last_session_id")
+  /// Rule 20(b) renewal: `[{ hash, acceptUntil }]`, newest first, at most 3 —
+  /// replaced tokens still accepted for the grace period.
+  previousTokenHashes Json      @default("[]") @map("previous_token_hashes")
+  /// The shown thumbprint (`a3f9-1c22`, rule 20(a)): the first eight hex digits
+  /// of the FIRST token hash, fixed at creation (renewal replaces the token).
+  thumbprint          String    @map("thumbprint")
+  /// When the current token was minted.
+  tokenIssuedAt       DateTime  @default(now()) @map("token_issued_at")
+  /// First request that presented the CURRENT token; null = the browser may
+  /// never have received it (a lost renewal response).
+  currentTokenSeenAt  DateTime? @map("current_token_seen_at")
+  /// Idle expiry: slides forward while the browser is in use (rule 20(d)).
+  expiresAt           DateTime  @map("expires_at")
+  /// A username, "code:<issuer>" (enrollment code), or "auto".
+  approvedBy          String?   @map("approved_by")
+  approvedAt          DateTime? @map("approved_at")
+  revokedBy           String?   @map("revoked_by")
+  revokedAt           DateTime? @map("revoked_at")
+  /// "revoked" | "rejected" | "removed" | "expired" | "replaced".
+  revokeKind          String?   @map("revoke_kind")
+
+  @@unique([userId, tokenHash])
+  @@index([lastSessionId])
+  @@index([status])
+  @@map("user_devices")
+}
+
+model DeviceEnrollmentCode {
+  id           String    @id @default(uuid())
+  userId       String    @map("user_id")
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash     String    @unique @map("code_hash")
+  /// Username of the issuer, "cli" for the host command, "self" for Self-Registration.
+  createdBy    String    @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  expiresAt    DateTime  @map("expires_at")
+  usedAt       DateTime? @map("used_at")
+  usedDeviceId String?   @map("used_device_id")
+
+  @@index([userId])
+  @@map("device_enrollment_codes")
 }
 ```
 

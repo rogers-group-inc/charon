@@ -133,7 +133,11 @@ Per-IP auth limiters, attached in `src/api/routes/auth.ts`: `totpCodeLimiter` (1
 TOTP confirm / disable), `passwordChangeLimiter` (15 min / 10, self and forced change),
 `passkeyCeremonyLimiter` (15 min / 60), `ssoEntryLimiter` (5 min / 120, SSO kick-offs),
 `ssoCallbackLimiter` (5 min / 300, IdP callbacks and login-page probes — an office behind one
-NAT signs in together), `entraProxyLoginLimiter` (5 min / 60, App Proxy connectors share IPs). CodeQL's
+NAT signs in together), `entraProxyLoginLimiter` (5 min / 60, App Proxy connectors share IPs). Browser registration (rule 20,
+attached in `src/api/routes/authDevices.ts`): `deviceEnrollAddressLimiter` (15 min / 20 per IP) +
+`deviceEnrollAccountLimiter` (15 min / 5 per account) on code redemption, `selfCodeAddressLimiter`
+(1 h / 10) + `selfCodeAccountLimiter` (1 h / 3) on the emailed code, `deviceRequestLimiter`
+(15 min / 20) on request / self-approve. CodeQL's
 `js/missing-rate-limiting` flags any handler that does file-system, process or credential work
 without a limiter in front of it — give a new expensive or credential-checking route one.
 `tests/unit/rateLimits.test.ts` → "limiter attachment" asserts the attachments a port or route

@@ -218,3 +218,71 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    unit is installed the action is unavailable and the caller says so; a requested restart
    that does not happen fails the update step instead of hanging. Leans on rule 7.
    → [narrative-18.md#rule-18](narrative-18.md#rule-18)
+
+20. **A browser is its own cookie, and with the gate on only a registered browser of the
+   account sees anything** — every authenticated session request passes
+   `middleware/deviceRegistration → registerSessionDevice` (mounted on the API router right
+   after `revalidateSessionUser`, skipped for API tokens and agent bearers), never the login
+   handler, because a SAML / OIDC callback is a cross-site request that carries no Lax cookie.
+   `userDeviceService → attachSessionDevice()` resolves the session's browser under a per-user
+   advisory lock — by `lastSessionId`, then by the device cookie (a 43-char base64url token;
+   only its SHA-384 `tokenHash` is stored, rule 3, unique per user), else a new `UserDevice`
+   row. A new row logs `auth.device.new` at **warning**, or **info** with
+   `firstDeviceForAccount` for an account's first browser. Sign out ends a browser's sessions
+   and keeps the row; Remove also revokes it (kind `removed`; a row is never deleted). The
+   browser you are on is never signed out or removed from a list.
+   (a) A browser is shown by its **thumbprint** (`UserDevice.thumbprint`, the first eight hex
+   digits of its FIRST token hash, stored at creation so renewal never changes it) and, only to
+   a caller with `endpoints:read`, the Endpoint its last address belongs to
+   (`resolveDeviceEndpoints` / `pickDeviceEndpoint`: exactly one non-revoked Endpoint whose
+   `currentIp` is that address, else nothing).
+   (b) **With the gate on a signed-in browser sees nothing unless it is an ACTIVE, unexpired
+   browser of that account** — `middleware/deviceGate → requireRegisteredDevice`, mounted
+   right after `registerSessionDevice` and before every mount, and `deviceGatePasses` in
+   app.ts's protected-page gate (→ `/device.html`), refuse everything but
+   `DEVICE_GATE_ALLOWED` (sign-in on every mode, sign-out, `/auth/device*`, `GET /branding`)
+   with ONE body, `403 {code:"device_not_registered"}`, whatever the reason. A request with
+   no session (API token, agent bearer, the agent WebSocket) is never gated. Off by default
+   (`CHARON_DEVICE_GATE`). The token is 32 random bytes in an HttpOnly Lax cookie —
+   `__Host-charon_device` (Secure) when Express sees HTTPS, else `charon_device` — so the gate
+   works behind any TLS-terminating proxy and NEVER hard-requires `req.secure`; over plain
+   HTTP it logs a one-time warning. `deviceGateService`: pending requests (≤ pending max),
+   approve / reject / revoke (rule 10's guard on revoke and enrollment codes only, never on
+   approve / reject; revoke ends the browser's sessions), one-time enrollment codes (SHA-384,
+   one account, 15 min, used once, rate-limited), and renewal at half-life with the old hash
+   accepted for the grace period (≤ 3 kept) so a race or a lost response never locks a browser
+   out. Host break-glass: `npm run device:enroll-code -- <username>` (Event actor `cli`). On
+   that 403 `public/js/app.js` (`window.CharonDeviceGate`, wrapping `window.fetch`) clears
+   browser storage and goes to `/device.html`.
+   (c) **Who approves is a list** — the `deviceApprovers` Setting (`deviceApproverService`):
+   administrators (deselectable), roles and named accounts; no function key. Everyone on it
+   approves, rejects, revokes and issues codes (`requireDeviceApprover`; a bearer never),
+   approves or rejects any account's browser whatever its own role, and sees the pending dots.
+   A save that leaves nobody with an email address is refused (400). Waiting / approved emails
+   go through `deviceRegistrationNotifyService`, which sends nothing while
+   `deviceRegistrationMailer → deviceEmailDeliveryAvailable()` is false (no mail transport
+   yet); mail never fails a request.
+   (d) **Browser Registration settings (admin-equivalent session only: `users` AND `roles`
+   fullwrite, never a bearer)** — the `deviceGate` Setting (`deviceGateSettingsService`, 10 s
+   cache, last-good fallback, else gate ON); a `CHARON_DEVICE_*` variable wins and locks its
+   field, and the tab stores only the default for it (boot clears a stale stored value), so
+   removing the line returns the field to its default (gate off). A reported change (gate off,
+   Self-Registration on, Auto-Registration on or wider, lifetime or limit up, self-approval
+   widened) writes a warning Event and is offered to the approvers by email; turning the gate
+   on needs the actor's browser and one approver's registered (else 409
+   `gate_enable_refused`). Idle expiry (default 30 days; hourly leader job
+   `expireIdleBrowsers`, kind `expired`); at most `maxActive` (default 5) per person;
+   Self-Registration by an emailed code only while mail delivery exists (else 503);
+   Auto-Registration from the private ranges or Custom typed CIDRs / ranges (≤ 200; never one
+   covering every address, never an Entra App Proxy session or source; plain HTTP allowed).
+   User-facing text says "browser".
+   (e) **An approver never approves their own browser unless `selfApproval` covers them** —
+   `"off"` (default), `"admins"` or `"approvers"`; tab-only. At `"off"` approving one's own
+   browser and issuing oneself a code are 403. A self-approval writes
+   `user.device.self_approved` at warning. Leans on rules 3, 7, 10.
+   Pinned by `tests/unit/deviceGate.test.ts`, `deviceGateRouteSweep.test.ts`,
+   `deviceGateConfig.test.ts`, `deviceGateSettingsService.test.ts`,
+   `deviceApproverService.test.ts`, `userDeviceService.test.ts`,
+   `deviceRegistrationMiddleware.test.ts`, `deviceRegistrationNotify.test.ts`,
+   `tests/integration/deviceGate.test.ts`.
+   → [narrative-20.md#rule-20](narrative-20.md#rule-20)

@@ -163,14 +163,16 @@ followed.
 
 ## services/userService.ts
 
-**What it owns:** operator account management for the Users page — list (online dot from the
-`session` table, TOTP and passkey status), create a local account, reset password, change role,
+**What it owns:** operator account management for the Users page — list (online dot and
+browser counts from `userDeviceService → deviceSummaryByUser()`, TOTP and passkey status, the
+pending-browser count for an approver with the gate on), create a local account, reset password, change role,
 dismiss the SSO role-review flag, reset TOTP, list / revoke passkeys, delete.
 **Public API:** `listUsers`, `createLocalUser`, `resetPassword`, `changeRole`,
 `dismissRoleReview`, `resetTotp`, `listUserPasskeys`, `revokePasskeys`, `deleteUser`,
 `getUserForAction`, `getRoleForAssignment`; types `UserListRow`, `Actor`.
 **Cross-service deps:** `passwordPolicyService`, `roleService` (`countAdminEquivalentUsers`,
-`isAdminEquivalentRole`), `sessionRevocationService`, `src/utils/loginLockout.ts`,
+`isAdminEquivalentRole`), `sessionRevocationService`, `userDeviceService`
+(`deviceSummaryByUser`), `deviceGateService` (`pendingDevicesByUser`, only with `showPending`), `src/utils/loginLockout.ts`,
 `eventService → logEvent()`.
 **Used by:** `src/api/routes/users.ts`.
 **Invariants:** lastAdminEquivalent — no action leaves zero users on an admin-equivalent role
@@ -226,7 +228,9 @@ in `normalizeGroupKey()` about case.
 
 **What it owns:** ending an account's live sessions, and the online-user set — raw SQL on the
 `session` table owned by connect-pg-simple.
-**Public API:** `revokeUserSessions(userId, keepSid?)`, `getOnlineUserIds()`.
+**Public API:** `revokeUserSessions(userId, keepSid?)`, `getOnlineUserIds()` (no caller since
+`userService → listUsers()` moved to `userDeviceService → deviceSummaryByUser()`; kept for the
+next consumer).
 **Cross-service deps:** none (raw SQL).
 **Used by:** `userService`, `src/api/routes/auth.ts` (self password change).
 **Invariants:** best effort — the triggering change is already committed, so a failure returns
@@ -431,3 +435,139 @@ verification.
 audit-worthy mutation writes one.
 **When changing this:** a test that counts Event rows a request wrote must poll when the
 writer does not await `logEvent()`.
+
+---
+
+## services/userDeviceService.ts
+
+**What it owns:** an operator's browsers (business rule 20) — the `UserDevice` row a signed-in
+session attaches to, the token helpers, the per-user browser lists and the Users-page summary.
+**Public API:** `newDeviceToken`, `isWellFormedDeviceToken`, `hashDeviceToken` (SHA-384),
+`deviceThumbprint`, `attachSessionDevice`, `touchDevice`, `pickDeviceEndpoint`,
+`resolveDeviceEndpoints`, `listUserDevices` (`{ withEndpoints }`), `deviceSummaryByUser`,
+`endDeviceSessions`, `signOutDevice`, `removeDevice`, `renameDevice`, `signOutOtherDevices`,
+`DEVICE_TOUCH_MS`.
+**Cross-service deps:** `eventService → logEvent()`, `src/utils/deviceLabel.ts`; raw SQL on the
+`session` table (connect-pg-simple) to end a browser's sessions.
+**Used by:** `src/api/middleware/deviceRegistration.ts`, `deviceGateService`,
+`src/api/routes/authDevices.ts` (My browsers), `src/api/routes/users.ts` (a user's browsers),
+`userService → listUsers()`.
+**Invariants:** `attachSessionDevice` runs under a per-user `pg_advisory_xact_lock` and looks up
+by `lastSessionId` first, so one sign-in's parallel first requests share one row and one
+`auth.device.new` Event (info + `firstDeviceForAccount` for the first, else warning). A row is
+never deleted — Remove revokes (kind `removed`). The Endpoint column needs exactly ONE
+non-revoked `Endpoint.currentIp` match (`pickDeviceEndpoint`), else nothing.
+**When changing this:** `resolveDeviceEndpoints` and `deviceSummaryByUser` are one query each
+for the whole page — keep them batched at 2000 operators. A renamed session JSON field breaks
+the raw SQL here silently (as in `sessionRevocationService`).
+
+---
+
+## services/deviceGateService.ts
+
+**What it owns:** the registered-browser gate's state machine (rule 20(b)–(e)) — resolving a
+cookie to a browser state, token renewal with grace, registration requests, one-time
+enrollment codes (issue, email, redeem), Auto-Registration, self-approval, approve / reject /
+revoke, idle expiry, and the pending counts and caches.
+**Public API:** `matchToken`, `planRenewal`, `rotateTokenState`, `isIdleExpired`,
+`resolveDevice`, `requestRegistration`, `hashEnrollmentCode`, `issueEnrollmentCode`,
+`registrationOffer`, `logRegistrationNeeded`, `selfApproveBrowser`, `emailSelfRegisterCode`,
+`redeemEnrollmentCode`, `autoRegisterDevice`, `expireIdleDevices`, `deviceOwnerForAct`,
+`accountForEnrollmentCode`, `approveDevice`, `getDeviceForApproval`, `revokeDevice`,
+`cachedActiveDevice`, `rememberActiveDevice`, `listAllDevices`, `pendingDeviceCount`,
+`pendingRequestFor`, `pendingDevicesByUser`, `approversWithActiveDevice`, `SELF_APPROVE_REFUSED`.
+**Cross-service deps:** `userDeviceService`, `deviceGateSettingsService → deviceGateConfig()`,
+`deviceApproverService`, `deviceRegistrationNotifyService`, `eventService → logEvent()`.
+**Used by:** the device middlewares, `src/api/routes/authDevices.ts`,
+`src/api/routes/devices.ts`, `src/api/routes/users.ts`, `userService`,
+`src/jobs/expireIdleBrowsers.ts`, `src/cli/deviceEnrollCode.ts`, `src/app.ts` (boot check).
+**Invariants:** one refusal body (`403 device_not_registered`) whatever the reason; codes and
+tokens stored as SHA-384 only (rule 3); a browser belongs to one account; at most
+`maxActive` active browsers per person (the host CLI's code is exempt at issue, never at
+redeem); approve / reject skip the escalation guard, revoke and codes keep it (rule 10);
+self-approval only as `selfApproval` allows (20(e)).
+**When changing this:** renewal keeps ≤ 3 previous hashes under a row lock — a change that
+drops the grace path locks browsers out on a lost response. `expireIdleDevices` is one bounded
+select + one UPDATE + one batched session DELETE per tick.
+
+---
+
+## services/deviceGateSettingsService.ts
+
+**What it owns:** the `deviceGate` Setting (rule 20(d)) — the merged config (stored + `.env`
+overrides), its admin view with locked fields, validation, the reported-change diff, the
+gate-enable checks, and boot clean-up of stored values the `.env` now pins.
+**Public API:** `deviceGateConfig`, `getDeviceGateSettingsView`, `withEnvFieldsDefaulted`,
+`resetEnvLockedStoredFields`, `rangesWithin`, `reportedChanges`, `gateEnableChecks`,
+`validateDeviceGateInput`, `saveDeviceGateSettings`, `GateEnableRefused`,
+`resetDeviceGateSettingsForTests`.
+**Cross-service deps:** `settingsStore`, `src/utils/deviceGateConfig.ts`,
+`deviceApproverService`, `deviceRegistrationNotifyService → notifyGateSettingsChanged()`,
+`eventService → logEvent()`.
+**Used by:** every gated request (through `deviceGateConfig`), `src/api/routes/devices.ts`,
+`src/api/routes/auth.ts` (`/me`), `src/app.ts` (boot).
+**Invariants:** 10 s per-process cache; a failed read falls back to the last good value, else
+gate ON (fail closed); a locked field is stored at its default; turning the gate on is refused
+(409 `gate_enable_refused`) unless the actor's browser and one approver's are registered; a
+covering-everything Auto-Registration range is refused.
+**When changing this:** a new setting needs its `DEVICE_GATE_ENV_VARS` entry (if lockable), its
+`reportedChanges` rule (if it lets more in), and the Browser Registration tab in
+`public/js/users-device-registration.js`.
+
+---
+
+## services/deviceApproverService.ts
+
+**What it owns:** the `deviceApprovers` Setting (rule 20(c)) — who may approve browsers:
+administrators, roles and named accounts.
+**Public API:** `parseDeviceApproverConfig`, `getDeviceApproverConfig`,
+`resolveDeviceApprovers`, `isDeviceApprover`, `mayApproveOwnBrowser`,
+`summarizeDeviceApprovers`, `saveDeviceApproverConfig`, `listApproverChoices`,
+`invalidateDeviceApproverCache`.
+**Cross-service deps:** `settingsStore`, `permissions.ts → isAdminEquivalentPermissions()`,
+`eventService → logEvent()`.
+**Used by:** `deviceGateService`, `deviceGateSettingsService`, `deviceRegistrationNotifyService`,
+`src/api/routes/devices.ts`, `src/api/routes/users.ts`, `src/api/routes/auth.ts` (`/me`).
+**Invariants:** resolution is one `user.findMany` (OR on role / id); a save that leaves nobody
+with an email address is refused 400; the list is the authority (no function key).
+**When changing this:** a role or user delete simply drops out of resolution — no clean-up
+needed.
+
+---
+
+## services/deviceRegistrationNotifyService.ts
+
+**What it owns:** the rule 20 emails — "a browser is waiting", registered (approved / code /
+self / auto), not approved, replaced, the Self-Registration code, and "settings changed" —
+recipients (the owner always; the approvers per message) and Events.
+**Public API:** `deviceApproveUrl`, `userBrowsersUrl`, `maskEmail`, `notifyDeviceRequested`,
+`notifyDeviceRegistered`, `notifyDeviceRejected`, `notifyDeviceReplaced`,
+`sendSelfRegisterCode`, `notifyGateSettingsChanged`.
+**Cross-service deps:** `deviceRegistrationMailer`, `deviceApproverService`,
+`src/utils/deviceRegistrationEmail.ts` (the builders), `eventService → logEvent()`.
+**Used by:** `deviceGateService`, `deviceGateSettingsService`.
+**Invariants:** mail never fails a request; while
+`deviceRegistrationMailer → deviceEmailDeliveryAvailable()` is false every notify returns
+early (debug log) and `sendSelfRegisterCode` returns a reason. Links need `CHARON_PUBLIC_URL`;
+without it the email has no button. Approving is a POST, so a mail scanner's prefetch of the
+link approves nothing.
+**When changing this:** wire delivery in the mailer, not here.
+
+---
+
+## services/deviceRegistrationMailer.ts
+
+**What it owns:** THE email hook point for rule 20. Charon has no notification engine yet, so
+`deviceEmailDeliveryAvailable()` returns false and `deliverDeviceRegistrationEmail()` returns
+"email delivery is not configured". The file header says how to wire an engine (one message
+per address in the reader's time zone, the first email channel, the `{brand.header}`
+placeholder replaced).
+**Public API:** `deviceEmailDeliveryAvailable`, `deliverDeviceRegistrationEmail`; types
+`DeviceEmailTarget`, `DeviceEmailRender`.
+**Cross-service deps:** none.
+**Used by:** `deviceRegistrationNotifyService`, `deviceGateService` (Self-Registration 503),
+`src/api/routes/devices.ts` (`emailAvailable` on `GET /devices/settings`).
+**Invariants:** never throws into a request; a delivery failure is returned as a string.
+**When changing this:** turning delivery on lights up Self-Registration in the UI and every
+notify at once — read rule 20(c)/(d) first, and keep secrets for any transport in env / Key
+Vault, sealed at rest (rule 3).

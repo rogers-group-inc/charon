@@ -200,7 +200,7 @@ var CharonDeviceRegistrationSettings = (function () {
     }).join("");
 
     var selfNote = state.emailAvailable ? "" :
-      "Outbound email isn't set up on this server, so nobody is offered \"Email me a code\" until it is.";
+      "Outbound email isn't set up on this server (no enabled SMTP or Microsoft 365 channel under Automations → Delivery), so nobody is offered \"Email me a code\" until it is.";
 
     return "" +
       (anyLocked ? '<div class="dr-info">Some of these settings are set in the server\'s .env file, which wins over this tab: each shows the value .env sets, locked. Delete a line from .env and restart Charon, and that setting goes back to its default here (Require Browser Registration: off).</div>' : "") +

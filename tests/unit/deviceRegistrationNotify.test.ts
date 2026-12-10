@@ -4,10 +4,10 @@
  * gets their own copy, whatever the lists say, and only that one if they are
  * on the list too; and a mail failure is a warning Event, never a throw.
  *
- * Charon has no notification engine: delivery goes through the hook point
- * src/services/deviceRegistrationMailer.ts, mocked here. By default it reports
- * no delivery, and every notify skips quietly (no Event, no throw); the
- * "available" path is tested with the mock switched on.
+ * Delivery goes through src/services/deviceRegistrationMailer.ts (pinned by
+ * deviceRegistrationMailer.test.ts), mocked here. With no email channel it
+ * reports no delivery and every notify skips quietly (no Event, no throw);
+ * the "available" path is tested with the mock switched on.
  */
 
 import { afterAll, describe, it, expect, beforeEach, vi } from "vitest";
@@ -215,13 +215,5 @@ describe("no email delivery configured (the default without a notification engin
     const msg = await sendSelfRegisterCode({ email: "jsmith@example.com", username: "jsmith", deviceName: "F", browser: "F", ip: null, code: "ABCDE-FGH23", expiresAt: new Date() });
     expect(msg).toMatch(/not configured/);
     expect(h.sent).toEqual([]);
-  });
-});
-
-describe("the real mailer hook point", () => {
-  it("reports no delivery until a transport is wired in", async () => {
-    const real = await vi.importActual<typeof import("../../src/services/deviceRegistrationMailer.js")>("../../src/services/deviceRegistrationMailer.js");
-    expect(await real.deviceEmailDeliveryAvailable()).toBe(false);
-    expect(await real.deliverDeviceRegistrationEmail({ to: ["x@example.com"] }, () => ({ subject: "s", text: "t", html: "h" }))).toMatch(/not configured/);
   });
 });

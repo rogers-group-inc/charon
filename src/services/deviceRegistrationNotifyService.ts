@@ -20,10 +20,12 @@
  *
  * All but sendSelfRegisterCode are fire-and-forget and never throw: a mail
  * failure must not fail the request. A failure is a warning Event,
- * `user.device.email_failed`. Delivery is THE hook point
- * services/deviceRegistrationMailer.ts (Charon has no notification engine
- * yet): while it reports no delivery, every trigger here returns quietly
- * before resolving anyone, and sendSelfRegisterCode reports why.
+ * `user.device.email_failed`. Delivery is services/deviceRegistrationMailer.ts
+ * → operationNotifyService.deliverOperationEmail (polaris's): one message per
+ * address, in that reader's time zone, through the first enabled email
+ * channel, with the brand letterhead. While no email channel is enabled every
+ * trigger here returns quietly before resolving anyone, and
+ * sendSelfRegisterCode reports why.
  */
 
 import { prisma } from "../db.js";

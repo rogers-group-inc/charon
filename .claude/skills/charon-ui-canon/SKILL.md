@@ -32,7 +32,7 @@ commit (`/charon-docs-sync`).
 
 | Page | File | Gate (`Charon.can`) |
 |---|---|---|
-| Dashboard | `public/index.html` | — |
+| Dashboard | `public/index.html` + `public/js/dashboard.js` (a `Restricted` session — `Charon.isRestrictedRole()` — gets a contact-your-administrator notice in `#dashboard-empty-state` instead of the tiles, and no further request; business rule 19) | — |
 | Endpoints | `public/endpoints.html` (+ Deployments section: deploy modal and row actions at `endpoints:fullwrite`; the credential picker needs `credentials:read`, discovered devices `directory:read`; the Host firewall column shows at `enforcement:read`, its Enforce / Stop enforcing action and the Always-allow networks modal's save at `enforcement:fullwrite`) | `endpoints:read` |
 | Tags & Policies | `public/tags.html` | `tags:read` |
 | Groups | `public/groups.html` | `groups:read` |
@@ -68,7 +68,7 @@ only `credentials` or `apiTokens` read gets no sidebar link (the nav checks the 
 
 - **Shared modules, never re-derived**: `public/js/api.js` (`window.api.{get,post,put,patch,del}`,
   CSRF-threaded, 401 → login), `public/js/app.js` (`window.Charon.{init,toast,escapeHtml,
-  csrfHeaders,can,user}`), `public/js/table-sf.js` (`TableSF`, `setupColumnLayout`),
+  csrfHeaders,can,user,isRestrictedRole}`), `public/js/table-sf.js` (`TableSF`, `setupColumnLayout`),
   `public/js/theme-init.js` (loaded first in `<head>`).
 - **Themes are polaris's** (`morning` / `noon` / `nightfall`, stepped by the sidebar band —
   frontend-shell.md → Theme system). Branch on `Charon.isLightTheme()`, never on a theme id;

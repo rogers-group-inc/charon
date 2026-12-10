@@ -5,7 +5,7 @@
  * `.sidebar-nav`, `.sidebar-bottom-link`, `.theme-band`) so the copied polaris
  * `styles.css` themes it identically. Charon nav + permission gating comes from
  * GET /auth/me. Also provides the shared toast, the polaris theme dial,
- * escapeHtml, and `Charon.{init,toast,escapeHtml,can,isLightTheme}` used by
+ * escapeHtml, and `Charon.{init,toast,escapeHtml,can,isRestrictedRole,isLightTheme}` used by
  * every page.
  */
 (function () {
@@ -411,8 +411,8 @@
     return colors[Math.abs(hash) % colors.length];
   }
   // Short label + pill color per built-in role (matches the seeded role colors).
-  var ROLE_LABEL = { Administrator: "Admin", Operator: "Operator", "Read-Only": "Read-Only" };
-  var ROLE_COLOR = { Administrator: "#dc2626", Operator: "#2563eb", "Read-Only": "#6b7280" };
+  var ROLE_LABEL = { Administrator: "Admin", Operator: "Operator", "Read-Only": "Read-Only", Restricted: "Restricted" };
+  var ROLE_COLOR = { Administrator: "#dc2626", Operator: "#2563eb", "Read-Only": "#6b7280", Restricted: "#8d6e63" };
 
   function renderUserBadge() {
     if (!currentUser) return;
@@ -601,6 +601,14 @@
     if (!key) return true;
     var perms = currentUser && currentUser.permissions;
     return RANK[(perms && perms[key]) || "none"] >= RANK[level || "read"];
+  }
+  // Business rule 19: the built-in no-access role a first-time SSO / LDAP user
+  // lands on. Identity, not capability — it decides whether the dashboard says
+  // "ask your administrator" instead of drawing tiles that can never fill. The
+  // name is reserved (roleService RESERVED_NAMES_LC), so no custom role
+  // can answer to it. Never use this to gate a control: use can(key, level).
+  function isRestrictedRole() {
+    return !!currentUser && currentUser.role === "Restricted";
   }
 
   // ─── Nav ───────────────────────────────────────────────────────────────────
@@ -797,8 +805,11 @@
         renderNav();
         renderUserBadge();
         if (!idleTimer) armIdleTimer();
-        // Best-effort version stamp for the sidebar.
-        fetch("/api/v1/server-settings/identification", { credentials: "same-origin" })
+        // Best-effort version stamp for the sidebar. Its route is gated on
+        // serverSettingsSystem:read, so ask only when that answers — a role
+        // without it (Restricted, rule 19, or a narrow custom role) would
+        // otherwise log a 403 on every page load.
+        if (can("serverSettingsSystem", "read")) fetch("/api/v1/server-settings/identification", { credentials: "same-origin" })
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (d) { if (d && d.version) { currentUser._version = d.version; saveUserCache(); var v = document.getElementById("sidebar-version"); if (v) v.textContent = "v" + d.version; } })
           .catch(function () {});
@@ -823,6 +834,7 @@
     csrfHeaders: csrfHeaders,
     can: function (k, l) { return can(k, l); },
     user: function () { return currentUser; },
+    isRestrictedRole: isRestrictedRole,
     logout: logout,
     setBranding: setBranding,
     isLightTheme: isLightTheme,

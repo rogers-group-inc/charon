@@ -39,10 +39,11 @@
   // "dark" is the art FOR the dark family (light ink), as in polaris.
   var ART = null;
 
-  // The daylight themes. Duplicated from app.js's THEMES because this file
-  // also runs on login.html, which never loads app.js; where app.js is present
-  // its isLightTheme is the authority.
-  var LIGHT_THEMES = ["morning", "noon"];
+  // The daylight family's ids (selectable, transit and the plain Default Light
+  // of business rule 21). Duplicated from theme-core.js's catalogue because
+  // this file also runs on login.html, which never loads it; where it is
+  // present its isLightTheme is the authority.
+  var LIGHT_THEMES = ["morning", "noon", "afternoon", "default-light"];
 
   /** The current theme's FAMILY: "light" | "dark". */
   function currentTheme() {

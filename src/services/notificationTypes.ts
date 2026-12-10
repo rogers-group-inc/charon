@@ -24,7 +24,7 @@ export { type RuleActionCarrier, type RuleActionRef, allRuleActionRefs, ruleHasA
 
 export { type RuleInput, type PreviewRuleInput, actionsToTargets, legacyMirrorOfV2, ruleInputSchema, previewInputSchema, normalizeEscalationToV2, normalizeRuleToV2, parseSeverityBands } from "./notificationTypes/ruleSchema.js";
 
-export { scopeRankLabel, scopeRank, type ScopeAsset, scopeIsUnconstrained, scopeMatchesAsset, triggerSignature, type ShadowIndex, buildShadowIndex, isAssetShadowed, DEVICE_FILTER_DIMENSIONS, type DeviceFilterAsset, deviceFilterMatch } from "./notificationTypes/specificity.js";
+export { scopeRankLabel, scopeRank, type ScopeAsset, scopeIsUnconstrained, scopeMatchesAsset, triggerSignature, type ShadowIndex, buildShadowIndex, isAssetShadowed, DEVICE_FILTER_DIMENSIONS, type DeviceFilterAsset, deviceFilterMatch, isDownDetectionTrigger } from "./notificationTypes/specificity.js";
 
 export { CHANNEL_TYPES, type ChannelType, CHANNEL_TRANSPORT, CHANNEL_TYPE_META, emailRecipientsSchema, emailCompositionSchema, escalationSchema, RESET_EVENT_SUGGESTIONS, notifyChannelIds, actionSchema, escalationV2Schema, repeatConfigSchema, type RepeatConfig, escalatableActionSchema, type EscalatableAction, type SeverityBand, type BandNotify, type DeliveryTarget, type EmailRecipients, type EmailComposition, type EscalationTier, type ResetConfig, type ApiCallAction, type AutomationAction, type EscalationV2Config } from "./notificationTypes/actions.js";
 

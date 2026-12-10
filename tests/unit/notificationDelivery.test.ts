@@ -53,7 +53,7 @@ describe("formatBody", () => {
   it("slack → { text } with a link", () => {
     const body = formatBody("slack", payload) as { text: string };
     expect(body.text).toContain("[ERROR] EXAMPLE-WS-01");
-    // Slack requires & < > to be escaped in text we did not write (rule 109).
+    // Slack requires & < > to be escaped in text we did not write (polaris rule 109).
     expect(body.text).toContain("Minutes since last seen 95 &gt; 90");
     expect(body.text).toContain("<https://charon.example.com/notifications.html|View>");
   });

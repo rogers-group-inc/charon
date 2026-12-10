@@ -190,3 +190,6 @@ tr.pd-lapsed .row-menu-trigger { color: var(--color-text-tertiary); }
 .da-actions { display: flex; gap: .6rem; margin-top: 1rem; flex-wrap: wrap; }
 .da-actions .btn { min-height: 44px; flex: 1 1 auto; justify-content: center; text-decoration: none; }
 .da-foot { margin: 1rem 0 0; text-align: center; font-size: .75rem; color: var(--color-text-tertiary); }
+
+/* Deep-linked integration card (/integrations.html?id=<id>, alert + conflict links, rule 22). */
+.integration-card.integration-card--linked { outline: 2px solid var(--color-accent); outline-offset: 2px; }

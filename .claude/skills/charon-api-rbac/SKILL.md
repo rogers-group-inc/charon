@@ -1,6 +1,6 @@
 ---
 name: charon-api-rbac
-description: "Charon REST API under /api/v1 and its permission model: every route file and mount, which surfaces are public (operator login, agent auth-config, agent enroll + bearer-guarded telemetry, the agent WebSocket, HA node enrollment /ha/enroll), the Server Settings tab routers (src/api/routes/settings/*) and their per-route gates and which sit behind requireAuth, the automations / alerts / delivery-channel / push-subscription / conflicts routes, Zod schema placement, the 19 function keys (endpoints, invitationCodes, tags, policies, groups, integrations, enforcement, directory, credentials, events, apiTokens, users, roles, authentication, serverSettingsSystem, serverSettingsData, automationManagement, alerts, alertClear), requirePermission levels (none/read/write/fullwrite), built-in roles (Administrator / Operator / Read-Only / Restricted — the no-access role a first-time unmapped SSO / LDAP user lands on), session role snapshots, SSO group mapping (highest privilege wins), the users / roles / group-mappings routes and their escalation guards, session rotation / revocation / idle timeout, role-bound API tokens with trusted hosts and agent bearers, CSRF (incl. session-less bearer exemption), the Local Login Access IP gate, and the login / enroll rate limiters. Load when adding or changing an endpoint or route gate, adding a permission key, debugging a 401/403 or CSRF failure, asking who can do X, minting tokens, anything about login, TOTP, passkeys, LDAP, SAML/OIDC, Entra App Proxy, password policy, group mappings, idle timeout, or touching src/api/."
+description: "Charon REST API under /api/v1 and its permission model: every route file and mount, which surfaces are public (operator login, agent auth-config, agent enroll + bearer-guarded telemetry, the agent WebSocket, HA node enrollment /ha/enroll), the Server Settings tab routers (src/api/routes/settings/*) and their per-route gates and which sit behind requireAuth, the automations / alerts / delivery-channel / push-subscription / conflicts / maintenance-schedule / contacts routes, Zod schema placement, the 21 function keys (endpoints, invitationCodes, tags, policies, groups, integrations, enforcement, directory, credentials, events, apiTokens, users, roles, authentication, serverSettingsSystem, serverSettingsData, automationManagement, alerts, alertClear, maintenanceManagement, contacts), requirePermission levels (none/read/write/fullwrite), built-in roles (Administrator / Operator / Read-Only / Restricted — the no-access role a first-time unmapped SSO / LDAP user lands on), session role snapshots, SSO group mapping (highest privilege wins), the users / roles / group-mappings routes and their escalation guards, session rotation / revocation / idle timeout, role-bound API tokens with trusted hosts and agent bearers, CSRF (incl. session-less bearer exemption), the Local Login Access IP gate, and the login / enroll rate limiters. Load when adding or changing an endpoint or route gate, adding a permission key, debugging a 401/403 or CSRF failure, asking who can do X, minting tokens, anything about login, TOTP, passkeys, LDAP, SAML/OIDC, Entra App Proxy, password policy, group mappings, idle timeout, or touching src/api/."
 ---
 
 # Charon API and RBAC
@@ -44,9 +44,14 @@ applies its own `requirePermission(functionKey, level)`. Handlers are thin: vali
 - **Agents never hold a session.** Agent routes are bearer-guarded (`requireAgentBearer`) and
   CSRF-exempt (`/api/v1/agents/`); never mount an agent route behind `requireAuth`.
 - **Adding a function key** = an entry in `FUNCTION_KEYS` + seed it on built-in roles
-  (`src/cli/seed.ts` matrix) + guard the routes + add it to the nav map / any `Charon.can()`
-  checks in the frontend. Stored Role matrices missing the key read as `none`
-  (`normalizePermissions`).
+  (`src/cli/seed.ts` matrix) + **a migration that backfills it onto the existing built-in
+  roles** + guard the routes + add it to the nav map / any `Charon.can()` checks in the
+  frontend. Stored Role matrices missing the key read as `none` (`normalizePermissions`), and
+  the in-app updater runs migrations, never the seed — without the backfill an updated
+  install's Administrator cannot reach the new surface. Copy
+  `20261210000500_builtin_role_key_backfill` (adds only missing keys, skips `Restricted`, bumps
+  `updatedAt`, writes `role.permissions.backfilled`); `tests/unit/functionKeyBackfill.test.ts`
+  fails for a key no migration names.
 
 ## Built-in roles (seeded by `src/cli/seed.ts → seedDatabase()`)
 
@@ -58,8 +63,14 @@ applies its own `requirePermission(functionKey, level)`. Handlers are thin: vali
 | Restricted | none everywhere — matrix stored EMPTY so future keys read `none` too; `isProtected`; where a NEW SSO / LDAP / App Proxy user with no group mapping lands (business rule 19) |
 
 The automation keys (business rule 22) follow the generic matrix: Administrator fullwrite,
-Operator write, Read-Only read on `automationManagement`, `alerts` and `alertClear` — so an
-Operator can acknowledge (`alerts` write) and clear (`alertClear` write) alerts.
+Operator write, Read-Only read on `automationManagement`, `alerts`, `alertClear`,
+`maintenanceManagement` and `contacts` — so an Operator can acknowledge (`alerts` write) and
+clear (`alertClear` write) alerts on the endpoints it enrolled; any alert, or one naming no
+endpoint, needs `alerts` fullwrite (rule 22(m)). `maintenanceManagement` (rule 22(k)) adds an ownership
+split: write reaches only schedules the caller created, naming only endpoints the caller
+enrolled; fullwrite reaches every schedule and is the only level that may save endpoint filters
+(criteria). `contacts` (rule 22(l)) likewise: write edits the address-book contacts the caller
+created, anyone's needs fullwrite.
 
 Related: `charon-change-impact` (services behind each route), `charon-agent` (the agent
 protocol over the public routes), `charon-ui-canon` (page → gate table).

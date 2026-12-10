@@ -96,9 +96,14 @@ describe("deliveryTargetSchema", () => {
     expect(deliveryTargetSchema.safeParse({ channelId: "c", addresses: ["not-an-address"] }).success).toBe(false);
   });
 
-  it("never carries Polaris's region / tag / contact recipients (no Charon counterpart)", () => {
-    const r = deliveryTargetSchema.parse({ channelId: "c", recipientDeviceRegionLevels: [1], recipientRegions: ["x"], recipientTags: ["x"], recipientAssetContacts: true, recipientAllRegions: true }) as Record<string, unknown>;
+  it("never carries Polaris's region / tag recipients (no Charon counterpart)", () => {
+    const r = deliveryTargetSchema.parse({ channelId: "c", recipientDeviceRegionLevels: [1], recipientRegions: ["x"], recipientTags: ["x"], recipientAllRegions: true }) as Record<string, unknown>;
     expect(Object.keys(r)).toEqual(["channelId"]);
+  });
+
+  it("carries recipientAssetContacts, the address book's dynamic recipient (rule 22(l))", () => {
+    const r = deliveryTargetSchema.parse({ channelId: "c", recipientAssetContacts: true });
+    expect(r.recipientAssetContacts).toBe(true);
   });
 
   it("carries respectUserPreference, so the runtime target path does not drop it", () => {
@@ -217,7 +222,7 @@ describe("reset modes", () => {
 });
 
 describe("notify actions", () => {
-  it("accepts the minimal shape and the identity / reset-linking fields (rule 145)", () => {
+  it("accepts the minimal shape and the identity / reset-linking fields (polaris rule 145)", () => {
     expect(notifyActionSchema.safeParse(notify()).success).toBe(true);
     expect(notifyActionSchema.safeParse(notify({ id: "a1", matchActionId: "a0", customized: true })).success).toBe(true);
   });

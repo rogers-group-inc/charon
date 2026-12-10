@@ -1,6 +1,6 @@
 /**
  * tests/unit/alertAckPage.test.ts — acknowledging from an email, after the
- * single-use-token cutover (business rule 25).
+ * single-use-token cutover (polaris business rule 25).
  *
  * The link in an alert email is now an ordinary Charon page URL naming ONE
  * alert, and identity comes from the session the reader signs into. Three

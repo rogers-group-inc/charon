@@ -364,3 +364,24 @@ export function deviceFilterMatch(
   if (!ipDimensionMatch(asset.ipAddress, df.ipPattern)) return false;
   return macDimensionMatch(asset.macAddress, df.macPattern);
 }
+
+/**
+ * Does this trigger ALERT ON THE ENDPOINT BEING DOWN? polaris's down-detection
+ * test (`monitorStatus == down`), mapped to what Charon reads as "the agent is
+ * gone": `status == offline` / `status != online`, or "not seen for N minutes"
+ * (minutesSinceSeen above a threshold).
+ *
+ * The one reader is the maintenance sweep (rule 22(k), polaris rule 16(a)): a
+ * window RETIRES a live down alert — being down is the planned part of the work
+ * — and freezes every other alert. Pure.
+ */
+export function isDownDetectionTrigger(trigger: Trigger): boolean {
+  if (trigger.type === "asset_state" && trigger.field === "status") {
+    const v = String(trigger.value).toLowerCase();
+    return (trigger.operator === "==" && v === "offline") || (trigger.operator === "!=" && v === "online");
+  }
+  if (trigger.type === "asset_metric" && trigger.metric === "minutesSinceSeen") {
+    return trigger.operator === ">" || trigger.operator === ">=";
+  }
+  return false;
+}

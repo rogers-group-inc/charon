@@ -42,6 +42,7 @@ import {
   scopeForTrigger,
 } from "./notificationTypes.js";
 import { isBlockedOutboundHost } from "../utils/netGuard.js";
+import { bumpQuietTimeCache } from "./quietTimeHoldService.js";
 
 /**
  * Scope membership (ScopeAsset + scopeMatchesAsset) lives in notificationTypes
@@ -527,10 +528,12 @@ export async function createRule(input: RuleInput, actor?: string) {
       bandNotify: (sealed.bandNotify ?? undefined) as any,
       resetActions: (sealed.resetActions ?? undefined) as any,
       repeat: (input.repeat ?? undefined) as any,
+      quietTime: (input.quietTime ?? undefined) as any,
       createdBy: actor ?? null,
     },
   });
   bumpChangeSubscriptions();
+  bumpQuietTimeCache();
   await logEvent({
     action: "notification_rule.created",
     resourceType: "notification-rule",
@@ -604,6 +607,7 @@ export async function updateRule(id: string, input: RuleInput, actor?: string) {
         bandNotify: jsonOrClear(sealed.bandNotify),
         resetActions: jsonOrClear(sealed.resetActions),
         repeat: jsonOrClear(input.repeat),
+        quietTime: jsonOrClear(input.quietTime),
       },
     });
     // The trigger now describes a different condition — the old state rows
@@ -625,6 +629,7 @@ export async function updateRule(id: string, input: RuleInput, actor?: string) {
     return updated;
   });
   bumpChangeSubscriptions();
+  bumpQuietTimeCache();
   await logEvent({
     action: "notification_rule.updated",
     resourceType: "notification-rule",
@@ -652,6 +657,7 @@ export async function deleteRule(id: string, actor?: string) {
     prisma.notificationRule.delete({ where: { id } }),
   ]);
   bumpChangeSubscriptions();
+  bumpQuietTimeCache();
   await logEvent({
     action: "notification_rule.deleted",
     resourceType: "notification-rule",

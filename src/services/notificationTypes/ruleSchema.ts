@@ -9,6 +9,7 @@ import { SEVERITIES, CLEAR_BEHAVIORS, type Severity, severityRank, scopeSchema }
 import { isBooleanMetric, triggerSchema, triggerConditionStats, collapseCompositeTrigger, foldFailedPollsHold, validateCompositeTrigger, collectTriggerLeaves, type Trigger, type RuleScope } from "./triggers.js";
 import { deliveryTargetSchema, emailCompositionSchema, escalationSchema, type ResetMode, triggerTypeAllowsResetCondition, triggerTypeAllowsResetEvent, resetSchema, notifyChannelIds, actionSchema, escalationV2Schema, repeatConfigSchema, type RepeatConfig, escalatableActionSchema, type EscalatableAction, severityBandSchema, type SeverityBand, bandNotifySchema, type BandNotify, type DeliveryTarget, type EmailComposition, type EscalationConfig, type ResetConfig, type NotifyAction, type AutomationAction, type EscalationV2Config } from "./actions.js";
 import { triggerIsPerDimension } from "./dimensions.js";
+import { quietTimeConfigSchema, quietTimeIgnoreGlobalSchema, type RuleQuietTime } from "../../utils/quietTime.js";
 
 // ─── Input schema (accepts v2 AND legacy bodies; canonical output is v2) ────
 
@@ -59,6 +60,40 @@ const ruleInputBaseSchema = z.object({
   // Re-send this alert's notifications while it stays unhandled. Absent/null =
   // never repeats, which is every pre-feature automation.
   repeat: repeatConfigSchema.optional().nullable(),
+  // This automation's OWN quiet time (rule 22(j) (polaris 92)). Three settings, as the
+  // wizard's step 6 offers them: absent/null = Off, the global schedules apply;
+  // `{ignoreGlobal: true}` = no quiet time at all, this automation always
+  // sends; a full policy = windows during which every people-facing send of
+  // its alerts is held and a summary goes out afterwards, the global schedules
+  // ignored. `alertKinds` is a global-schedule filter and is refused here —
+  // the automation IS the kind.
+  quietTime: z
+    .union([
+      quietTimeIgnoreGlobalSchema,
+      quietTimeConfigSchema.superRefine((q, ctx) => {
+        if (q.alertKinds) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["alertKinds"], message: "An automation's quiet time has no alert-kind filter" });
+        for (const s of q.severities ?? []) {
+          if (!(SEVERITIES as readonly string[]).includes(s)) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["severities"], message: `Unknown severity "${s}"` });
+          }
+        }
+        for (const s of Object.keys(q.held ?? {})) {
+          if (!(SEVERITIES as readonly string[]).includes(s)) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["held", s], message: `Unknown severity "${s}"` });
+          }
+        }
+        // Recipient exceptions (polaris business rule 120) key their own map by severity.
+        (q.recipients ?? []).forEach((r, i) => {
+          for (const s of Object.keys(r.held)) {
+            if (!(SEVERITIES as readonly string[]).includes(s)) {
+              ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["recipients", i, "held", s], message: `Unknown severity "${s}"` });
+            }
+          }
+        });
+      }),
+    ])
+    .optional()
+    .nullable(),
 });
 
 type RuleInputRaw = z.infer<typeof ruleInputBaseSchema>;
@@ -93,6 +128,9 @@ export interface RuleInput {
   resetActions: AutomationAction[] | null;
   /** Re-send while unhandled; null = never repeats. */
   repeat: RepeatConfig | null;
+  /** The automation's own quiet time (rule 22(j), polaris 92): null = global schedules apply,
+   *  `{ignoreGlobal: true}` = none at all, a policy = its own windows. */
+  quietTime: RuleQuietTime | null;
 }
 
 /** Preview input = RuleInput with trigger optional (scope-only preview mode).
@@ -155,6 +193,7 @@ export function targetsToNotifyActions(
     channelId: t.channelId,
     ...(t.recipientUserIds?.length ? { recipientUserIds: t.recipientUserIds } : {}),
     ...(t.addresses?.length ? { addresses: t.addresses } : {}),
+    ...(t.recipientAssetContacts !== undefined ? { recipientAssetContacts: t.recipientAssetContacts } : {}),
     ...(t.recipientRoles?.length ? { recipientRoles: t.recipientRoles } : {}),
     ...(t.recipientAllUsers !== undefined ? { recipientAllUsers: t.recipientAllUsers } : {}),
     ...(t.respectUserPreference !== undefined ? { respectUserPreference: t.respectUserPreference } : {}),
@@ -179,6 +218,7 @@ export function actionsToTargets(actions: AutomationAction[]): DeliveryTarget[] 
       channelId,
       ...(a.recipientUserIds?.length ? { recipientUserIds: a.recipientUserIds } : {}),
       ...(a.addresses?.length ? { addresses: a.addresses } : {}),
+      ...(a.recipientAssetContacts !== undefined ? { recipientAssetContacts: a.recipientAssetContacts } : {}),
       ...(a.recipientRoles?.length ? { recipientRoles: a.recipientRoles } : {}),
       ...(a.recipientAllUsers !== undefined ? { recipientAllUsers: a.recipientAllUsers } : {}),
       ...(a.respectUserPreference !== undefined ? { respectUserPreference: a.respectUserPreference } : {}),
@@ -223,6 +263,7 @@ function normalizeRuleInputCore(raw: Omit<RuleInputRaw, "trigger">): Omit<RuleIn
     // Anything not copied here is silently dropped by the transform.
     resetActions: raw.resetActions?.length ? raw.resetActions : null,
     repeat: raw.repeat ?? null,
+    quietTime: raw.quietTime ?? null,
   };
 }
 

@@ -88,7 +88,7 @@
       }
       document.getElementById("integrations-list").addEventListener("click", onCardClick);
       wirePageTabs();
-      loadIntegrations();
+      loadIntegrations().then(openLinkedIntegration);
       loadHealthSummary();
       pollDiscoveries();
     });
@@ -549,6 +549,29 @@
     } catch (err) {
       container.innerHTML = '<p class="empty-state">Error: ' + esc(err.message) + "</p>";
     }
+  }
+
+  /**
+   * `/integrations.html?id=<integrationId>` — the link an alert, an alert email
+   * or a conflict row carries (rule 22) — opens THAT integration: its card is
+   * scrolled into view and marked, and an `integrations` write caller lands in
+   * its edit modal. An id this caller cannot see (deleted, or never existed)
+   * leaves the page as it is. Read once, after the first list load; the query
+   * string is dropped afterwards so a reload or a closed modal does not reopen it.
+   */
+  function openLinkedIntegration() {
+    var id;
+    try { id = new URLSearchParams(window.location.search).get("id"); } catch (_e) { id = null; }
+    if (!id || !findIntegration(id)) return;
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.hash); } catch (_e) { /* best effort */ }
+    var card = null;
+    var cards = document.querySelectorAll("#integrations-list .integration-card");
+    for (var i = 0; i < cards.length; i++) if (cards[i].getAttribute("data-card-id") === id) card = cards[i];
+    if (card) {
+      card.classList.add("integration-card--linked");
+      if (card.scrollIntoView) card.scrollIntoView({ block: "center" });
+    }
+    if (perms.write) openIntegrationEditModal(id);
   }
 
   function findIntegration(id) {

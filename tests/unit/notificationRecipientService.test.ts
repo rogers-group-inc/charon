@@ -211,7 +211,7 @@ describe("expandDeliveries — channels and plain email", () => {
 describe("expandDeliveries — composed email", () => {
   const composed = { subject: "Down", text: "Ack {ack}", html: '<a href="{ack}">Acknowledge</a>', cc: { addresses: ["cc@example.test", "a@example.test"] }, bcc: { addresses: ["blind@example.test", "cc@example.test"] } };
 
-  it("writes ONE row: target is the To line only; Bcc rides meta, never the target (rule 60)", async () => {
+  it("writes ONE row: target is the To line only; Bcc rides meta, never the target (polaris rule 60)", async () => {
     process.env.CHARON_PUBLIC_URL = "https://charon.example.test/";
     await expandDeliveries("n1", [{ channelId: "c-mail", addresses: ["a@example.test", "b@example.test"] }] as never, { composedEmail: composed });
     const rows = written();
@@ -282,7 +282,7 @@ describe("expandDeliveries — web push, chat, preference", () => {
     expect(written()[0].meta).toEqual({ allClear: true, message: "ok" });
   });
 
-  it("rule 39: drops a push-preferring user from email only when enforced AND their push can reach them", async () => {
+  it("rule 22(f) (polaris 39): drops a push-preferring user from email only when enforced AND their push can reach them", async () => {
     users[0].notificationPreference = "push"; // u1 has a device
     users[1].notificationPreference = "push"; // u2 has a device too
     subs = subs.filter((s) => s.userId === "u1"); // ...now only u1 does
@@ -294,7 +294,7 @@ describe("expandDeliveries — web push, chat, preference", () => {
     expect(written().map((r) => r.target)).toEqual(["u2@example.test"]); // u2 kept: no device to route to
   });
 
-  it("rule 39 never touches a target that did not opt in, even when the caller enforces", async () => {
+  it("rule 22(f) (polaris 39) never touches a target that did not opt in, even when the caller enforces", async () => {
     users[0].notificationPreference = "push";
     subs = subs.filter((s) => s.userId === "u1");
     await expandDeliveries("n1", [{ channelId: "c-mail", recipientUserIds: ["u1"] }] as never, { enforceUserPreference: true });

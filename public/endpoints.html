@@ -22,6 +22,8 @@
         <div class="page-header-actions">
           <button class="btn btn-secondary" id="allowBtn" style="display:none">Always-allow networks</button>
           <button class="btn btn-secondary" id="enfNotifyBtn" style="display:none">Enforcement notifications</button>
+          <!-- Rule 22(k): maintenance windows pause alerting (maintenanceManagement:read). -->
+          <button class="btn btn-secondary" id="maintBtn" style="display:none">Maintenance</button>
           <button class="btn btn-primary" id="inviteBtn">+ Invitation</button>
         </div>
       </div>
@@ -199,6 +201,11 @@
   <script src="/js/row-menu.js"></script>
   <script src="/js/recipient-picker.js"></script>
   <script src="/js/operation-notify.js"></script>
+  <!-- The Maintenance modal (rule 22(k)): ported against polaris's client layer,
+       reached through maintenance-bridge.js. -->
+  <script src="/js/maintenance-bridge.js"></script>
+  <script src="/js/recurrence-editor.js"></script>
+  <script src="/js/assets-maintenance.js"></script>
   <script src="/js/endpoints.js"></script>
 </body>
 </html>

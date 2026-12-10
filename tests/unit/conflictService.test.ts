@@ -3,7 +3,7 @@
  *
  * Charon's counterpart of polaris's conflictResolutionService suite. The
  * scope cases (normalizeConflictScope, get/setConflictScope) are polaris's
- * rule 141 (g) cases re-based; the rest is Charon's own: ownership ("mine" =
+ * polaris rule 141(g) cases re-based (Charon rule 22(h)); the rest is Charon's own: ownership ("mine" =
  * the caller's invitation codes / deployments / policies), the badge count and
  * the enforcement retry. The DB-backed duplicate-hostname GROUP BY is covered
  * against a real database in tests/integration/conflictService.test.ts.

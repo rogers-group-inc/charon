@@ -11,7 +11,7 @@
  * Charon divergences: no region scope (Charon has no regions — every viewer
  * with alerts:read sees every alert) and no write scope (alerts:write
  * acknowledges any alert); polaris's dependency-down acknowledgement cascade
- * (rules 78a/78b) and maintenance holds have no Charon counterpart. The
+ * (polaris rules 78a/78b) and maintenance holds have no Charon counterpart. The
  * suppression sweep becomes "retire alerts about endpoints that were revoked
  * or deleted" — the one way an endpoint stops being something an alert can be
  * about.
@@ -22,11 +22,12 @@ import { prisma } from "../db.js";
 // band runs, a Json column, and that needs Prisma.DbNull at runtime.
 import { Prisma } from "../generated/prisma/client.js";
 import { AppError } from "../utils/errors.js";
-import { logEvent } from "./eventService.js";
+import { logEvent, logEventsBatch } from "./eventService.js";
 import { findRulesMatchingAsset } from "./notificationRuleService.js";
-import { effectiveAckNoteForSeverity, parseSeverityBands, alertOwnerOf, expandResetActions, parseEscalationFired } from "./notificationTypes.js";
+import { effectiveAckNoteForSeverity, parseSeverityBands, alertOwnerOf, expandResetActions, parseEscalationFired, isDownDetectionTrigger, type Trigger } from "./notificationTypes.js";
 import { higherAlertSeverity } from "../utils/alertSeverity.js";
 import { recoveredConditionSuffix } from "../utils/triggerSummary.js";
+import { ownedEndpointWhere } from "./conflictService.js";
 
 interface ListFilters {
   severity?: string[];
@@ -70,7 +71,7 @@ const ACK_POLICY_INCLUDE = {
   // push action) and let them disagree.
   rule: { select: { id: true, name: true, requireAckNote: true, severity: true, severityBands: true } },
   // An alert delivered through an AlertGroup takes its note policy from the
-  // GROUP (business rule 75) — the group owns delivery, and "does closing this
+  // GROUP (rule 22(e) (polaris 75)) — the group owns delivery, and "does closing this
   // out need a note" is a delivery policy. `enabled` rides along because a
   // disabled group owns nothing: its members go back to delivering on their
   // own, and an alert that outlives the switch-off falls back to the rule
@@ -175,7 +176,7 @@ export async function listNotifications(params: ListParams) {
  * rather than throwing when it misses, so the page can say "this alert isn't
  * here any more" instead of rendering an error. `rule.name` rides along because
  * the page shows what fired, and `requireAckNote` because it decides whether
- * the note field is optional (business rule 25 keeps the ENFORCEMENT in
+ * the note field is optional (polaris business rule 25 keeps the ENFORCEMENT in
  * acknowledgeNotifications; this is only what the form asks for).
  */
 export async function getNotificationForViewer(
@@ -199,7 +200,11 @@ export async function getNotificationForViewer(
       acknowledgeNote: true,
       cleared: true,
       clearedAt: true,
-      // Business rule 145: the page says when the alert has gone over the
+      // Quiet time (rule 22(j), polaris 92): the page says when nobody has been
+      // told yet, so an acknowledger is not surprised that no email arrived.
+      quietHeldAt: true,
+      quietSummarizedAt: true,
+      // Polaris business rule 145: the page says when the alert has gone over the
       // reader's head, and how far.
       escalationTier: true,
       escalatedAt: true,
@@ -207,7 +212,7 @@ export async function getNotificationForViewer(
       // ruleId is SetNull) has no note policy left to enforce.
       rule: { select: { id: true, name: true, requireAckNote: true, severity: true, severityBands: true } },
       // An alert delivered through an AlertGroup is NAMED by its group
-      // (business rule 75): that is the thing the operator configured, the
+      // (rule 22(e) (polaris 75)): that is the thing the operator configured, the
       // thing one acknowledgement covers, and the thing whose note policy is
       // being enforced on this page.
       alertGroup: { select: { id: true, name: true, enabled: true, requireAckNote: true } },
@@ -255,17 +260,17 @@ function contributingRuleNames(members: unknown): string[] {
 async function runResetActionsForCleared(ids: string[], actor: string): Promise<void> {
   const rows = await prisma.notification.findMany({
     // An alert delivered through an AlertGroup has its OWN reset actions
-    // (business rule 75) and may well carry no automation-level ones, so the
+    // (rule 22(e) (polaris 75)) and may well carry no automation-level ones, so the
     // filter widens from "has a rule" to "has an owner".
     where: {
       id: { in: ids }, cleared: false, OR: [{ ruleId: { not: null } }, { alertGroupId: { not: null } }],
       // A grouped alert still holding its first send was never announced, so
-      // clearing it by hand resolves nothing anyone heard of (business rule 75).
+      // clearing it by hand resolves nothing anyone heard of (rule 22(e) (polaris 75)).
       NOT: { firstSendDueAt: { not: null }, firstSentAt: null },
     },
     select: {
       id: true, message: true, severity: true, assetId: true, assetHostname: true, dimension: true, templateCtx: true,
-      // Business rule 145: matched reset rows resolve against the owner's
+      // Polaris business rule 145: matched reset rows resolve against the owner's
       // trigger actions, and an escalation reset reads the tiers that sent.
       escalationFired: true,
       rule: { select: { id: true, name: true, emailComposition: true, resetActions: true, severity: true, actions: true, severityBands: true, escalation: true } },
@@ -335,6 +340,96 @@ export function clearedSubjectParts(templateCtx: unknown): { asset?: string; dim
     ...(pick("dimension.suffix") !== undefined ? { dimensionSuffix: pick("dimension.suffix") } : {}),
     ...(pick("condition.suffix") ? { conditionSuffix: pick("condition.suffix") } : {}),
   };
+}
+
+// ─── Acknowledge / clear scope (rule 22(m), polaris rule 141(e)) ─────────────
+
+/**
+ * Who is acknowledging or clearing. `fullwrite` = the caller holds `alerts`
+ * fullwrite (judged on the `alerts` key for BOTH verbs, as in polaris: the
+ * `alertClear` key has no fullwrite rung of its own). `username` is the
+ * signed-in account; an API token owns nothing, so it is null there.
+ */
+export interface AlertWriteCaller {
+  username: string | null;
+  fullwrite: boolean;
+}
+
+export interface AlertScopeFlags {
+  /** Full Read-Write: every alert, nothing was looked up. */
+  all: boolean;
+  /** Per alert id: is its endpoint (the lead, or any grouped member) the caller's? */
+  inScope: Map<string, boolean>;
+  /** Alerts naming no endpoint at all — Full Read-Write only. */
+  noDevice: Set<string>;
+}
+
+/** The endpoint ids an alert names: its lead and every grouped member. */
+function alertEndpointIds(row: { assetId: string | null; members: unknown }): string[] {
+  const out: string[] = [];
+  if (row.assetId) out.push(row.assetId);
+  if (Array.isArray(row.members)) {
+    for (const m of row.members as { assetId?: unknown }[]) {
+      if (m && typeof m.assetId === "string" && m.assetId) out.push(m.assetId);
+    }
+  }
+  return out;
+}
+
+/**
+ * Rule 22(m) (polaris rule 141(e), owner half): which of `ids` the caller may
+ * acknowledge or clear. Full Read-Write reaches every alert. Read-Write reaches
+ * an alert whose endpoint — the lead, or any member of a grouped alert
+ * (rule 22(e)) — the caller OWNS: brought in by their invitation code or push
+ * deployment (conflictService.ownedEndpointWhere, the ownership "My conflicts"
+ * already uses, rule 22(h)). Polaris widens the same scope by the caller's
+ * tags; Charon accounts carry none, so only the owner half is carried. An
+ * alert naming no endpoint (an event about an integration, a user) is Full
+ * Read-Write only. Two reads however many ids: the alerts, then the owned
+ * subset of their endpoints.
+ */
+export async function alertScopeFlags(caller: AlertWriteCaller, ids: string[]): Promise<AlertScopeFlags> {
+  const inScope = new Map<string, boolean>();
+  const noDevice = new Set<string>();
+  if (caller.fullwrite) return { all: true, inScope, noDevice };
+  if (ids.length === 0) return { all: false, inScope, noDevice };
+  const rows = await prisma.notification.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, assetId: true, members: true },
+  });
+  const allIds = Array.from(new Set(rows.flatMap(alertEndpointIds)));
+  const owned = new Set<string>();
+  if (caller.username && allIds.length) {
+    const mine = await prisma.endpoint.findMany({
+      where: { id: { in: allIds }, ...ownedEndpointWhere(caller.username) },
+      select: { id: true },
+    });
+    for (const e of mine) owned.add(e.id);
+  }
+  for (const row of rows) {
+    const endpointIds = alertEndpointIds(row);
+    if (endpointIds.length === 0) noDevice.add(row.id);
+    inScope.set(row.id, endpointIds.some((id) => owned.has(id)));
+  }
+  return { all: false, inScope, noDevice };
+}
+
+/**
+ * 403 unless EVERY id is in the caller's scope — checked before any write, so
+ * a selection with one out-of-scope alert changes nothing (polaris rule
+ * 141(e)). An id that names no alert is left to the verb, which skips it.
+ */
+export async function assertAlertsInScope(caller: AlertWriteCaller, ids: string[], verb: "acknowledge" | "clear"): Promise<void> {
+  const flags = await alertScopeFlags(caller, ids);
+  if (flags.all) return;
+  for (const id of ids) {
+    if (flags.noDevice.has(id)) {
+      throw new AppError(403, `Forbidden — to ${verb} an alert that names no endpoint needs Full Read-Write on alerts`);
+    }
+    if (flags.inScope.has(id) && !flags.inScope.get(id)) {
+      throw new AppError(403, `Forbidden — at Read-Write you can only ${verb} alerts on endpoints you enrolled`);
+    }
+  }
 }
 
 /** How an acknowledgement reached us — audit detail only, never a gate. */
@@ -462,12 +557,17 @@ const SUPPRESSION_SWEEP_CAP = 2000;
 /** `clearedBy` on an alert retired because its endpoint was revoked or deleted. */
 const ENDPOINT_GONE_CLEARED_BY = "system:endpoint-gone";
 
+/** `clearedBy` on a down alert retired because its endpoint entered maintenance (polaris's value). */
+export const MAINTENANCE_CLEARED_BY = "system:maintenance";
+
 /**
  * Retire every ACTIVE alert about an endpoint that has been REVOKED or DELETED.
  *
  * Polaris's sweep retires alerts on devices that went dark behind a down parent
- * or into maintenance (polaris business rule 16). Charon has neither; the one way an
- * endpoint stops being something an alert can be about is revocation (its
+ * or into maintenance (polaris business rule 16). Charon has no dependency tree;
+ * the maintenance half is ported (rule 22(k), clearMaintenanceDownAlerts below).
+ * The one way an endpoint stops being something an alert can be about is
+ * revocation (its
  * bearer is dead, it will never report again) or deletion. Left live, such an
  * alert would sit on the Alerts panel forever: the engine no longer loads the
  * endpoint (assetCanTrigger refuses a revoked one), so no recovery path can
@@ -484,12 +584,13 @@ const ENDPOINT_GONE_CLEARED_BY = "system:endpoint-gone";
  * endpoints among those ids that still exist and are not revoked.
  */
 export async function clearSuppressedAlerts(): Promise<number> {
+  const maintenance = await clearMaintenanceDownAlerts();
   const open = await prisma.notification.findMany({
     where: { cleared: false, assetId: { not: null }, testRun: false },
     select: { id: true, assetId: true, assetHostname: true, rule: { select: { name: true } } },
     take: SUPPRESSION_SWEEP_CAP,
   });
-  if (open.length === 0) return 0;
+  if (open.length === 0) return maintenance;
   const ids = Array.from(new Set(open.map((n) => n.assetId as string)));
   const alive = await prisma.endpoint.findMany({
     where: { id: { in: ids }, status: { not: "revoked" } },
@@ -497,7 +598,7 @@ export async function clearSuppressedAlerts(): Promise<number> {
   });
   const aliveIds = new Set(alive.map((e) => e.id));
   const gone = open.filter((n) => !aliveIds.has(n.assetId as string));
-  if (gone.length === 0) return 0;
+  if (gone.length === 0) return maintenance;
   const goneIds = gone.map((n) => n.id);
   const now = new Date();
   await prisma.$transaction([
@@ -524,7 +625,60 @@ export async function clearSuppressedAlerts(): Promise<number> {
       alerts: gone.slice(0, 100).map((n) => ({ id: n.id, assetId: n.assetId, hostname: n.assetHostname, rule: n.rule?.name ?? null })),
     },
   });
-  return gone.length;
+  return gone.length + maintenance;
+}
+
+/**
+ * The maintenance arm (rule 22(k); polaris rule 16(a)): a window RETIRES only
+ * DOWN alerts on its endpoints — being offline is the planned part of the work,
+ * and the engine will not raise it again while the window holds — and FREEZES
+ * every other live alert (the engine skips in-window endpoints; they may still
+ * recover on fresh evidence). Soft-clear, state row released, no reset actions,
+ * exactly like the revoked sweep.
+ *
+ * In-window endpoints first: on almost every tick there are none, and the sweep
+ * ends on that one indexed read instead of loading open alerts.
+ */
+async function clearMaintenanceDownAlerts(): Promise<number> {
+  const silenced = await prisma.assetMaintenanceWindow.findMany({
+    where: { endedAt: null },
+    select: { assetId: true, asset: { select: { hostname: true } } },
+    distinct: ["assetId"],
+  });
+  if (silenced.length === 0) return 0;
+  const hostById = new Map(silenced.map((w) => [w.assetId, w.asset.hostname ?? w.assetId]));
+  const open = await prisma.notification.findMany({
+    where: { cleared: false, testRun: false, assetId: { in: [...hostById.keys()] } },
+    select: { id: true, assetId: true, rule: { select: { name: true, trigger: true } } },
+    take: SUPPRESSION_SWEEP_CAP,
+  });
+  const down = open.filter((n) => n.rule?.trigger && isDownDetectionTrigger(n.rule.trigger as unknown as Trigger));
+  if (down.length === 0) return 0;
+  const ids = down.map((n) => n.id);
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.notification.updateMany({
+      where: { id: { in: ids }, cleared: false },
+      data: { cleared: true, clearedBy: MAINTENANCE_CLEARED_BY, clearedAt: now },
+    }),
+    prisma.notificationRuleState.updateMany({
+      where: { notificationId: { in: ids } },
+      data: RELEASED_RULE_STATE,
+    }),
+  ]);
+  await logEventsBatch(down.map((n) => {
+    const name = n.rule?.name ?? "alert";
+    return {
+      action: "notification.suppressed",
+      resourceType: "notification",
+      resourceId: n.id,
+      resourceName: name,
+      actor: "system:notification-engine",
+      message: `Cleared: ${name} — ${hostById.get(n.assetId as string)} is in maintenance, so being down is planned`,
+      details: { assetId: n.assetId, reason: "maintenance" },
+    };
+  }));
+  return down.length;
 }
 
 /** How long a wizard "Test delivery" alert stays on the board before it
@@ -635,7 +789,7 @@ export async function activeAlertSummaryByAsset(
 
 /**
  * What an asset's Alerts tab may show of a matching automation to a caller
- * WITHOUT Automations read (business rule 114(b)): enough to say what watches
+ * WITHOUT Automations read (polaris business rule 114(b)): enough to say what watches
  * the device — name, trigger, severity ladder, scope — and nothing that
  * delivers: no actions, recipients, escalation, email composition, API-call
  * URLs or headers, scripts. Severity bands keep only their comparison fields.
@@ -680,7 +834,7 @@ export async function getAssetNotifications(assetId: string, opts: { fullRules?:
   return {
     active: active.map((row) => ({
       ...withAckPolicy(row),
-      // Named for the Alerts tab's group dialog (business rule 75): a grouped
+      // Named for the Alerts tab's group dialog (rule 22(e) (polaris 75)): a grouped
       // alert is named by its Alert Group when one delivers it, else by the
       // automation folding its own components. Read off the relations this
       // query already includes.
@@ -688,7 +842,7 @@ export async function getAssetNotifications(assetId: string, opts: { fullRules?:
       groupName: row.alertGroup?.name ?? null,
     })),
     // Full rows only for a caller who may read automations; everyone else
-    // sees the summary (rule 114(b)).
+    // sees the summary (polaris rule 114(b)).
     matchingRules: opts.fullRules === false
       ? (matchingRules as unknown as Array<Record<string, unknown>>).map(summarizeMatchingRule)
       : matchingRules,

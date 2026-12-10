@@ -391,6 +391,13 @@ function startSchedulers(cfg: RoleConfig): void {
   void import("./jobs/evaluateNotificationRules.js").then((m) => m.evaluateNotificationRulesJob.start());
   void import("./jobs/deliverNotifications.js").then((m) => m.deliverNotificationsJob.start());
   void import("./jobs/escalateNotifications.js").then((m) => m.escalateNotificationsJob.start());
+  // Endpoint maintenance windows + holds (rule 22(k)): reconcile every 30 s.
+  void import("./jobs/maintenanceScheduler.js").then((m) => m.maintenanceSchedulerJob.start());
+  // Quiet-time summaries (rule 22(j)): the other half of a hold the engine took.
+  void import("./jobs/sendQuietTimeSummaries.js").then((m) => m.sendQuietTimeSummariesJob.start());
+  // Baseline automations (ported from polaris): seed-once examples of every
+  // trigger / reset shape — never again after the marker is stamped.
+  void import("./jobs/seedBaselineAutomations.js").then((m) => m.runSeedBaselineAutomations());
   // Fresh install: adopt the bootstrap cert's pin as the canonical agent pin
   // (no-op once any canonical pin exists).
   void import("./services/webServerService.js")
@@ -411,6 +418,8 @@ function stopSchedulers(): void {
   void import("./jobs/evaluateNotificationRules.js").then((m) => m.evaluateNotificationRulesJob.stop());
   void import("./jobs/deliverNotifications.js").then((m) => m.deliverNotificationsJob.stop());
   void import("./jobs/escalateNotifications.js").then((m) => m.escalateNotificationsJob.stop());
+  void import("./jobs/maintenanceScheduler.js").then((m) => m.maintenanceSchedulerJob.stop());
+  void import("./jobs/sendQuietTimeSummaries.js").then((m) => m.sendQuietTimeSummariesJob.stop());
 }
 
 async function startConsumers(cfg: RoleConfig): Promise<void> {

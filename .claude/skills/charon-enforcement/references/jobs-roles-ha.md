@@ -56,8 +56,11 @@ in `stopSchedulers()`):
 | `src/jobs/evaluateNotificationRules.ts` | every 60 s (first after 30 s) | the automation engine tick: `clearSuppressedAlerts` → `evaluateAllNotificationRules` (scopes, readings, holds, grouped alerts, the event tail) → `clearExpiredTestAlerts` (business rule 22) |
 | `src/jobs/deliverNotifications.ts` | every 15 s (first after 35 s) | drains pending `NotificationDelivery` rows (batch 200, ≤ 3 attempts) through email / webhook / Pushbullet / Web Push / api_call |
 | `src/jobs/escalateNotifications.ts` | every 60 s (first after 45 s) | escalation tiers and repeats of unacknowledged alerts |
+| `src/jobs/maintenanceScheduler.ts` | every 30 s (first after 15 s) | `reconcileMaintenance`: opens / closes endpoint maintenance windows from the schedules and holds, expires stale holds, prunes windows older than 400 days (business rule 22(k)) |
+| `src/jobs/sendQuietTimeSummaries.ts` | every 60 s (first after 50 s) | quiet-time summaries: create the due ones, email pending ones, release held split follow-ups (rule 22(j)) |
+| `src/jobs/seedBaselineAutomations.ts` | once on taking leadership; a no-op after the marker | seed-ONCE the baseline automations (endpoint offline / posture / Fortinet error + drift / host-enforcement rollback, and one rule per notable system event); Setting `seedBaselineAutomationsSeededAt` |
 
-The three automation jobs are built on `src/jobs/_defineJob.ts → defineJob()`: nothing runs until
+The automation jobs (and the maintenance scheduler) are built on `src/jobs/_defineJob.ts → defineJob()`: nothing runs until
 `start()`, and a tick still in flight when the next is due is skipped, never overlapped (rule 22i).
 | `src/jobs/expireIdleBrowsers.ts` | hourly (first run 5 min after acquiring the lock) | marks registered browsers idle past the Browser Registration lifetime `revoked` / kind `expired` and ends their sessions (`deviceGateService → expireIdleDevices()`, one bounded select + one UPDATE + one batched session DELETE; business rule 20(d)) |
 

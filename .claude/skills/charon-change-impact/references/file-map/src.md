@@ -53,12 +53,15 @@ src/
 │       │   ── automations / alerts (business rule 22, ported from polaris) ──
 │       ├── notificationRules.ts   # /automations: schema, scope-options, recipient-users, dimension-values, preview, message-example, test-delivery, CRUD (automationManagement)
 │       ├── alertGroups.ts         # /automations/groups: alert-group CRUD, joinable, clone, removal-impact (automationManagement)
+│       ├── quietTimeSchedules.ts  # /automations/quiet-times: global quiet-time CRUD + summary list / detail / email / resend (automationManagement; rule 22(j))
 │       ├── notificationChannels.ts # /delivery-channels: channel CRUD, test, generate-vapid, web-push on/off + self-test (automationManagement)
 │       ├── notifications.ts       # /alerts: list, counts, get, acknowledge (alerts:write), clear (alertClear:write)
 │       ├── notificationPreference.ts # /me/notification-preference: the caller's email / push / any (alerts:read per route; session account only)
 │       ├── pushSubscriptions.ts   # /push-subscriptions: the caller's browser Web Push subscriptions + VAPID key (alerts:read per route)
 │       ├── conflicts.ts           # /conflicts: enforcement drift / error + duplicate endpoints, ?mine=1, /count, /scope, /:id/retry (rule 22(h))
 │       ├── enforcementNotify.ts   # /enforcement-notify: the mode-change dialog defaults + the install's notification policy (rule 23; enforcement read / fullwrite)
+│       ├── maintenanceSchedules.ts # /maintenance-schedules: CRUD, preview, occurrences, server-time, per-endpoint info + release (maintenanceManagement; rule 22(k))
+│       ├── contacts.ts            # /contacts: the address book — list, /search, /preview, /filter-schema, /endpoint-search, CRUD; contacts key, owner-only writes below fullwrite (rule 22(l))
 │       └── settings/         # Server Settings tabs ported from polaris; each route declares its own requirePermission
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
@@ -113,7 +116,9 @@ src/
 │   │                         vocabulary, pure), notificationEngine (+ notifications/: ruleModel, assetDetail, scope, readings,
 │   │                         evaluation, severityBands, alertLifecycle, alertActions, eventTail, preview, templating),
 │   │                         notificationService, notificationRuleService, alertGroupService, notificationDimensionService,
-│   │                         notificationCadenceService, notificationEscalationService, alertRenameService
+│   │                         notificationCadenceService, notificationEscalationService, alertRenameService,
+│   │                         maintenanceScheduleService (endpoint maintenance schedules, windows, holds — rule 22(k))
+│   │                         quietTimeHoldService, quietTimeScheduleService, quietTimeSummaryService (quiet time, rule 22(j))
 │   ├── delivery (rule 22):   notificationChannelService, notificationDeliveryService (+ notificationChannels/: emailChannel,
 │   │                         webhookChannel, pushbulletChannel, webPushChannel, apiCallChannel), notificationRecipientService,
 │   │                         notificationPreferenceService, pushSubscriptionService, alertPushRecipientsService,
@@ -121,6 +126,7 @@ src/
 │   ├── conflictService       # Alerts-panel conflicts (enforcement drift / error, duplicate endpoints), User.conflictScope (rule 22(h))
 │   ├── operation notify (rule 23): operationNotifyService (NotifySpec, deliverOperationEmail, the operationNotifyPolicy Setting),
 │   │                         enforcementModeNotifyService (a mode change + its email: policy before the write, email after)
+│   ├── contactService        # the address book: Contact CRUD, typeahead (users ∪ contacts), endpoint-filter preview, fire-time responsible contacts (rule 22(l))
 │   └── credentials/          credentialService, credentialProbeService, manufacturerAliasService,
 │                             manufacturerNormalize, probeTarget (see services/server-settings.md)
 ├── jobs/
@@ -137,6 +143,9 @@ src/
 │   ├── evaluateNotificationRules.ts # leader 60-s tick: clearSuppressedAlerts → evaluateAllNotificationRules → clearExpiredTestAlerts
 │   ├── deliverNotifications.ts    # leader 15-s tick: drain pending NotificationDelivery rows (≤ 3 attempts)
 │   ├── escalateNotifications.ts   # leader 60-s tick: escalation tiers + repeats of unhandled alerts
+│   ├── maintenanceScheduler.ts    # leader 30-s tick: reconcileMaintenance — open / close endpoint maintenance windows, expire holds (rule 22(k))
+│   ├── sendQuietTimeSummaries.ts  # leader 60-s tick: create due quiet-time summaries, email pending ones, release held follow-ups (rule 22(j))
+│   ├── seedBaselineAutomations.ts # leader, once per install (Setting marker seedBaselineAutomationsSeededAt): the baseline automations — endpoint conditions + system-event rules, ported from polaris
 │   └── endpointSilenceJob.ts      # leader 60-s tick: online endpoints silent for 2 heartbeat intervals → offline (fleet-dark guard)
 ├── utils/
 │   ├── role.ts               # CHARON_ROLE → roleConfig() flags
@@ -197,6 +206,7 @@ src/
 │   ├── sleep.ts              # sleep(ms, signal?) — abort resolves early, never rejects (polaris)
 │   ├── graphThrottle.ts      # throttleDelayMs(): Retry-After / quota-reset → backoff ms (polaris azureArcService)
 │   ├── mac.ts                # MAC normalization (polaris)
+│   ├── maintenanceRecurrence.ts # recurrence math (polaris, verbatim): isInWindow, summaries — maintenance schedules + quiet-time windows
 │   ├── agentServerUrl.ts     # the script-safe agent server URL allowlist (polaris)
 │   ├── agentUnit.ts          # the Linux agent systemd unit as pure text (root + CAP_NET_ADMIN, Restart=always)
 │   ├── agentSilence.ts       # silence window + cutoff with the listening-since / fleet-dark guards (polaris)
@@ -204,6 +214,8 @@ src/
 │   │   ── ported from polaris: the notification engine (rule 22) ──
 │   ├── notificationTemplate.ts # alert template tokens + context ({asset.*} = the endpoint), message rendering
 │   ├── alertEmailTemplate.ts # the alert email HTML / text (letterhead, facts, footer)
+│   ├── quietTime.ts          # quiet-time policy schemas + pure window / hold math (rule 22(j), polaris verbatim)
+│   ├── quietSummaryEmailTemplate.ts # the quiet-time summary email HTML / text (rule 22(j))
 │   ├── alertSeverity.ts      # severity ordering + labels for alerts
 │   ├── alertSubject.ts       # alert email / push subject line
 │   ├── severityStyle.ts      # severity → colour tokens (email, webhook cards)

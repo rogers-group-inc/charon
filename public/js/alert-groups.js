@@ -2,7 +2,7 @@
 /**
  * public/js/alert-groups.js — the Automations page's "Alert Groups" tab.
  *
- * An AlertGroup (business rule 75) is a named set of automations whose alerts
+ * An AlertGroup (rule 22(e) (polaris 75)) is a named set of automations whose alerts
  * about ONE device fold into a single alert. The group owns DELIVERY — who is
  * told, how it escalates, how often it reminds, whether closing it out needs a
  * note — while its member automations keep owning DETECTION.
@@ -33,7 +33,7 @@
 
   var groups = [];
   var joinable = [];
-  /** Business rule 194: the path-check catalog (id, name) the editor offers. */
+  /** Polaris business rule 194: the path-check catalog (id, name) the editor offers. */
   var pathChecks = [];
 
   /** The "One alert per" choices, in the order the editor lists them. The
@@ -56,7 +56,7 @@
     return foldOptionOf(g && g.foldBy).value;
   }
 
-  /** Business rule 193: the percent threshold applies only to a fold that
+  /** Rule 22(e) (polaris 193): the percent threshold applies only to a fold that
    *  puts several devices in one alert — the server stores null otherwise. */
   function foldSpansDevices(value) {
     return value === "automation" || value === "deviceAutomation";
@@ -344,7 +344,7 @@
       // so this awaits here and bails with a toast rather than opening a
       // dialog it cannot populate. Same contract every other consumer holds.
       vocab = await window.PolarisScopeVocabulary.load();
-      // Rule 194: the checks to choose from — the same catalog the automation
+      // Polaris rule 194: the checks to choose from — the same catalog the automation
       // wizard names checks from, behind the same automationManagement gate.
       var schema = await api.automations.schema();
       pathChecks = (schema && schema.pathChecks) || [];
@@ -385,7 +385,7 @@
     allBox.addEventListener("change", function () {
       scopeHost.style.display = allBox.checked ? "none" : "";
     });
-    // Same hide-don't-clear contract for the path-check list (rule 194).
+    // Same hide-don't-clear contract for the path-check list (polaris rule 194).
     var allChecks = ov.overlay.querySelector("#ag-all-checks");
     var checkList = ov.overlay.querySelector("#ag-check-list");
     if (allChecks && checkList) {
@@ -471,7 +471,7 @@
         "By automation, one alert lists every endpoint, so an automation tripping on twelve endpoints at once is one page listing the twelve, not twelve pages. Changing this retires the group's open alerts; the next check raises them again the new way. " +
         "Whichever you pick, the first email waits one evaluation interval, and after it whatever joins or recovers goes out as one update email at most once per interval." +
       "</p>" +
-      // Business rule 193 — only for the folds that put several devices in one alert.
+      // Rule 22(e) (polaris 193) — only for the folds that put several devices in one alert.
       '<div id="ag-min-pct-row" style="margin:0.6rem 0 0 1.4rem' + (foldSpansDevices(foldByOf(g)) ? "" : ";display:none") + '">' +
         '<label style="display:block;font-weight:400;margin:0 0 0.2rem">' +
           '<input type="checkbox" id="ag-min-pct-on"' + (minPercentOf(g) ? " checked" : "") + "> " +
@@ -516,7 +516,7 @@
     );
   }
 
-  /** Business rule 194: which path checks the group governs. Only drawn when
+  /** Polaris business rule 194: which path checks the group governs. Only drawn when
    *  there are checks to choose from; a stored id whose check was deleted is
    *  simply not offered, so the next save drops it. */
   function pathChecksHtml(g) {
@@ -589,7 +589,7 @@
 
     var foldEl = root.querySelector('input[name="ag-fold-by"]:checked');
     var foldBy = foldEl ? foldOptionOf(foldEl.value).value : "device";
-    // Business rule 193: null when unticked or when the fold is per device.
+    // Rule 22(e) (polaris 193): null when unticked or when the fold is per device.
     var minPct = null;
     var pctOnEl = root.querySelector("#ag-min-pct-on");
     if (foldSpansDevices(foldBy) && pctOnEl && pctOnEl.checked) {
@@ -600,7 +600,7 @@
       }
       minPct = raw;
     }
-    // Rule 194: [] = every check. Only sent when the section was drawn, so a
+    // Polaris rule 194: [] = every check. Only sent when the section was drawn, so a
     // save with no checks in the catalog leaves the stored list alone.
     var pathCheckIds;
     var allChecksEl = root.querySelector("#ag-all-checks");

@@ -30,8 +30,13 @@
   session timeout, Local Login Access, the agent sign-in mode), serverSettingsSystem,
   serverSettingsData, and the automation keys ported from Polaris (business rule 22):
   **automationManagement** (automations, alert groups, delivery channels — write = create /
-  edit / delete), **alerts** (view alerts; write = acknowledge any alert — Polaris's tag
-  write-scope is not carried) and **alertClear** (write = clear / dismiss). Nineteen keys.
+  edit / delete), **alerts** (view alerts; write = acknowledge alerts on endpoints the caller
+  enrolled, fullwrite = any alert — rule 22(m), the owner half of Polaris's write scope), **alertClear** (write = clear / dismiss),
+  **maintenanceManagement** (endpoint maintenance schedules and ad-hoc windows, rule 22(k) —
+  write = own schedules over endpoints the caller enrolled; fullwrite = any schedule and
+  criteria-based targeting) and **contacts** (the address book, rule 22(l): read browses,
+  write edits the rows you created, fullwrite anyone's — ownership is enforced in
+  `src/api/routes/contacts.ts`). Twenty-one keys.
 - Levels `none < read < write < fullwrite` (`ACCESS_LEVELS`). `normalizePermissions()` drops
   unknown keys and bad values and defaults every key to `none`.
 - **Session snapshot**: the session carries a denormalized `SessionRoleSnapshot` (id, name,
@@ -158,9 +163,13 @@ Moved verbatim from TOUCHES.md.
 - **Used by:** every authenticated route mount + `app.js` nav gating.
 - **When changing:** adding a function key → seed it on built-in roles (`prisma/seed.ts`
   matrix — now `src/cli/seed.ts → seedDatabase()`) EXCEPT `Restricted`, whose matrix stays `{}`
-  (rule 19), guard the routes, and add it to the nav map + any `Charon.can()` checks in the
-  frontend. A request the shell makes on every page (`app.js → init()`) must be ungated or
-  wrapped in `can()` — a Restricted session reaches no gated route.
+  (rule 19), write a migration that backfills it onto the existing built-in roles, skipping
+  `Restricted` (the updater never runs the seed; pattern:
+  `20261210000500_builtin_role_key_backfill`, enforced by
+  `tests/unit/functionKeyBackfill.test.ts`), guard the routes, and add it to the nav map + any
+  `Charon.can()` checks in the frontend. A request the shell makes on every page
+  (`app.js → init()`) must be ungated or wrapped in `can()` — a Restricted session reaches no
+  gated route.
 
 A client gate that names another page's permission key fails SILENTLY — no 403, the control
 just never renders. Check the route's `requirePermission` before choosing the key for a

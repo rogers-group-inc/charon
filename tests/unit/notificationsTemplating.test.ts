@@ -148,6 +148,16 @@ describe("followUpParts / applyFollowUpPolicy", () => {
     expect(followUpParts(repeating, "warning").repeatPolicy).toMatch(/Reminders every 15 minutes/);
   });
 
+  it("states the automation's own quiet time in the reminder sentence (rule 22(j), polaris 92)", () => {
+    const quiet = rule({
+      ...repeating,
+      quietTime: { windows: [{ version: 1, kind: "recurring", freq: "daily", startTime: "22:00", endTime: "06:00" }], holds: "followUps" },
+    });
+    expect(followUpParts(quiet, "warning").repeatPolicy).toBe(
+      "Reminders every 15 minutes until acknowledged, paused daily 22:00–06:00.",
+    );
+  });
+
   it("says nothing for a rule that neither repeats nor escalates", () => {
     expect(followUpParts(rule(), "warning")).toEqual({ repeatPolicy: "", escalationPolicy: "" });
   });

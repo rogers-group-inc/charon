@@ -10,7 +10,7 @@
  *    two-cell row whose value cell is empty and which — before the nested
  *    table went in — could have read the header as a label/value pair and taken
  *    the whole headline with it;
- *  - which artwork and whether the name prints follow business rule 27 rather
+ *  - which artwork and whether the name prints follow polaris business rule 27 rather
  *    than being re-decided here.
  */
 

@@ -48,13 +48,16 @@ import userTimezoneRouter from "./routes/userTimezone.js";
 import userThemeRouter from "./routes/userTheme.js";
 // Business rule 22 — the notification engine + alerts surface, ported from polaris.
 import notificationRulesRouter from "./routes/notificationRules.js";
+import maintenanceSchedulesRouter from "./routes/maintenanceSchedules.js";
 import alertGroupsRouter from "./routes/alertGroups.js";
+import quietTimeSchedulesRouter from "./routes/quietTimeSchedules.js";
 import notificationChannelsRouter from "./routes/notificationChannels.js";
 import notificationsRouter from "./routes/notifications.js";
 import notificationPreferenceRouter from "./routes/notificationPreference.js";
 import pushSubscriptionsRouter from "./routes/pushSubscriptions.js";
 import conflictsRouter from "./routes/conflicts.js";
 import enforcementNotifyRouter from "./routes/enforcementNotify.js";
+import contactsRouter from "./routes/contacts.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
 import { revalidateSessionUser } from "./middleware/sessionRevalidate.js";
@@ -152,11 +155,17 @@ router.use("/events", requirePermission("events", "read"), eventsRouter);
 // as a rule id. Every route in these files declares its own gate
 // (automationManagement / alerts / alertClear), as polaris does.
 router.use("/automations/groups", alertGroupsRouter);
+// Global quiet times (rule 22(j)) — above /automations for the same reason.
+router.use("/automations/quiet-times", quietTimeSchedulesRouter);
 router.use("/automations", notificationRulesRouter);
 router.use("/delivery-channels", notificationChannelsRouter);
 router.use("/alerts", notificationsRouter);
+// Endpoint maintenance windows (rule 22(k)) — maintenanceManagement per route.
+router.use("/maintenance-schedules", maintenanceSchedulesRouter);
 // The caller's own browser push subscriptions — session-scoped; alerts:read per route.
 router.use("/push-subscriptions", pushSubscriptionsRouter);
+// The address book — contacts as alert recipients (rule 22(l)); `contacts` per route.
+router.use("/contacts", contactsRouter);
 // The Events page Alerts panel's conflicts (enforcement drift / errors,
 // duplicate endpoints) — rule 22(h). events:read at the mount.
 router.use("/conflicts", requirePermission("events", "read"), conflictsRouter);

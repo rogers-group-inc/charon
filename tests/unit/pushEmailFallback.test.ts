@@ -1,7 +1,7 @@
 /**
  * tests/unit/pushEmailFallback.test.ts
  *
- * Falling back to email when a web push dies for good (business rule 39).
+ * Falling back to email when a web push dies for good (rule 22(f) (polaris 39)).
  *
  * The signal is the only one Polaris actually gets: a push service answering
  * 404/410 means that subscription is dead. It is emphatically NOT "the phone is

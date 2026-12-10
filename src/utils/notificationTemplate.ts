@@ -92,6 +92,7 @@ const PLACEMENT: Record<string, Placement> = {
   "{severity}": { section: "alert" },
   "{severity.upper}": { section: "alert" },
   "{severity.color}": { section: "alert" },
+  "{repeat.quiet}": { section: "escalation", sentOn: "reminder" },
   "{alert.change}": { section: "alert", appliesTo: "component", sentOn: "update" },
   "{dimension}": { section: "component", appliesTo: "component" },
   "{dimension.label}": { section: "component", appliesTo: "component" },
@@ -154,7 +155,7 @@ export const TEMPLATE_VARIABLE_PLACEMENT: Readonly<Record<string, Placement>> = 
  * "" at compose time and leave nothing for the later pass to substitute. It is
  * filled instead by substituteAckToken() during delivery expansion, which works
  * precisely because unknown tokens are left literal. (It is one URL per ALERT,
- * not per recipient — see business rule 25.)
+ * not per recipient — see polaris business rule 25.)
  */
 const RAW_TEMPLATE_VARIABLES: Array<Omit<TemplateVariable, keyof Placement>> = [
   { token: "{asset}", label: "Endpoint", description: "Endpoint hostname (or id)", group: "notification" },
@@ -210,6 +211,7 @@ const RAW_TEMPLATE_VARIABLES: Array<Omit<TemplateVariable, keyof Placement>> = [
   { token: "{escalation.elapsed}", label: "Escalation elapsed", description: "Time since the notification fired (e.g. 1h 30m)", group: "escalation" },
   { token: "{repeat.attempt}", label: "Reminder number", description: "Which reminder this is (empty on the initial notification)", group: "escalation" },
   { token: "{repeat.elapsed}", label: "Reminder elapsed", description: "Time since the alert fired, on a reminder (e.g. 1h 30m)", group: "escalation" },
+  { token: "{repeat.quiet}", label: "Quiet period ended", description: "On the first reminder after a quiet period, a sentence saying reminders have resumed and how long the alert has been active. Empty on every other send", group: "escalation" },
   { token: "{alert.change}", label: "What changed", description: "On the update sent when a grouped alert gains a member, what changed — e.g. \"Update: host-b joined.\" Empty on every other send", group: "notification" },
   { token: "{repeat.policy}", label: "Reminder policy", description: "Whether this alert will keep reminding, in words — e.g. \"Reminders every 15 minutes until acknowledged.\" Empty (and its row prunes away) when the automation doesn't repeat", group: "escalation" },
   { token: "{escalation.policy}", label: "Escalation policy", description: "Whether this alert goes over the reader's head if they leave it — e.g. \"Escalates in 30 minutes if not acknowledged.\" Empty when the automation has no escalation at the severity it fired at", group: "escalation" },
@@ -276,7 +278,7 @@ export interface TemplateContextParts {
   valueDisplay?: string;
   thresholdDisplay?: string;
   dimension?: string;
-  /** GROUPED ALERTS (business rule 75). On an alert that names several
+  /** GROUPED ALERTS (rule 22(e) (polaris 75)). On an alert that names several
    *  components, `{dimension}` is the capped list, so these three are the ways
    *  back to the parts of it a sentence may want on its own. All three are set
    *  on every alert — on an ungrouped one they describe its single component,
@@ -345,7 +347,14 @@ export interface TemplateContextParts {
   repeatAttempt?: number;
   repeatElapsed?: string;
   /**
-   * On the `[UPDATED]` send of a grouped alert (business rule 75): which
+   * On the reminder that ENDS a quiet-time hold: reminders have resumed, and
+   * the alert has been active this long (rule 22(j), polaris 44). Supplied by the
+   * escalation sweep's repeat pass; empty everywhere else, including on the
+   * ordinary reminders inside a repeat schedule with no quiet time at all.
+   */
+  repeatQuiet?: string;
+  /**
+   * On the `[UPDATED]` send of a grouped alert (rule 22(e) (polaris 75)): which
    * components joined or came back (`describeGroupChanges`). Empty on every
    * other send, and never written into the stored templateCtx — a reminder
    * replaying that snapshot must not repeat an old update as news.
@@ -355,7 +364,7 @@ export interface TemplateContextParts {
    * IANA zone to render `{time.local}` and `{time.zone}` in. Omitted — which
    * is every caller today — means the INSTALL's own zone, and that is now the
    * whole story: an alert email is one message to one To line, so there is no
-   * recipient whose zone could claim a copy of its own (business rule 25).
+   * recipient whose zone could claim a copy of its own (polaris business rule 25).
    *
    * Kept as a parameter rather than inlined because the pair must always be
    * rendered in the SAME zone: a body whose timestamp says one thing and whose
@@ -421,7 +430,7 @@ export function formatLocalTime(value: Date | string | null | undefined, timeZon
  * "CDT (America/Chicago)" — the zone `{time.local}` was rendered in, named so
  * a reader somewhere else converts rather than guesses.
  *
- * Every alert email is ONE message now (business rule 25), so its times are on
+ * Every alert email is ONE message now (polaris business rule 25), so its times are on
  * the install's clock rather than each reader's, and the email has to say
  * whose clock that is. The abbreviation alone is not enough to say it: "CST"
  * names zones six hours apart depending on who is reading, and a zone with no
@@ -553,8 +562,11 @@ export function buildTemplateContext(parts: TemplateContextParts): Record<string
     // email if these keys were absent. The sweep's repeat pass supplies them.
     "repeat.attempt": parts.repeatAttempt !== undefined ? String(parts.repeatAttempt) : "",
     "repeat.elapsed": str(parts.repeatElapsed),
-    // Same present-but-empty contract as the pair above: the default body
-    // prints it on every send.
+    // Same present-but-empty contract as the pair above, and for the same
+    // reason: the default body prints this token on EVERY send, so a missing
+    // key would show the literal braces on the initial alert.
+    "repeat.quiet": str(parts.repeatQuiet),
+    // Same contract again: the default body prints it on every send.
     "alert.change": str(parts.groupChange),
     // Present-but-empty everywhere they don't apply, for the same reason the
     // four above are: the renderer leaves an UNKNOWN token in place, so a
@@ -702,7 +714,7 @@ function ackPath(notificationId: string): string {
  * ordinary logged-in Charon page, so WHO acknowledged comes from the session
  * the reader signs into rather than from the link. That is what lets one
  * composed body carry a working button for every recipient at once, instead of
- * fanning the send out one message per person (business rule 25).
+ * fanning the send out one message per person (polaris business rule 25).
  */
 export function ackUrlForEmail(notificationId: string): string | null {
   const base = publicBaseUrl();
@@ -730,9 +742,13 @@ export function ackUrlForPush(notificationId: string): string {
  * what the email said about the same alert: both are the strings the engine
  * snapshotted at fire time. Returns "" when the automation neither repeats nor
  * escalates, which is the signal to leave the body exactly as it was.
+ *
+ * The quiet-period sentence leads when there is one, because on that send it
+ * is the news and the policy sentences behind it are the background — a phone
+ * notification is read one line at a time.
  */
 export function followUpLine(ctx: Record<string, string>): string {
-  return [ctx["repeat.policy"], ctx["escalation.policy"]]
+  return [ctx["repeat.quiet"], ctx["repeat.policy"], ctx["escalation.policy"]]
     .filter((s) => s && s.trim())
     .join(" ");
 }

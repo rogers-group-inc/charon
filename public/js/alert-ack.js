@@ -6,7 +6,7 @@
  * credential of any kind. Identity is the reader's own Charon session:
  * app.ts lists this page in `protectedPages`, so an unauthenticated visitor is
  * bounced to /login.html with a cookie recording where they were headed
- * (utils/loginRedirect.ts) and lands back here signed in. Business rule 25.
+ * (utils/loginRedirect.ts) and lands back here signed in. Polaris business rule 25.
  *
  * Three things that follow from that, and are easy to undo by accident:
  *

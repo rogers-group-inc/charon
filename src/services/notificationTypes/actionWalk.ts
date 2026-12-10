@@ -7,6 +7,7 @@
 import { type Trigger } from "./triggers.js";
 import { escalationResetKey, type RepeatConfig, type EscalatableAction, type SeverityBand, type BandNotify, type NotifyAction, type AutomationAction, type EscalationV2Config } from "./actions.js";
 import { normalizeEscalationToV2, REPEATABLE_ACTION_TYPES } from "./ruleSchema.js";
+import { quietTimeConfigSchema, describeQuietTime } from "../../utils/quietTime.js";
 
 // ─── Canonical action walk + escalation-chain selection ─────────────────────
 // Actions live in EIGHT places on a rule: top-level actions, each top-level
@@ -468,7 +469,7 @@ function humanMinutes(min: number): string {
 const stopWord = (stopOn: string): string => (stopOn === "clear" ? "cleared" : "acknowledged");
 
 export function followUpPolicy(
-  rule: RuleActionCarrier & { severity: string; repeat?: RepeatConfig | null },
+  rule: RuleActionCarrier & { severity: string; repeat?: RepeatConfig | null; quietTime?: unknown },
   severity: string,
 ): FollowUpPolicy {
   let repeat = "";
@@ -486,9 +487,15 @@ export function followUpPolicy(
     // The cut-off is stated because it is the difference between "this will
     // chase you until you deal with it" and "this goes quiet at 8 hours",
     // and a reader planning their night needs the second one.
-    // (Polaris also states the automation's quiet time here — "paused
-    // overnight"; Charon has no quiet time, business rule 22.)
+    // The quiet time is stated in the SAME sentence rather than a row of its
+    // own: "every 15 minutes" and "paused overnight" are one answer to one
+    // question ("when will this chase me again?"), and a reader who sees only
+    // the cadence plans their night around a reminder that isn't coming.
+    // The windows are the AUTOMATION's quiet time (rule 22(j), polaris 92).
+    const ownQuiet = quietTimeConfigSchema.safeParse(rule.quietTime ?? null);
+    const quiet = describeQuietTime(ownQuiet.success ? ownQuiet.data : null);
     repeat = `Reminders every ${humanMinutes(r.everyMin)} until ${stopWord(r.stopOn)}` +
+      (quiet ? `, paused ${quiet}` : "") +
       (r.stopAfterHours ? `, for up to ${r.stopAfterHours === 1 ? "1 hour" : `${r.stopAfterHours} hours`}.` : ".");
   }
 

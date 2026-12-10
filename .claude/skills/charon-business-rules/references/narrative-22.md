@@ -24,8 +24,8 @@ the two engines must stay recognisably the same code so a fix can travel between
 
 - **Port, do not rewrite.** The engine, rule schema, wizard and delivery code keep Polaris's
   structure, names and comments. Polaris's own rule numbers stay in the comments, prefixed
-  "polaris rule N", so they never read as a Charon rule; Charon's clauses are 22a–22i (cited
-  in code as 22(a)…22(i)).
+  "polaris rule N", so they never read as a Charon rule; Charon's clauses are 22a–22m (cited
+  in code as 22(a)…22(m)).
 - **The asset is the endpoint.** `assetId` / `assetHostname` columns keep their names and hold
   `Endpoint.id` / hostname; scope keys keep Polaris's names (`assetTypes` = the endpoint's
   `deviceFacts.kind`, `tags` = ZTNA tags, `subnetCidrs` over `currentIp`).
@@ -33,30 +33,44 @@ the two engines must stay recognisably the same code so a fix can travel between
   error counts, tag count, posture age — current-state readings), `asset_state` (status,
   posture, host-enforcement mode / status, enforcement sync, user bound, tag), `event`,
   `change` (`CHANGE_TYPE_ACTIONS`) and `composite`. Dropped: host metrics and every telemetry
-  series, dependency-down, maintenance, quiet time, script / reboot actions, the address book
-  and region / contact recipients, priority-tag severity, capacity alert hold, charts in
-  email, component dimensions, the mobile app, and Polaris's one-shot migrations.
+  series, dependency-down, path checks, script / reboot actions, region / tag recipients,
+  priority-tag severity, capacity alert hold, charts in email, component dimensions, the
+  mobile app, and Polaris's one-shot migrations. (Maintenance, quiet time and the address book
+  were dropped by the first port and restored the same day — see "Parity restored" below.)
 - **Events the engine needs were added**: `endpoint.posture.changed` (postureService),
   `endpoint.hostname_changed` now also renames live alerts (`alertRenameService`),
   `enforcement.error` carries `details.endpointId`, `conflict.retry`, and the
   `notification.*` family.
 - **Three function keys** (`automationManagement`, `alerts`, `alertClear`; Administrator
-  fullwrite, Operator write, Read-Only read). An acknowledgement needs `alerts:write` and
-  reaches every alert — Polaris's write-scope by tags is not carried, because Charon roles
-  carry no tags.
+  fullwrite, Operator write, Read-Only read). The first port let an acknowledgement at
+  `alerts:write` reach every alert, because Polaris's write scope is built from tags Charon
+  roles do not carry; rule 22m carries its owner half instead.
 - **Conflicts are computed, never stored**: enforcement drift / error rows and duplicate
   endpoints (same hostname, case-insensitive, not revoked), with a My / All view (22h).
 
-Known gaps, carried for a later change: integrations have no `?id=` deep link from a conflict;
-a retry replays the stored desired operation, which may be stale; policy-object conflicts are
+Known gaps, carried for a later change: a retry replays the stored desired operation, which may be stale; policy-object conflicts are
 not retryable. Human review is required for the crypto (channel secrets, api_call headers),
 the conflict retry, the posture event and the heartbeat rename follow.
+
+**Parity restored (2026-12-10).** The owner asked for the port to be "essentially identical,
+working the same way" as Polaris, and the first port had dropped features that do not depend on
+Polaris-only data. Restored, each as close to verbatim as Charon's data allows: quiet time
+(22j), maintenance schedules and holds over endpoints (22k), the address book with contacts as
+recipients (22l), the owner half of Polaris's acknowledge scope (22m), the baseline automations
+seed (`jobs/seedBaselineAutomations.ts`, re-based on Charon's endpoint conditions and system
+events), and the `/integrations.html?id=` deep link a conflict row carries. About three hundred
+bare Polaris rule numbers in the ported comments and test titles were rewritten as "polaris
+rule N", or as the Charon clause they became with the Polaris number beside it. Still not
+carried, for want of Charon data: telemetry / metric triggers, down detection by missed polls,
+path checks, forecasts, dependency-down, email charts, script / reboot actions, region and tag
+recipients, the directory (GAL) sync of the address book, and the mobile app.
 
 ### Tests
 
 `tests/unit/notificationEngine.test.ts`, `tests/integration/notificationEngine.test.ts`,
 `tests/unit/notificationChangeTypes.test.ts`, `tests/unit/postureChangeEvent.test.ts`,
-`tests/integration/alertRenameFollow.test.ts`.
+`tests/integration/alertRenameFollow.test.ts`, `tests/unit/seedBaselineAutomations.test.ts`,
+`tests/unit/integrationsDeepLinkDom.test.ts`.
 
 <a id="rule-22a"></a>
 ## Rule 22a — An automation alerts only about an endpoint that can still trigger
@@ -69,9 +83,16 @@ fresh reading or event of its own is `revoked`. `isSuppressedForNotifications()`
 reads `status === "revoked"`, and `clearSuppressedAlerts()` runs at the start of every tick so
 a revoked endpoint's live alerts end rather than escalate forever.
 
+2026-12-10, with endpoint maintenance restored (rule 22k): an open maintenance window is the
+second state in which an endpoint is out of scope — Polaris's own maintenance half of rule 37.
+`isSuppressedForNotifications()` reads revoked OR an open `AssetMaintenanceWindow`; a window
+retires only the endpoint's DOWN alerts (being down is the plan) and freezes the rest, which
+may recover only on evidence the agent reported after the window opened.
+
 ### Tests
 
-`tests/unit/notificationSuppressionSweep.test.ts`, `tests/unit/notificationEngine.test.ts`.
+`tests/unit/notificationSuppressionSweep.test.ts`, `tests/unit/notificationEngine.test.ts`,
+`tests/unit/maintenanceScheduleService.test.ts`.
 
 <a id="rule-22b"></a>
 ## Rule 22b — The more specific automation wins on the same trigger
@@ -195,3 +216,141 @@ starts it on leadership.
 
 `tests/integration/notificationEngine.test.ts` (ticks through `tests/integration/_engineTick.ts`),
 `tests/unit/notificationDelivery.test.ts`, `tests/unit/notificationEscalationService.test.ts`.
+
+
+<a id="rule-22j"></a>
+## Rule 22j — Quiet time withholds the send, never the alert — and what it withheld is reported when it ends
+
+### The decision
+
+Restored from Polaris (polaris 92, with its hold mechanics 44 and recipient exceptions 120)
+as close to verbatim as Charon's data allows. An operator wants nights and weekends without
+pages for alerts that can wait, without losing the alerts: the alert is still raised and shows
+in the Alerts panel, only who hears about it — and when — changes. Each kind of
+people-facing send is held on its own (the fire, its reminders, an escalation tier, its
+reminders), so a critical automation can page live while a warning waits for morning; an
+automation can ignore the global schedules entirely. When the stretch ends one summary email
+per reader lists what is still outstanding (or confirms nothing was), so silence is never
+mistaken for health.
+
+Charon's divergences: the scope a global schedule matches is the endpoint's facts
+(`ENDPOINT_SCOPE_SELECT`), not Polaris's asset relations; summary recipients are users, roles
+and addresses only, since Charon has no regions, tag routing or address book; the summary
+channel's sealed config is opened at send (rule 22g); Polaris's legacy `repeat.quiet`
+promotion and its migration are not carried — Charon never stored that shape.
+
+### Tests
+
+`tests/unit/quietTime.test.ts`, `tests/unit/quietTimeConfig.test.ts`,
+`tests/unit/quietTimeHoldService.test.ts`, `tests/unit/quietTimeHoldResolve.test.ts`,
+`tests/unit/quietTimeHoldAtFire.test.ts`, `tests/unit/quietTimeRecipientExceptions.test.ts`,
+`tests/unit/quietTimeSummary.test.ts`, `tests/unit/quietTimeSummaryService.test.ts`,
+`tests/unit/notificationRepeat.test.ts`, `tests/unit/notificationEscalationService.test.ts`,
+`tests/unit/quietTimeEditorDom.test.ts`, `tests/unit/quietTimeSettingsDom.test.ts`.
+
+<a id="rule-22k"></a>
+## Rule 22k — Maintenance pauses alerting about an endpoint, and nothing else
+
+### The decision
+
+Polaris rule 80 lets an operator say "this device is being worked on" so planned downtime does
+not page anyone. Charon carries the schedules, realized windows and holds close to verbatim,
+scoped to endpoints, with three deliberate cuts:
+
+- **Alerting only.** Polaris parked a device's status for the window; Charon's
+  `Endpoint.status` drives tags, posture and enforcement, so a window must never touch it —
+  maintenance is read only by the notification engine (scope gate, freeze, event-time gate,
+  down-alert retirement) and the escalation sweep.
+- **No dependents, path checks or status criteria.** Charon has no topology, so
+  `suppressChildren` and path checks are gone; criteria over `status` would let a window
+  select on the very state it is meant to silence, so it is refused.
+- **Holds cover the agent's own operations.** An upgrade, reinstall or uninstall stops the
+  agent on purpose. The hold is taken in the synchronous half (before the runner stops the
+  service), released when the agent reattaches or the operation ends, and expires on its own if
+  that release is lost. A hold is best-effort; failing to take one never blocks the operation.
+
+Down alerts retire because being down is the plan; anything else freezes, because a posture
+or tag fault reported before the window is still a fault — it may recover only on a reading the
+agent sent after the window opened (`lastSeenAt` ≥ window start), never on stale state. An
+Event the agent emitted inside a window is dropped even when the tail reads it after the window
+closed (event-time spans, inclusive, no grace).
+
+Ownership follows rule 22(h)'s "mine": a write-level operator edits only the schedules they
+created over endpoints they enrolled; endpoint filters (criteria) can reach endpoints the
+caller does not own, so saving one needs fullwrite.
+
+### Tests
+
+`tests/unit/maintenanceScheduleService.test.ts`, `tests/unit/agentDeployMaintenanceHold.test.ts`,
+`tests/unit/notificationSuppressionSweep.test.ts`, `tests/unit/assetsMaintenanceEditMode.test.ts`,
+`tests/integration/maintenanceSchedules.test.ts`.
+
+<a id="rule-22l"></a>
+## Rule 22l — The address book routes alerts to manual contacts; ownership is per row
+
+### The decision
+
+Polaris's address book is restored so an automation can page an address that has no Charon
+account — a distribution list, an on-call rotation, a vendor NOC — and, through
+`recipientAssetContacts`, "whoever is responsible for this endpoint" instead of a hand-picked
+list. Polaris also syncs the organization's directory (GAL) into the book and lets an operator
+adopt a synced row; Charon does not port that (no `DirectoryContactSource`, no live directory
+lookup), but keeps the `origin` column and its provenance vocabulary so a sync could slot in
+without a reshape. Region and tag recipient kinds are left out because Charon operators carry no
+region or scope tags.
+
+The fire path was designed for 2000 endpoints: resolving "responsible contacts" scales with the
+number of contacts that own something, never with the fleet — one cached contact read and at
+most one endpoint read per alert, and only for an action that opted in. The editor's preview is
+the one fleet read, operator-triggered and debounced.
+
+Ownership follows polaris 43(c): `contacts` write lets a caller curate the rows they created;
+Full Read-Write curates anyone's. The client hides Edit / Delete on rows the server would 403.
+
+### Tests
+
+`tests/unit/contactService.test.ts`, `tests/unit/notificationAssetContacts.test.ts`,
+`tests/unit/addressBookDom.test.ts`, `tests/unit/automationRecipientPills.test.ts`,
+`tests/unit/automationRecipientGroups.test.ts`, `tests/unit/notificationTypesActions.test.ts`.
+
+<a id="rule-22m"></a>
+## Rule 22m — Acknowledging or clearing an alert reaches only the endpoints you brought in, below Full Read-Write
+
+### What happened
+
+2026-12-10. The first port let any `alerts:write` caller acknowledge or clear every alert,
+because Polaris's write scope (polaris rule 141(e)) is built from the caller's tags and Charon
+accounts carry none. The owner asked for the closest faithful equivalent rather than dropping
+the scope.
+
+### Why it happened
+
+Polaris's 141(e) has two halves: Read-Write reaches the records the caller OWNS, widened by
+the records that carry one of the caller's tags; Full Read-Write reaches everything. Only the
+tag half depends on something Charon lacks. Charon already has a notion of ownership for
+endpoints — the invitation code or agent deployment that brought an endpoint in names its
+creator, and rule 22(h)'s "My conflicts" is built on it.
+
+### The decision
+
+Carry the owner half verbatim and drop the tag half. Alternatives considered and rejected:
+
+- **The bound user's own endpoints.** The person bound to a laptop is the end user, not the
+  operator acknowledging its alert; an operator account and a directory user are different
+  identities in Charon.
+- **Directory-group / custom-group scope.** Charon's directory groups produce ZTNA tags on
+  endpoints, but an operator account has no group membership of its own (SSO group mappings
+  only choose a role), so there is nothing to intersect with.
+- **A role-only scope (keep `alerts:write` = every alert).** Faithful to nothing: it is the
+  divergence this clause removes.
+
+Consequences: the built-in Operator role (alerts write) can acknowledge and clear alerts on the
+endpoints it enrolled or push-deployed; acknowledging anything else, or an alert naming no
+endpoint (an integration or user event), needs Full Read-Write (Administrator). An API token
+owns nothing (the 22(h) convention), so only a token whose role holds `alerts` fullwrite can
+acknowledge. The ack page shows its existing "your account can't acknowledge" card on a 403,
+and the Alerts slide-in hides the verbs on rows the caller cannot reach.
+
+### Tests
+
+`tests/unit/alertAckScope.test.ts`, `tests/integration/alertAckRoute.test.ts`.

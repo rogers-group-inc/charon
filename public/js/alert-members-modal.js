@@ -1,5 +1,5 @@
 /* public/js/alert-members-modal.js — PolarisAlertMembers: the components one
- * GROUPED alert is made of (business rule 75), in a modal.
+ * GROUPED alert is made of (rule 22(e) (polaris 75)), in a modal.
  *
  * A grouped alert names many problems on one device — eight PoE ports, two
  * SD-WAN members, a temperature and a fan from two automations of one Alert

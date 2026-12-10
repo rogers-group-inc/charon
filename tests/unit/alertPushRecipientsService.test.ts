@@ -11,7 +11,7 @@
  * delivery read's where (transports, the rule-120 status exclusions, the
  * dispatch narrowing and its alert-wide fallback), the push half (meta.userId,
  * the pre-upgrade fallback.userId, the endpoint → subscription lookup, dedupe
- * by USER, alphabetical), the email half (To + Cc, never Bcc — rule 60; dedupe
+ * by USER, alphabetical), the email half (To + Cc, never Bcc — polaris rule 60; dedupe
  * by address case-blind, first spelling kept, two-spelling account lookup),
  * and the never-throws pair failure. Plus the token helpers' edges.
  */
@@ -178,7 +178,7 @@ describe("buildRecipientBlocks — the delivery read", () => {
     });
   });
 
-  it("narrows to the send's dispatch stamp in the database when given one (rule 60)", async () => {
+  it("narrows to the send's dispatch stamp in the database when given one (polaris rule 60)", async () => {
     await buildRecipientBlocks("n1", "d-7");
     expect(deliveries.mock.calls[0]![0].where.meta).toEqual({ path: ["dispatch"], equals: "d-7" });
   });

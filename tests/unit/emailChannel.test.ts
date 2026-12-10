@@ -3,7 +3,7 @@
  *
  * SMTP (nodemailer) and Microsoft 365 Graph sendMail. Both transports are
  * mocked at the module boundary: nodemailer.createTransport, netGuard's
- * resolveAllowedHost (rule 110: connect to the CHECKED address, TLS verifies
+ * resolveAllowedHost (polaris rule 110: connect to the CHECKED address, TLS verifies
  * the typed name), and the global fetch for the Graph token + sendMail calls.
  */
 

@@ -11,10 +11,11 @@
  * with a Web Push channel) and api_call (unparseable URL, the SSRF host guard)
  * — and that a clean rule reads nothing; createRule's legacy mirror, defaults
  * and audit; updateRule's identity-change and regroup clears, the nullable-Json
- * "absent keeps / null clears" rule, and the 404; the change-subscription
+ * "absent keeps / null clears" rule, and the 404; the quiet-time cache bump on
+ * every rule write (rule 22(j), polaris 92); the change-subscription
  * cache (read once, invalidated by every rule write); listRecipientCatalog's
  * fallback; listScopeOptions' endpoint-fact folding; and listRules' v2 fill.
- * Polaris's script / region / forecast / quiet-time / down-detection cases are
+ * Polaris's script / region / forecast / down-detection cases are
  * gone with those features.
  */
 
@@ -26,6 +27,14 @@ import { resetDbStub, stubbed } from "./_dbStub.js";
 
 vi.mock("../../src/services/eventService.js", (orig) => import("./_eventLogStub.js").then((s) => s.withEventLogStubs(orig)));
 import { eventLog, resetEventLogStub } from "./_eventLogStub.js";
+
+const h = vi.hoisted(() => ({
+  bumpQuietTimeCache: vi.fn(),
+}));
+vi.mock("../../src/services/quietTimeHoldService.js", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  bumpQuietTimeCache: h.bumpQuietTimeCache,
+}));
 
 import {
   assertActionRefs,
@@ -65,6 +74,7 @@ const stored = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   resetDbStub();
+  h.bumpQuietTimeCache.mockClear();
   resetEventLogStub();
   stubbed(prisma.notificationChannel.findMany).mockResolvedValue([
     { id: "c-mail", type: "smtp" },
@@ -134,7 +144,7 @@ describe("createRule", () => {
     stubbed(prisma.notificationRule.create).mockImplementation(async (args: { data: Record<string, unknown> }) => ({ id: "new", ...args.data }));
   });
 
-  it("stores the input with its legacy mirror and boolean defaults and audits", async () => {
+  it("stores the input with its legacy mirror and boolean defaults, bumps the quiet-time cache and audits", async () => {
     await createRule(baseInput(), "operator");
     const data = stubbed(prisma.notificationRule.create).mock.calls[0][0].data;
     expect(data).toMatchObject({
@@ -142,6 +152,7 @@ describe("createRule", () => {
       cooldownSec: null, messageTemplate: null, requireAckNote: false, groupByAsset: false,
       createdBy: "operator",
     });
+    expect(h.bumpQuietTimeCache).toHaveBeenCalledTimes(1);
     expect(eventLog.logEvent.mock.calls[0][0]).toMatchObject({
       action: "notification_rule.created", resourceId: "new", actor: "operator",
       message: 'Automation "Enforcement drift" created (asset_metric)', details: { triggerType: "asset_metric", severity: "warning" },
@@ -200,6 +211,7 @@ describe("updateRule", () => {
     const data = stubbed(prisma.notificationRule.update).mock.calls[0][0].data;
     expect(data.escalation).toBe(Prisma.DbNull);
     expect(data.emailComposition).toBeUndefined();
+    expect(h.bumpQuietTimeCache).toHaveBeenCalled();
   });
 });
 
@@ -210,10 +222,11 @@ describe("deleteRule", () => {
     expect(prisma.notificationRule.delete).not.toHaveBeenCalled();
   });
 
-  it("audits the deletion by name", async () => {
+  it("audits the deletion by name and bumps the quiet-time cache", async () => {
     stubbed(prisma.notificationRule.findUnique).mockResolvedValue(stored());
     await deleteRule("r1", "op");
     expect(eventLog.logEvent.mock.calls[0][0]).toMatchObject({ action: "notification_rule.deleted", resourceId: "r1", resourceName: "Enforcement drift", actor: "op" });
+    expect(h.bumpQuietTimeCache).toHaveBeenCalled();
   });
 });
 

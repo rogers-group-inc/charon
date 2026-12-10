@@ -90,7 +90,7 @@ describe("normalizeRuleToV2 (stored rows)", () => {
       actions: null,
     });
     expect(v2.reset).toEqual({ mode: "auto" });
-    // No audit-Event action: the engine writes the Event itself (rule 146).
+    // No audit-Event action: the engine writes the Event itself (polaris rule 146).
     expect(v2.actions).toEqual([
       { type: "notify", channelId: "ch1", addresses: ["a@example.com"], emailComposition: { subjectTemplate: "s" } },
     ]);

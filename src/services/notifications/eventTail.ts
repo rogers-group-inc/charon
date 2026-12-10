@@ -38,7 +38,7 @@ export function eventEndpointId(ev: { resourceType: string | null; resourceId: s
  * An event trigger's action pattern as an anchored, case-insensitive matcher —
  * `*` is the only wildcard. Linear (utils/wildcard.compileGlob), never a regex:
  * the old `*` → `.*` translation let a stored `****…x` backtrack
- * combinatorially on every Event.action in the tail (business rule 116). The
+ * combinatorially on every Event.action in the tail (polaris business rule 116). The
  * name is kept for its callers; the result has `.test` like a RegExp.
  */
 export function globToRegExp(glob: string): PatternMatcher {
@@ -202,7 +202,7 @@ export async function runEventTail(rules: DbRule[]): Promise<void> {
     trigger: Extract<Trigger, { type: "event" }> | Extract<Trigger, { type: "change" }>;
     /** Does this rule's scope name devices? Precomputed per rule, not per
      *  event: a 1000-event batch would otherwise re-walk the same scope object
-     *  a thousand times. See business rule 46. */
+     *  a thousand times. See polaris business rule 46. */
     scoped: boolean;
   };
   const compiled: CompiledMatcher[] = eventRules.flatMap((r): CompiledMatcher[] => {
@@ -236,12 +236,22 @@ export async function runEventTail(rules: DbRule[]): Promise<void> {
   // Warm the asset-detail cache for the whole batch up front — the loop below
   // reads it per matched event, and the miss-per-distinct-asset pattern is at
   // its worst exactly when a broad outage fills the batch with asset events.
+  // Maintenance windows open at any point across this batch's span, for the
+  // event-time gate below (rule 22(k)) — see loadMaintenanceSpansForEvents.
+  let maintenanceSpans = new Map<string, MaintenanceSpan[]>();
   if (compiled.length > 0) {
     const eventAssetIds = [...new Set(events.flatMap((ev) => (eventEndpointId(ev) ? [ev.resourceId as string] : [])))];
     await primeAssetDetailCache(eventAssetIds);
+    // `events` is ordered by timestamp asc, so the ends of the batch are the
+    // ends of its span.
+    maintenanceSpans = await loadMaintenanceSpansForEvents(
+      eventAssetIds,
+      events[0]!.timestamp,
+      events[events.length - 1]!.timestamp,
+    );
   }
   for (const ev of events) {
-    // Business rule 106: the record that an alert email went out is never a
+    // Rule 22(d) (polaris 106): the record that an alert email went out is never a
     // trigger or a reset. Skipped before BOTH matcher sets; the cursor still
     // advances past it with the rest of the batch.
     if (!eventFeedsAutomations(ev.action)) continue;
@@ -269,7 +279,7 @@ export async function runEventTail(rules: DbRule[]): Promise<void> {
       }
       const assetId = eventEndpointId(ev);
       const detail = assetId ? await assetDetail(assetId) : null;
-      // Device filter (business rule 46). Read BEFORE the fired stamp below,
+      // Device filter (polaris business rule 46). Read BEFORE the fired stamp below,
       // not with the state gates further down: an automation whose filter
       // doesn't name this device isn't watching this event at all, so it must
       // not suppress its own reset either. An event that names no asset — an
@@ -299,6 +309,11 @@ export async function runEventTail(rules: DbRule[]): Promise<void> {
       // those would silence the deletion audit trail. Events naming no
       // endpoint are unaffected.
       if (detail && !assetCanTrigger(detail)) continue;
+      // ...and the maintenance gate asked as of WHEN THE EVENT HAPPENED (rule
+      // 22(k), polaris rule 80a): an agent upgrade's hold window can open and
+      // close between two ticks, so only the window HISTORY can suppress the
+      // `agent.disconnected` it covered. The cursor still advances.
+      if (suppressedAtEventTime(maintenanceSpans, assetId, ev.timestamp)) continue;
       // Cooldown: skip when this (rule, asset/resource) fired within
       // cooldownSec — and stamp the map so later events in this batch dedupe.
       if (c.rule.cooldownSec) {
@@ -427,6 +442,68 @@ function detailsMatch(details: unknown, match: Record<string, string | number | 
   if (!details || typeof details !== "object") return false;
   const d = details as Record<string, unknown>;
   return Object.entries(match).every(([k, v]) => String(d[k]) === String(v));
+}
+
+export type MaintenanceSpan = { startedAt: Date; endedAt: Date | null };
+
+/**
+ * ─── Suppression at EVENT time, not tick time (rule 22(k); polaris rule 80a) ─
+ *
+ * Events are a backlog read once a tick, so an event is routinely judged up to
+ * a minute after it happened. A maintenance window shorter than that — an
+ * agent upgrade's hold is seconds wide: hold taken, `agent.disconnected`,
+ * reattach, hold released — opened and closed entirely between two ticks, and
+ * the live endpoint row says nothing about it. So the tail asks the question
+ * the event's own timestamp asks, against the window HISTORY
+ * (`AssetMaintenanceWindow` keeps startedAt / endedAt, indexed
+ * [assetId, startedAt]).
+ *
+ * The boundary is strict — no grace after `endedAt`, deliberately: a grace
+ * would also swallow the failure event agentDeployService writes immediately
+ * after dropping a hold, on purpose, so a dead agent still alerts.
+ *
+ * One query per tick, bounded by the endpoints IN THE BATCH, not the fleet.
+ */
+async function loadMaintenanceSpansForEvents(
+  assetIds: string[],
+  from: Date,
+  to: Date,
+): Promise<Map<string, MaintenanceSpan[]>> {
+  const byAsset = new Map<string, MaintenanceSpan[]>();
+  if (assetIds.length === 0) return byAsset;
+  const rows = await prisma.assetMaintenanceWindow.findMany({
+    where: {
+      assetId: { in: assetIds },
+      startedAt: { lte: to },
+      OR: [{ endedAt: null }, { endedAt: { gte: from } }],
+    },
+    select: { assetId: true, startedAt: true, endedAt: true },
+  });
+  for (const r of rows) {
+    const list = byAsset.get(r.assetId);
+    if (list) list.push({ startedAt: r.startedAt, endedAt: r.endedAt });
+    else byAsset.set(r.assetId, [{ startedAt: r.startedAt, endedAt: r.endedAt }]);
+  }
+  return byAsset;
+}
+
+/**
+ * Was this endpoint inside a maintenance window at `at`? Pure. Both ends are
+ * INCLUSIVE: an event stamped the same millisecond a window opened or closed
+ * belongs to it, the common case when a window lasts two seconds.
+ */
+export function suppressedAtEventTime(
+  spans: Map<string, MaintenanceSpan[]>,
+  assetId: string | null,
+  at: Date,
+): boolean {
+  if (!assetId) return false;
+  const list = spans.get(assetId);
+  if (!list || list.length === 0) return false;
+  const t = at.getTime();
+  return list.some(
+    (w) => w.startedAt.getTime() <= t && (w.endedAt === null || t <= w.endedAt.getTime()),
+  );
 }
 
 /** Warm the per-tick cache for a known id set in ONE query. A site-wide

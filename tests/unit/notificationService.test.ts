@@ -11,7 +11,7 @@
  *
  * Charon divergences from the polaris suite: no region scope (the region
  * filter / scoped-viewer cases are gone), no dependency-down ack inheritance
- * (rules 78a / 78b — rootCauseAckFor / sameAssetDownAckFor are not ported) and
+ * (polaris rules 78a / 78b — rootCauseAckFor / sameAssetDownAckFor are not ported) and
  * no maintenance holds.
  *
  * Nothing is sent: automationActionService.executeActions is a spy.
@@ -154,7 +154,7 @@ describe("getNotificationForViewer", () => {
     expect(out).toMatchObject({
       ruleName: "WAN health", ownerKind: "group", groupName: "WAN health",
       contributingRules: ["Path A", "Path B"],
-      // Rule 75: the GROUP's note policy, not the automation's.
+      // Rule 22(e) (polaris 75): the GROUP's note policy, not the automation's.
       requireAckNote: true,
     });
     expect(out).not.toHaveProperty("rule");
@@ -186,7 +186,7 @@ describe("acknowledgeNotifications", () => {
     expect(prisma.notification.updateMany).not.toHaveBeenCalled();
   });
 
-  it("enforces the automation's note policy server-side when no note is given (rule 25)", async () => {
+  it("enforces the automation's note policy server-side when no note is given (polaris rule 25)", async () => {
     stubbed(prisma.notification.findMany).mockResolvedValueOnce([
       { severity: "critical", rule: { requireAckNote: true, severity: "critical", severityBands: null } },
     ]);
@@ -241,7 +241,7 @@ describe("clearNotifications", () => {
     expect(prisma.notification.findMany).not.toHaveBeenCalled();
   });
 
-  it("reads only open, owned alerts whose first send is not still held (rule 75)", async () => {
+  it("reads only open, owned alerts whose first send is not still held (rule 22(e) (polaris 75))", async () => {
     await clearNotifications(["n1"], "op");
     const where = stubbed(prisma.notification.findMany).mock.calls[0][0].where;
     expect(where).toEqual({
@@ -329,7 +329,7 @@ describe("getAssetNotifications", () => {
     expect(out.matchingRules).toEqual([rule]);
   });
 
-  it("summarizes the rules for a caller without Automations read (rule 114(b))", async () => {
+  it("summarizes the rules for a caller without Automations read (polaris rule 114(b))", async () => {
     h.findRulesMatchingAsset.mockResolvedValue([rule]);
     const out = await getAssetNotifications("a1", { fullRules: false });
     expect(out.matchingRules).toEqual([{

@@ -330,6 +330,13 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `GET    /automations/groups/:id/removal-impact` — what deleting the group changes — read
 - `POST   /automations/groups` · `PUT /automations/groups/:id` · `POST /automations/groups/:id/clone` · `DELETE /automations/groups/:id` — write; `alert_group.*` Events
 
+### Global quiet times — per route `automationManagement` (`src/api/routes/quietTimeSchedules.ts`, mounted at `/automations/quiet-times`; rule 22(j))
+- `GET    /automations/quiet-times` · `GET /automations/quiet-times/:id` — read
+- `GET    /automations/quiet-times/summaries` · `GET /automations/quiet-times/summaries/:id` — the summary log and one summary's covered / listed / recipients — read
+- `GET    /automations/quiet-times/summaries/:id/email?address=` — the copy one recipient got — read
+- `POST   /automations/quiet-times/summaries/:id/resend` — retry the recipients not yet reached — write; `quiet_time.summary_resent`
+- `POST   /automations/quiet-times` · `PUT /automations/quiet-times/:id` · `DELETE /automations/quiet-times/:id` — write; `quiet_time.*` Events
+
 ### Delivery channels — per route `automationManagement` (`src/api/routes/notificationChannels.ts`, mounted at `/delivery-channels`)
 - `GET    /delivery-channels` · `GET /delivery-channels/:id` — read; secrets masked (rule 22g)
 - `GET    /delivery-channels/web-push` — the Web Push singleton's state — read
@@ -340,11 +347,20 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `POST   /delivery-channels/:id/generate-vapid` — mint and seal the VAPID keypair — write
 
 ### Alerts — per route `alerts` / `alertClear` (`src/api/routes/notifications.ts`, mounted at `/alerts`)
-- `GET    /alerts` — `?severity=&acknowledged=&assetId=&search=&includeCleared=&sortBy=&sortDir=&limit=&offset=`; rows carry `canAcknowledge` / `canClear` — `alerts` read
+- `GET    /alerts` — `?severity=&acknowledged=&assetId=&search=&includeCleared=&sortBy=&sortDir=&limit=&offset=`; rows carry `canAcknowledge` / `canClear` for the caller (rule 22(m)) — `alerts` read
 - `GET    /alerts/counts` — `{ live, unacknowledged, acknowledged, bySeverity }` (test alerts excluded) — `alerts` read
 - `GET    /alerts/:id` — one alert for the viewer (the ack page) — `alerts` read
-- `POST   /alerts/acknowledge` — `{ ids (≤ 2000), note?, source?: ack_page | web_push_action }` (default source `ui`) — `alerts` write; a required ack note is enforced
-- `POST   /alerts/clear` — `{ ids (≤ 2000) }` — `alertClear` write; runs reset actions
+- `POST   /alerts/acknowledge` — `{ ids (≤ 2000), note?, source?: ack_page | web_push_action }` (default source `ui`) — `alerts` write, scoped below fullwrite to alerts on endpoints the caller enrolled; every id checked before any write (rule 22(m)); a required ack note is enforced
+- `POST   /alerts/clear` — `{ ids (≤ 2000) }` — `alertClear` write + the same `alerts` scope as acknowledge (rule 22(m)); runs reset actions
+
+### Maintenance schedules — per route `maintenanceManagement` (`src/api/routes/maintenanceSchedules.ts`, mounted at `/maintenance-schedules`)
+- `GET    /maintenance-schedules` — every schedule; rows carry `canEdit` for a write caller (own schedules, or all at fullwrite) — read
+- `GET    /maintenance-schedules/occurrences` — `?from=&to=` occurrences of the enabled schedules — read
+- `GET    /maintenance-schedules/server-time` — the server's zone / offset (`serverClockInfo`) for the modal's wall-clock fields — read
+- `GET    /maintenance-schedules/endpoints/:endpointId` — the endpoint's open windows, holds and schedule membership — read
+- `POST   /maintenance-schedules/endpoints/:endpointId/release` — end the endpoint's current maintenance (closes `operator`, suppressed for the occurrence) — write, endpoint must be the caller's unless fullwrite
+- `POST   /maintenance-schedules/preview` — `{ criteria?, assetIds? }` → matching endpoints (≤ 50 listed) — write
+- `POST   /maintenance-schedules` · `PUT /maintenance-schedules/:id` · `DELETE /maintenance-schedules/:id` — write; `assertScheduleInScope`: write = own schedule, explicit endpoint ids the caller enrolled, no criteria (403); fullwrite = any. Reconciles inline; writes `maintenance_schedule.*` Events
 
 ### Notification preference — per route `alerts` read (`src/api/routes/notificationPreference.ts`, mounted at `/me/notification-preference`)
 - `GET    /me/notification-preference` — `{ preference, options }` for the session account
@@ -365,3 +381,13 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `GET    /conflicts/count` — `{ count, scope }` by the account's `conflictScope`; a bearer counts all (rule 22h)
 - `GET    /conflicts/scope` · `PUT /conflicts/scope` — `{ scope: all | mine }`, the session account's own (400 without one)
 - `POST   /conflicts/:id/retry` — `enforcement` write; re-queues the enforcement sync for a retryable enforcement conflict (never leaves dry-run); writes `conflict.retry`
+
+### Contacts (address book) — per route `contacts` (`src/api/routes/contacts.ts`, mounted at `/contacts`; rule 22(l))
+- `GET    /contacts` — `?q&origin&limit&offset` — `contacts` read; one page + `total` (limit ≤ 200); `directorySources` is always empty (no directory sync in Charon)
+- `GET    /contacts/search` — `?q` — `contacts` read, rate-limited 240/min; Charon users ∪ manual contacts, deduped by address (user wins), ≤ 50
+- `POST   /contacts/preview` — `contacts` read; `{ assetCondition?, assetAllDevices?, assetIds? }` → `{ matchCount, unmonitoredCount (revoked), sample ≤ 100 }`
+- `GET    /contacts/filter-schema` — `contacts` read; the endpoint scope vocabulary + option lists (so browsing the book needs no `automationManagement`)
+- `GET    /contacts/endpoint-search` — `?q` — `contacts` read + `endpoints` read; bounded (≤ 25) non-revoked endpoints by hostname / IP, for pinning
+- `GET    /contacts/:id` — `contacts` read
+- `POST   /contacts` — `contacts` write; `createdBy` = the actor; 409 on a duplicate address; writes `contact.created`
+- `PUT    /contacts/:id` · `DELETE /contacts/:id` — `contacts` write and the row's creator, or `contacts` fullwrite (polaris rule 43(c)); writes `contact.updated` / `contact.deleted`

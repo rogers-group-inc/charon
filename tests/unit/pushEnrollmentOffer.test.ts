@@ -1,7 +1,7 @@
 /**
  * tests/unit/pushEnrollmentOffer.test.ts
  *
- * The one-time enrollment offer (business rule 39).
+ * The one-time enrollment offer (rule 22(f) (polaris 39)).
  *
  * `syncToPreference` enrolls a browser whose permission is ALREADY granted and
  * deliberately never prompts, so the account's choice of push could not reach a

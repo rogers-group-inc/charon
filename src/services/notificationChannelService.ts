@@ -106,7 +106,7 @@ function mergeConfig(type: ChannelType, incoming: unknown, current: unknown): Re
   const out: Record<string, unknown> = { ...inc };
   // A stored secret is reused only while the destination (host / port /
   // security) is unchanged — an SMTP channel re-pointed at another server must
-  // have its password typed again (rule 111).
+  // have its password typed again (polaris rule 111).
   restoreStoredSecrets(out, cur, secretKeys(type), inc);
   for (const key of secretKeys(type)) {
     const v = inc[key];
@@ -202,7 +202,7 @@ export async function updateChannel(id: string, input: ChannelInput, actor?: str
 export async function deleteChannel(id: string, actor?: string) {
   const row = await prisma.notificationChannel.findUnique({ where: { id } });
   if (!row) throw new AppError(404, "Notification channel not found");
-  // Rule 167: a channel something still sends through is not deleted. Nothing
+  // Polaris rule 167: a channel something still sends through is not deleted. Nothing
   // checked before, and an automation whose channel was gone simply stopped
   // delivering — no error, no Event, nothing on its page.
   const { channelReferrers, summarizeReferrers } = await import("./actionReferenceService.js");

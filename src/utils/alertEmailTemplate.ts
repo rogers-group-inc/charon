@@ -80,6 +80,12 @@ export const DEFAULT_ALERT_TEXT = [
   "",
   "{severity.upper}: {trigger.summary}",
   "",
+  // The reminder that ends a quiet period leads with the fact that it does,
+  // and with the alert's age (rule 22(j), polaris 44). Above the facts because
+  // after a silent night "how long has this been going on" is the question,
+  // and it renders away — collapsing its blank line with it — on every other
+  // send, including every ordinary reminder.
+  "{repeat.quiet}",
   // What an [UPDATED] send of a grouped alert is about (polaris rule 75): the
   // member that joined, or came back after recovering. Renders away on every
   // other send.
@@ -174,7 +180,13 @@ export const DEFAULT_ALERT_HTML = [
   // because "Minutes since last seen is 42 min" is the sentence the operator
   // wrote the automation in — the raw message reads like a log line.
   '<div style="font-size:16px;font-weight:600;color:{severity.color};margin-top:8px">{trigger.summary}</div>',
-  // The [UPDATED] notice of a grouped alert (business rule 75) — what changed
+  // The quiet-period notice (rule 22(j), polaris 44). A DIV, not a facts row, for
+  // two reasons: it belongs above the facts on the one send it appears on, and
+  // `pruneEmptyDivs` deletes an exactly-empty div — so on every other send it
+  // and its whole band of padding disappear rather than leaving a grey stripe.
+  // No token but this one inside it, or the div is never exactly empty.
+  '<div style="font-size:13px;font-weight:600;color:#374151;background:#f3f4f6;border-left:3px solid {severity.color};padding:8px 10px;margin-top:10px">{repeat.quiet}</div>',
+  // The [UPDATED] notice of a grouped alert (rule 22(e) (polaris 75)) — what changed
   // since the last email. A DIV, not a facts row: it belongs above the facts on
   // the one send it appears on, and `pruneEmptyDivs` deletes an exactly-empty
   // div — so with this token alone inside it, it disappears, padding and all,
@@ -358,7 +370,7 @@ export function pruneDeadLinks(html: string): string {
     // An operator's own template needn't wrap its button in a cell. A bare
     // anchor with an empty href is dead wherever it sits, and since a
     // recipient who may not acknowledge is now mailed the blanked body on
-    // purpose (business rule 25), leaving one behind means a live-looking
+    // purpose (polaris business rule 25), leaving one behind means a live-looking
     // "Acknowledge" that does nothing.
     .replace(/<a\s+href=""[^>]*>.*?<\/a>/gs, "");
 }

@@ -9,7 +9,7 @@
  * answer in the email's footer: the accounts this alert was pushed to, and
  * — since the same question has a second half — the people it was mailed to.
  *
- * A composed send no longer splits at all (business rule 25 — one message, one
+ * A composed send no longer splits at all (polaris business rule 25 — one message, one
  * To line, whatever the reader's zone or role), so the To header now IS the
  * audience of that copy. The line still earns its place, because a SEND is
  * wider than any one copy of it: a fire with two notify actions mails two
@@ -33,7 +33,7 @@
  * `preferenceWithholds` uses for reachability), so "sent to" is the honest
  * verb for both.
  *
- * Scope is the SEND, not the alert (changed 2026-09-16; business rule 60).
+ * Scope is the SEND, not the alert (changed 2026-09-16; polaris business rule 60).
  * Both lines name the audience of ONE fan-out — one `executeActions` call,
  * identified by the `meta.dispatch` stamp `expandDeliveries` writes — so an
  * alert's four kinds of message each footnote themselves: the fire names the
@@ -65,7 +65,7 @@
  * The EMAIL list is addresses by nature, so it names the account where one
  * owns the address and prints the address itself otherwise. It never names a
  * Bcc: a blind copy that appears in a footer everyone can read has stopped
- * being blind, and this footnote is not worth that (business rule 60 — and
+ * being blind, and this footnote is not worth that (polaris business rule 60 — and
  * note the invariant lives in `expandDeliveries`, which is what guarantees
  * `target` is the To line, not in the parsing here).
  */
@@ -225,7 +225,7 @@ export function renderEmailRecipients(names: string[], opts: { html: boolean }):
  * path writes one address. So parsing `target` can never leak a Bcc, which is
  * the one thing this footer must not do: naming a blind recipient to the To
  * line would unblind them, and a footnote about who else knows is not worth
- * breaking that promise for. Business rule 60 — the guarantee is upstream, so
+ * breaking that promise for. Polaris business rule 60 — the guarantee is upstream, so
  * a change to what `expandDeliveries` writes into `target` breaks this with
  * nothing failing near it.
  */
@@ -300,7 +300,7 @@ export async function buildRecipientBlocks(
         notificationId,
         transport: { in: ["web_push", "email"] },
         // Only rows that reach someone. Under quiet-time recipient exceptions
-        // (business rule 120) one send splits into a live row and a held or
+        // (polaris business rule 120) one send splits into a live row and a held or
         // deferred one sharing the dispatch; the live reader's footer must not
         // name readers the quiet window kept it from.
         status: { notIn: ["held", "deferred", "superseded"] },

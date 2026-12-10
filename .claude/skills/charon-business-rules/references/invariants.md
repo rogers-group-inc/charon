@@ -324,16 +324,21 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    `NotificationRuleState.assetId` keep Polaris's column names and hold the endpoint's id and
    hostname. Triggers read only what Charon has — current-state endpoint metrics and fields,
    Charon `Event`s and the change-type actions in `CHANGE_TYPE_ACTIONS`; Polaris's telemetry,
-   dependency, maintenance, quiet-time, script and reboot paths are not carried. Code citing a
-   bare Polaris number says "polaris rule N"; Charon's sub-clauses below are cited in code as
-   22(a)…22(i). Leans on rules 3, 5, 7, 10.
+   dependency, path-check, script and reboot paths are not carried. Quiet time (22j),
+   endpoint maintenance (22k), the address book (22l), the acknowledge scope (22m) and the
+   baseline automations (`jobs/seedBaselineAutomations.ts`) are. Code citing a Polaris number
+   says "polaris rule N" — or the Charon clause it became, with the Polaris number beside it;
+   no bare Polaris number appears in the notification code, tests or UI. Charon's sub-clauses
+   below are cited in code as 22(a)…22(m). Leans on rules 3, 5, 7, 10.
    → [narrative-22.md#rule-22](narrative-22.md#rule-22)
 
 22a. **An automation alerts only about an endpoint that can still trigger** (polaris 37) —
    `notifications/scope.ts → isSuppressedForNotifications()` is the one gate: a revoked
-   endpoint is out of every scope, never fires, and `notificationService →
-   clearSuppressedAlerts()` clears its live alerts ahead of each engine tick. Charon has no
-   maintenance or silence state, so revocation is the only suppression.
+   endpoint, or one with an open maintenance window (rule 22(k)), is out of every alerting
+   scope and never fires. Revocation retires its live alerts (`notificationService →
+   clearSuppressedAlerts()`, ahead of each engine tick); a window retires only its DOWN alerts
+   and freezes the rest (they may recover only on evidence the agent reported after the window
+   opened).
    → [narrative-22.md#rule-22a](narrative-22.md#rule-22a)
 
 22b. **The more specific automation wins on the same trigger** (polaris 18) — Two enabled
@@ -408,6 +413,67 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    `stopSchedulers` on leadership, and a tick still running when the next is due is skipped,
    never overlapped. A web-only or standby node never evaluates, delivers or escalates.
    → [narrative-22.md#rule-22i](narrative-22.md#rule-22i)
+
+22j. **Quiet time withholds the send, never the alert — and what it withheld is reported when it
+   ends** (polaris 92, 44, 120) — A quiet-time policy (`utils/quietTime.ts →
+   quietTimeConfigSchema`: ≤ 8 recurrence windows, per-severity `held` kinds, `summaryAt`,
+   `summaryChannelId`, `recurrenceThreshold`, recipient exceptions; `alertKinds` only on a
+   global schedule) lives on a global `QuietTimeSchedule` or on `NotificationRule.quietTime`;
+   an automation with its own — or with `{ignoreGlobal: true}` — is exempt from every global
+   schedule. `quietTimeHoldService → resolveQuietHold()` is the one decision, asked with the
+   kind of send (`fire` | `reminder` | `escalation` | `escalationReminder`) by
+   `automationActionService → executeActions()` and `notificationEscalationService`. A held
+   fire writes its notify rows `status: "held"` and stamps `quietHeldAt` / `quietSource`; API
+   calls and the Event always run; a held tier or reminder does not move `escalationState`
+   (one `notification.reminders_paused` Event per hold). With recipient exceptions the send is
+   SPLIT per address: live rows for the excepted, held / `deferred` rows for the rest.
+   `quietTimeSummaryService` (leader-only, 22(i)) ends the silence with one email per reader,
+   cut to the alerts their held rows named, stamps `quietSummarizedAt` (escalation clocks
+   restart from it) and releases the newest deferred copy. Held / deferred / superseded rows
+   never count as sent. Charon divergence: summaries route to users, roles and addresses only
+   (no regions, tags or contacts); scope matches endpoint facts.
+   → [narrative-22.md#rule-22j](narrative-22.md#rule-22j)
+22k. **Maintenance pauses alerting about an endpoint, and nothing else** (polaris 80) — An
+   endpoint is in maintenance while it has an open `AssetMaintenanceWindow` (`endedAt` null),
+   opened and closed only by `maintenanceScheduleService → reconcileMaintenance()` (the
+   leader-only 30-s `maintenanceScheduler` job, plus inline after every schedule / hold
+   change) from `MaintenanceSchedule`s (explicit endpoints ∪ criteria, never `status`) and
+   self-expiring `MaintenanceHold`s that `agentDeployService` takes around an upgrade,
+   reinstall or uninstall. In a window: nothing new fires (`isSuppressedForNotifications`,
+   and the event tail drops an Event stamped inside a window even after it closed); a live
+   DOWN alert (offline / not online / minutes since seen) is retired with `clearedBy
+   system:maintenance`; every other live alert freezes and may only recover, on evidence the
+   agent reported after the window opened; escalation pauses. A window never changes
+   `Endpoint.status`, tags, posture, reconcile, Fortinet writes or host enforcement. A revoked
+   endpoint is never in maintenance: its windows close `revoked` and its holds are dropped.
+   Write-level `maintenanceManagement` reaches only schedules the caller created over
+   endpoints it enrolled; only fullwrite saves criteria. Every enter / exit writes
+   `maintenance.entered` / `maintenance.exited`.
+   → [narrative-22.md#rule-22k](narrative-22.md#rule-22k)
+22l. **The address book routes alerts to manual contacts; ownership is per row** (polaris
+   43(c)) — a `Contact` is an operator-entered address (`origin` `manual`; no directory sync or
+   adopt in Charon), optionally responsible for endpoints through `assetCondition` (the
+   automations scope vocabulary) ∪ `assetIds`. A notify action's `recipientAssetContacts`
+   reaches the contacts responsible for the TRIGGERING endpoint, email only (push targets
+   accounts, a contact is an address). Resolution happens at fire time with no fleet scan: the
+   filter-carrying contacts are cached 30 s and the one endpoint is loaded only when a contact
+   carries a condition. The all-endpoints marker is written only from the explicit
+   All-devices flag; an empty tree means "no filter". `contacts` read browses, write edits the
+   rows `createdBy` the caller, fullwrite anyone's — the UI mirrors the gate. Contact events
+   carry no details payload. Region and tag recipients are not ported.
+   → [narrative-22.md#rule-22l](narrative-22.md#rule-22l)
+22m. **Acknowledging or clearing an alert reaches only the endpoints you brought in, below Full
+   Read-Write** (polaris 141(e), owner half) — `alerts` fullwrite reaches every alert. At
+   `alerts` write (and for clear, `alertClear` write too) a caller reaches an alert whose
+   endpoint — the lead `assetId`, or any grouped member (rule 22(e)) — they enrolled: brought
+   in by their invitation code or agent deployment (`conflictService → ownedEndpointWhere()`,
+   the rule 22(h) "mine"). An alert naming no endpoint is Full Read-Write only; an API token
+   owns nothing. `notificationService → alertScopeFlags()` judges a batch in two reads, and
+   `assertAlertsInScope()` checks EVERY id before any write, so one out-of-scope alert refuses
+   the whole selection (403). `GET /alerts` rows carry `canAcknowledge` / `canClear` for the
+   caller. Polaris's tag half (records carrying the caller's tags) is not carried: Charon
+   accounts carry no tags. Reads are not scoped.
+   → [narrative-22.md#rule-22m](narrative-22.md#rule-22m)
 
 23. **An install may require every enforcement-mode change to email someone, and name who
    always hears — and the policy never changes what is written** (polaris 217) — one Setting

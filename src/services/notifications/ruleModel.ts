@@ -28,7 +28,7 @@ const HOLD_LOOKBACK_CAP_MS = 6 * 60 * 60 * 1000;
 /**
  * A COUNT window needs its readings to have HAPPENED, and a lossy device
  * produces them slower than the cadence suggests — the whole point of counting
- * measurements instead of minutes (business rule 66). The groups are DISJOINT,
+ * measurements instead of minutes (rule 22(c) (polaris 66)). The groups are DISJOINT,
  * so a hold of M groups needs groupSize x M readings behind it — the PRODUCT of
  * the two counts, not their sum — which is `windowSec` (the group's wall-clock
  * mirror) times the hold. Then doubled.
@@ -41,8 +41,8 @@ const HOLD_LOOKBACK_CAP_MS = 6 * 60 * 60 * 1000;
  * READING rather than as an average of whatever it happened to find — and that
  * is the right answer twice over: the operator asked for the last N responses
  * and there are not N of them, and a device at that loss rate is a packet-loss
- * and down-detection problem which those metrics already own (business rule 29,
- * business rule 36).
+ * and down-detection problem which those metrics already own (polaris business rule 29,
+ * polaris business rule 36).
  *
  * A rule that states counts but NO wall-clock mirror gets the full cap. Only an
  * API-authored rule can be in that state — the builder always writes the mirror
@@ -115,9 +115,9 @@ export function withRecoveryLookback<T extends Trigger>(trigger: T, reset: Reset
 }
 
 /**
- * Business rule 178: the span a TIME-windowed aggregate covers — the window
+ * Polaris business rule 178: the span a TIME-windowed aggregate covers — the window
  * the rule states. 0 when the rule has none: `latest`, a window counted in
- * readings (rule 66), or no `windowSec`.
+ * readings (rule 22(c) (polaris 66)), or no `windowSec`.
  *
  * Until 2026-11-13 the aggregate covered the whole FETCH, which is floored at
  * DEFAULT_LOOKBACK_MS (15 min): "average CPU over 5 minutes" — the High CPU,
@@ -132,7 +132,7 @@ export function timeWindowMs(trigger: LookbackTrigger): number {
 
 /**
  * The oldest sample a time-windowed aggregate may include: the window the
- * rule states (rule 178); else the fire side's window when a reset widened
+ * rule states (polaris rule 178); else the fire side's window when a reset widened
  * the fetch past it; else no bound — everything fetched IS the window.
  */
 export function aggregateSinceMs(trigger: LookbackTrigger, nowMs: number): number {
@@ -143,7 +143,7 @@ export function aggregateSinceMs(trigger: LookbackTrigger, nowMs: number): numbe
 }
 
 /**
- * Rule 178: when the stated window holds no reading — a window shorter than
+ * Polaris rule 178: when the stated window holds no reading — a window shorter than
  * the device's polling interval — the newest reading stands in for it, if it
  * is no older than the fire side's lookback (the span the aggregate used to
  * cover, so nothing older than before is ever read). -Infinity when the rule
@@ -154,7 +154,7 @@ export function aggregateFallbackSinceMs(trigger: LookbackTrigger, nowMs: number
 }
 
 // probeLossPct is a windowed RATIO, so its window is the measurement rather than
-// a lookback (business rule 29). The resolution (configured window floored at 5
+// a lookback (polaris business rule 29). The resolution (configured window floored at 5
 // min, defaulted to 15) lives in notificationTypes as `probeLossWindowSec`,
 // SHARED with the alert-email loss chart so the chart's window can never
 // disagree with the window the alert was measured over.
@@ -186,8 +186,12 @@ export interface DbRule {
   /** Re-send while unhandled; null = never repeats. Read by ruleWantsContext —
    *  a repeat-only rule still needs its templateCtx snapshot. */
   repeat: RepeatConfig | null;
+  /** The automation's own quiet time (rule 22(j), polaris 92), as stored. Read by
+   *  followUpPolicy for the "paused …" clause of the reminder sentence.
+   *  Optional so a rule built without it reads as "no quiet time of its own". */
+  quietTime?: unknown;
   /** Consolidate this rule's per-component alerts into one alert per device
-   *  (business rule 75). Never read directly — go through `ruleGroupsByAsset`,
+   *  (rule 22(e) (polaris 75)). Never read directly — go through `ruleGroupsByAsset`,
    *  which also checks the trigger actually reports per component. */
   groupByAsset: boolean;
   /** The AlertGroup this rule delivers through, or null. Membership implies
@@ -199,7 +203,7 @@ export interface DbRule {
   alertGroupFoldBy?: string | null;
   /** That group's name — what a whole-group alert is named for. */
   alertGroupName?: string | null;
-  /** Business rule 193: the group's percent threshold, already resolved by
+  /** Rule 22(e) (polaris 193): the group's percent threshold, already resolved by
    *  `effectiveMinFailingPercent` (null = off, and always null on a per-device
    *  fold or a disabled group). Gates only the opening of a multi-device alert. */
   alertGroupMinPercent?: number | null;
@@ -225,6 +229,10 @@ export interface ScopeAssetRow extends ScopeAsset {
   hostEnforcementMode?: string | null;
   /** hostEnforcementReport.status — what the agent last said its host firewall is doing. */
   hostEnforcementStatus?: string | null;
+  /** Rule 22(k): the endpoint has an open maintenance window (alerting paused). */
+  inMaintenance?: boolean;
+  /** Earliest open maintenance window's start (null when not in maintenance). */
+  maintenanceSince?: Date | null;
 }
 
 /** A single evaluated reading for a (asset, dimension). */

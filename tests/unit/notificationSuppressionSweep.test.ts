@@ -3,13 +3,16 @@
  *
  * clearSuppressedAlerts — Charon's adaptation of polaris's suppression sweep
  * (polaris business rule 16). Polaris retired alerts on devices dark behind a
- * DOWN parent and froze them through maintenance windows; Charon has neither
- * dependencies nor maintenance. What it does have is an endpoint that stops
- * being something an alert can be about — revoked or deleted — so the sweep
- * soft-clears those alerts, releases their state rows (the debounce is
- * re-earned if the endpoint ever comes back) and leaves alerts on live
+ * DOWN parent; Charon has no dependencies. What it does have is an endpoint
+ * that stops being something an alert can be about — revoked or deleted — so
+ * the sweep soft-clears those alerts, releases their state rows (the debounce
+ * is re-earned if the endpoint ever comes back) and leaves alerts on live
  * endpoints alone. Same handoff contract as polaris: no reset actions run, and
  * one summary Event per sweep.
+ *
+ * Ahead of that, the maintenance half (business rule 22(k)): an endpoint with
+ * an open maintenance window has its DOWN alerts retired (being down is the
+ * plan) and every other alert left alone — those freeze in the engine.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -38,6 +41,8 @@ beforeEach(() => {
   stubbed(prisma.endpoint.findMany).mockResolvedValue([]);
   stubbed(prisma.notification.updateMany).mockResolvedValue({ count: 0 });
   stubbed(prisma.notificationRuleState.updateMany).mockResolvedValue({ count: 0 });
+  // No endpoint in maintenance unless a test says so.
+  stubbed(prisma.assetMaintenanceWindow.findMany).mockResolvedValue([]);
 });
 
 describe("clearSuppressedAlerts", () => {
@@ -101,5 +106,29 @@ describe("clearSuppressedAlerts", () => {
     expect(ev).toMatchObject({ action: "notification.suppressed", message: "Cleared 2 alerts about revoked or deleted endpoints" });
     expect(ev.details).toMatchObject({ count: 2, reason: "endpoint_gone" });
     expect(ev.details.alerts[0]).toEqual({ id: "n1", assetId: "g1", hostname: "laptop-01.example.com", rule: "Posture non-compliant" });
+  });
+
+  it("retires only the DOWN alerts on an endpoint in maintenance, one Event each", async () => {
+    stubbed(prisma.assetMaintenanceWindow.findMany).mockResolvedValue([
+      { assetId: "m1", asset: { hostname: "laptop-01.example.test" } },
+    ]);
+    stubbed(prisma.notification.findMany)
+      .mockResolvedValueOnce([
+        { id: "d1", assetId: "m1", rule: { name: "Offline", trigger: { type: "asset_state", field: "status", operator: "==", value: "offline" } } },
+        { id: "p1", assetId: "m1", rule: { name: "Posture", trigger: { type: "asset_state", field: "postureState", operator: "==", value: "noncompliant" } } },
+      ])
+      .mockResolvedValueOnce([]);
+
+    expect(await clearSuppressedAlerts()).toBe(1);
+
+    expect(prisma.notification.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: { in: ["d1"] }, cleared: false },
+      data: expect.objectContaining({ cleared: true, clearedBy: "system:maintenance" }),
+    }));
+    expect(eventLog.logEventsBatch).toHaveBeenCalledTimes(1);
+    const evs = eventLog.logEventsBatch.mock.calls[0][0] as any[];
+    expect(evs).toHaveLength(1);
+    expect(evs[0]).toMatchObject({ action: "notification.suppressed", resourceId: "d1", details: { assetId: "m1", reason: "maintenance" } });
+    expect(h.executeActions).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-// Business rule 145 (polaris) — reset Notify actions that MATCH a trigger action, and the
+// Polaris business rule 145 — reset Notify actions that MATCH a trigger action, and the
 // escalation reset that tells only the tiers that actually sent. Ported from
 // polaris; the schema fixtures use a Charon endpoint metric (minutesSinceSeen).
 import { describe, it, expect } from "vitest";
@@ -30,7 +30,7 @@ function rule(over: Record<string, unknown> = {}) {
   } as never;
 }
 
-describe("expandResetActions (business rule 145)", () => {
+describe("expandResetActions (polaris business rule 145)", () => {
   it("a matched reset sends what the trigger action says NOW, not the stored snapshot", () => {
     const r = rule({
       actions: [{ ...noc, addresses: ["noc-new@example.invalid"] }],

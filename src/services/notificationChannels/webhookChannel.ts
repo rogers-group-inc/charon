@@ -35,7 +35,7 @@ export interface WebhookPayload {
  * Slack's own formatting rules say to escape exactly those in text you did not
  * write. Without it a hostname or event message containing `<!channel>`,
  * `<@U123>` or `<https://evil|Click here>` becomes a mass mention or a link with
- * a label of the attacker's choosing (scan finding F248; business rule 109).
+ * a label of the attacker's choosing (scan finding F248; polaris business rule 109).
  * The server-built `<url|View>` link is added AFTER escaping and stays literal.
  */
 export function escapeSlackText(s: string): string {
@@ -92,13 +92,13 @@ export async function sendWebhook(rawUrl: string, kind: WebhookKind, payload: We
     throw new AppError(400, `Invalid webhook URL: ${rawUrl}`);
   }
   assertOutboundHostAllowed(host); // throws BLOCKED_HOST for internal/metadata ranges
-  await resolveAllowedHost(host); // ...and for a name that resolves into one (rule 110)
+  await resolveAllowedHost(host); // ...and for a name that resolves into one (polaris rule 110)
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
     // guardedFetch: the address is checked again on the connection itself
-    // (rule 110, re-scan F82) — the lookup above is only the early, readable refusal.
+    // (polaris rule 110, re-scan F82) — the lookup above is only the early, readable refusal.
     const res = await guardedFetch(rawUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

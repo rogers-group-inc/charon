@@ -1,7 +1,7 @@
 /**
  * tests/unit/webPushChannel.test.ts — browser / PWA Web Push delivery
  * (CQ-T010). The `web-push` library and netGuard are mocked at the module
- * boundary; the real endpoint guard (rule 110) is pinned by
+ * boundary; the real endpoint guard (polaris rule 110) is pinned by
  * ssrfOutboundCallers.test.ts.
  */
 

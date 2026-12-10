@@ -67,7 +67,7 @@ export async function sendWebPush(vapid: VapidConfig, target: WebPushTarget, pay
   const subject = vapid.subject && /^(mailto:|https:)/.test(vapid.subject) ? vapid.subject : "mailto:charon@localhost";
   webpush.setVapidDetails(subject, vapid.publicKey, vapid.privateKey);
   // The endpoint is a URL a signed-in user chose; refuse one that points at this host
-  // or a metadata address, by literal or by what its name resolves to (rule 110).
+  // or a metadata address, by literal or by what its name resolves to (polaris rule 110).
   try {
     await resolveAllowedHost(new URL(target.endpoint).hostname);
   } catch (err: any) {

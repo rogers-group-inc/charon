@@ -1,6 +1,6 @@
 ---
 name: charon-business-rules
-description: "The numbered Charon business rules — each invariant and the incident that forced it. Load BEFORE changing any behavior around Fortinet writes and the charon-* ownership namespace, outbound SSH / TLS trust-on-first-use pins (SshHostKey, TlsCertPin) and a stored secret following its destination, agent push deployment (install scripts, the enrollment preseed, installer SHA-256), the dry-run / enforce toggle (EnforcementMode), at-rest secrets and their masking, bearer / API-token / invitation-code hashing, CHARON_DATA_KEY, agent trust (leaf-cert pin, dual-pin rotation, bearer revocation), leader election and which schedulers run where, API-token role binding, HA node enrollment, Credentials-tab secrets, process roles and roleConfig() flags, anything that needs root on the Charon host (restart of charon.target, nginx apply, sudoers, polkit, NoNewPrivileges, the charon-*.path host-action units), which theme an account paints with (the Themes dialog, User.themePreference, the ui.defaultTheme default theme), automations and alerts (the notification engine ported from Polaris: scope, holds, carve-outs, grouped alerts, recipient preference, delivery-channel and api_call header secrets, My / All conflicts, the engine / delivery / escalation jobs), the enforcement-change notification policy (require an email for every enforcement-mode change, the always-notify list, the mode-change dialogs' Email notifications box), or anything that could put secrets, hostnames or real data into this public repo; whenever code, a commit or a doc cites 'business rule N' / 'rule N' / 'rule Na'; and when asked to add or retire a rule, or which rule number is free next."
+description: "The numbered Charon business rules — each invariant and the incident that forced it. Load BEFORE changing any behavior around Fortinet writes and the charon-* ownership namespace, outbound SSH / TLS trust-on-first-use pins (SshHostKey, TlsCertPin) and a stored secret following its destination, agent push deployment (install scripts, the enrollment preseed, installer SHA-256), the dry-run / enforce toggle (EnforcementMode), at-rest secrets and their masking, bearer / API-token / invitation-code hashing, CHARON_DATA_KEY, agent trust (leaf-cert pin, dual-pin rotation, bearer revocation), leader election and which schedulers run where, API-token role binding, HA node enrollment, Credentials-tab secrets, process roles and roleConfig() flags, anything that needs root on the Charon host (restart of charon.target, nginx apply, sudoers, polkit, NoNewPrivileges, the charon-*.path host-action units), which theme an account paints with (the Themes dialog, User.themePreference, the ui.defaultTheme default theme), automations and alerts (the notification engine ported from Polaris: scope, holds, carve-outs, grouped alerts, recipient preference, delivery-channel and api_call header secrets, My / All conflicts, quiet time and its summaries, endpoint maintenance schedules and holds, the address book and contacts, who may acknowledge or clear an alert, the baseline automations, the engine / delivery / escalation jobs), the enforcement-change notification policy (require an email for every enforcement-mode change, the always-notify list, the mode-change dialogs' Email notifications box), or anything that could put secrets, hostnames or real data into this public repo; whenever code, a commit or a doc cites 'business rule N' / 'rule N' / 'rule Na'; and when asked to add or retire a rule, or which rule number is free next."
 user-invocable: false
 ---
 
@@ -56,7 +56,7 @@ rule from 8 on has a narrative file.
 | add a fixture, seed, migration, test data, example config | 7 |
 | need root on the Charon host (restart, nginx, any system file or unit), add a sudoers / polkit rule, or loosen a unit's hardening | 18 |
 | touch which theme an account paints with — the Themes dialog, the sidebar theme banner, `User.themePreference`, `/me/theme`, the Default Theme card (`ui.defaultTheme`), the plain `default-dark` / `default-light` pair, a custom theme's colours | 21 |
-| change an automation, the notification engine, alert groups, recipients, a delivery channel, the alert / conflict counts, or port another piece of Polaris's alerting | 22, 22a–22i, 3, 5 |
+| change an automation, the notification engine, alert groups, recipients, a delivery channel, the alert / conflict counts, quiet time, endpoint maintenance, the address book, who may acknowledge an alert, or port another piece of Polaris's alerting | 22, 22a–22m, 3, 5 |
 | change an enforcement-mode switch (integration dry-run / enforce, endpoint monitor / enforce), its dialog, or who is emailed about it | 23, 1, 2, 17 |
 
 ## Add or retire a rule
@@ -93,7 +93,7 @@ rule from 8 on has a narrative file.
   [references/narrative-19.md](references/narrative-19.md) (rule 19),
   [references/narrative-20.md](references/narrative-20.md) (rule 20),
   [references/narrative-21.md](references/narrative-21.md) (rule 21),
-  [references/narrative-22.md](references/narrative-22.md) (rule 22 and 22a–22i),
+  [references/narrative-22.md](references/narrative-22.md) (rule 22 and 22a–22m),
   [references/narrative-23.md](references/narrative-23.md) (rule 23).
 
 ## Index
@@ -125,8 +125,8 @@ rule from 8 on has a narrative file.
 | 19 | A first-time sign-in with no group mapping gets no access (built-in protected `Restricted`, empty matrix; never a wider fallback; the dashboard says to contact an administrator) | invariants | narrative-19 |
 | 20 | A browser is its own cookie; with the gate on only a registered browser of the account sees anything (thumbprint + Endpoint; one 403 `device_not_registered`, bearers never gated, no `req.secure` requirement; approvers are a list; settings `.env`-locked; self-approval off by default) | invariants | narrative-20 |
 | 21 | An account's theme is the account's, and the install picks the default (Default dark/light, Erdtree band, or Custom grounds + text inline on `<html>`; own → `ui.defaultTheme` → none; the dialog previews live, only Save writes; band steps saved unaudited; plain ids only via a preference) | invariants | narrative-21 |
-| 22 | Automations and alerts are Polaris's engine, read off Charon's endpoints (`assetId` = `Endpoint.id`; cited in code as 22(a)…22(i) for the clauses) | invariants | narrative-22 |
-| 22a | An automation alerts only about an endpoint that can still trigger (revoked = out of scope; polaris 37) | invariants | narrative-22 |
+| 22 | Automations and alerts are Polaris's engine, read off Charon's endpoints (`assetId` = `Endpoint.id`; cited in code as 22(a)…22(m) for the clauses) | invariants | narrative-22 |
+| 22a | An automation alerts only about an endpoint that can still trigger (revoked or in a maintenance window = out of scope; polaris 37) | invariants | narrative-22 |
 | 22b | The more specific automation wins on the same trigger (carve-out; polaris 18) | invariants | narrative-22 |
 | 22c | A hold counts readings, and a reading is one engine tick (polaris 19, 66) | invariants | narrative-22 |
 | 22d | The record of a sent alert email never raises or resets an automation (`notification.email_sent`; polaris 106) | invariants | narrative-22 |
@@ -135,6 +135,10 @@ rule from 8 on has a narrative file.
 | 22g | Delivery secrets are sealed, masked and follow their destination (channel config, api_call headers; polaris 114(h), Charon 3, 11a) | invariants | narrative-22 |
 | 22h | "My conflicts" is a view preference on the account (`User.conflictScope`; badge and dot count by it; a bearer counts all; polaris 141(g)) | invariants | narrative-22 |
 | 22i | The engine, delivery drain and escalation sweep run once, on the leader, never overlapped (Charon 5) | invariants | narrative-22 |
+| 22j | Quiet time withholds the send, never the alert; held sends are summarised when it ends (polaris 92, 44, 120) | invariants | narrative-22 |
+| 22k | Maintenance pauses alerting about an endpoint, and nothing else: no fire in a window, down alerts retired, others frozen; holds around agent upgrade / reinstall / uninstall; write = own schedules (polaris 80) | invariants | narrative-22 |
+| 22l | The address book routes alerts to manual contacts responsible for the triggering endpoint, resolved at fire time with no fleet scan; writes owner-only below `contacts` fullwrite (polaris 43(c)) | invariants | narrative-22 |
+| 22m | Acknowledging or clearing an alert reaches only the endpoints you brought in, below Full Read-Write (owner half of polaris 141(e); no tag half) | invariants | narrative-22 |
 | 23 | An install may require every enforcement-mode change to email someone, and name who always hears — and the policy never changes what is written (`operationNotifyPolicy`; refusal before the write; polaris 217) | invariants | narrative-23 |
 
 Related: `charon-change-impact` (where each rule is enforced in code),

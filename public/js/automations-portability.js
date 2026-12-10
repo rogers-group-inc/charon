@@ -244,7 +244,7 @@
       try { host = new URL(action.url).host; } catch (_e) { /* keep the raw string */ }
       deps.add("apiEndpoint", host, label);
     } else if (action.type === "reboot") {
-      // Stripped like every other acting action (business rule 115(c)): an
+      // Stripped like every other acting action (polaris business rule 115(c)): an
       // imported automation never reboots anything until someone holding
       // assets:write adds the action back. Named so the importer knows.
       deps.add("rebootAction", action.when === "now" ? "reboot right away" : "reboot at " + (action.at || "02:00"), label);
@@ -271,7 +271,7 @@
   /** Every action is delivery wiring this install may not have, so none is
    *  exported — each is named as a dependency instead. The retired `event`
    *  action is dropped silently: the engine writes the audit Event itself
-   *  (business rule 146), so an imported automation still logs every fire. */
+   *  (polaris business rule 146), so an imported automation still logs every fire. */
   function portableActions(actions, label, cat, deps) {
     (Array.isArray(actions) ? actions : []).forEach(function (a, i) {
       var l = label + " " + (i + 1);
@@ -451,6 +451,24 @@
     if (Array.isArray(src.resetActions) && src.resetActions.length) {
       var ra = portableActions(src.resetActions, "Reset action", cat, deps);
       if (ra.length) out.resetActions = ra;
+    }
+
+    // The automation's own quiet time (rule 22(j) (polaris 92)) travels: its windows,
+    // severities, summary time and recurrence threshold are policy, like the
+    // trigger. The summary CHANNEL is delivery wiring and is dropped — the
+    // importing install falls back to its own email channel.
+    if (isPlainObject(src.quietTime) && Array.isArray(src.quietTime.windows) && src.quietTime.windows.length) {
+      var qt = { windows: clone(src.quietTime.windows) };
+      if (src.quietTime.holds === "followUps") qt.holds = "followUps";
+      if (isPlainObject(src.quietTime.held)) qt.held = clone(src.quietTime.held);
+      if (Array.isArray(src.quietTime.severities) && src.quietTime.severities.length) qt.severities = src.quietTime.severities.slice();
+      if (src.quietTime.summaryAt) qt.summaryAt = src.quietTime.summaryAt;
+      if (src.quietTime.recurrenceThreshold != null) qt.recurrenceThreshold = src.quietTime.recurrenceThreshold;
+      out.quietTime = qt;
+    } else if (isPlainObject(src.quietTime) && src.quietTime.ignoreGlobal === true) {
+      // "Ignore Global Quiet Time" is policy too — an exported critical
+      // automation must stay exempt on the install that imports it.
+      out.quietTime = { ignoreGlobal: true };
     }
 
     // Rule-level escalation and emailComposition are pure delivery wiring.
@@ -674,7 +692,7 @@
     "targets", "clearBehavior", "clearAfterSec", // legacy mirror — see above
     "id", "createdAt", "updatedAt", "createdBy", // server-owned
     "devicesSummary", "triggerSummary", "resetSummary", "actionsSummary", "triggerType", // list-render extras
-    "brokenReferences", // server-computed (business rule 177), never stored
+    "brokenReferences", // server-computed (polaris business rule 177), never stored
   ];
 
   function forCodeView(body) {

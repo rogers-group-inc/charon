@@ -275,7 +275,8 @@ export async function previewRule(rawInput: PreviewRuleInput): Promise<PreviewRe
   let readings: Reading[];
 
   if (!trigger) {
-    // Device-list preview: endpoints that CAN trigger (not revoked) are what
+    // Device-list preview: endpoints that CAN trigger (not revoked, not in a
+    // maintenance window — rule 22(k)) are what
     // the operator is choosing between, so they're what the list and the
     // count report. The revoked remainder is stated rather than hidden — the
     // filter still selects those endpoints, they just can't trigger anything
@@ -328,7 +329,7 @@ export async function previewRule(rawInput: PreviewRuleInput): Promise<PreviewRe
   } else {
     // Event / change drafts have nothing to evaluate against current data —
     // they fire on new audit events. What they DO have, once the operator
-    // narrows them (business rule 46), is a device filter with a definite
+    // narrows them (polaris business rule 46), is a device filter with a definite
     // membership right now, and that is the half the Devices step is asking
     // about. So: list it, and say plainly that the list is who it would fire
     // ABOUT rather than who is currently triggering it.

@@ -80,7 +80,7 @@ export interface TestDeliveryResult {
   skipped: SkippedAction[];
   /** Whether the delivered message could carry a working Acknowledge button.
    *  No longer a COUNT: the link is one URL per alert rather than a token per
-   *  recipient (business rule 25), so the only question left is whether this
+   *  recipient (polaris business rule 25), so the only question left is whether this
    *  install has a public URL to build it from. */
   ackLinks: { enabled: boolean; reason?: string };
   timedOut?: boolean;

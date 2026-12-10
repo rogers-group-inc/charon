@@ -1,6 +1,6 @@
 /**
  * src/services/notifications/alertLifecycle.ts — the alert lifecycle (ported from Polaris, business rule 22): fire, reset
- * and recover; grouped alerts (business rule 75) — folding members into one alert per
+ * and recover; grouped alerts (rule 22(e) (polaris 75)) — folding members into one alert per
  * device / automation / whole group, membership snapshots, the first-send hold and the pending
  * sends; band transitions; releasing a member.
  */
@@ -20,7 +20,7 @@ import { type CompositeFireInfo, readingContextParts, applyFollowUpPolicy, rende
 import { enqueueAlertActions, groupOwnersOf, groupOwnerOf, ownerActions } from "./alertActions.js";
 import { CLEARED_RUNS, metSinceJson, tierForSeverity, bandNotifyOf, severityLevel } from "./severityBands.js";
 
-// ─── Grouped alerts (business rule 75) ──────────────────────────────────────
+// ─── Grouped alerts (rule 22(e) (polaris 75)) ──────────────────────────────────────
 //
 // One alert may name many parts of one device, and it ends only when the last
 // of them does. A CONTRIBUTION is (automation, component) on an asset.
@@ -135,7 +135,7 @@ export class TickAlertIndex {
     this.byKey.set(groupKey, notificationId);
   }
 
-  // ── Business rule 193: a group's percent threshold ─────────────────────────
+  // ── Rule 22(e) (polaris 193): a group's percent threshold ─────────────────────────
   //
   // Per groupKey, the devices any member automation got a reading from in that
   // fold this tick (the denominator), and the buckets that would have OPENED an
@@ -170,7 +170,7 @@ export class TickAlertIndex {
       const g = await prisma.alertGroup.findUnique({ where: { id: alertGroupId }, select: { scope: true } });
       const scope = (g?.scope ?? null) as RuleScope | null;
       if (scope && !scopeIsUnconstrained(scope)) {
-        // NOT monitoredOnly: the trigger gate (business rule 37) has already
+        // NOT monitoredOnly: the trigger gate (rule 22(a) (polaris 37)) has already
         // decided what may fire. This asks only "does the group cover it".
         governed = new Set(await loadScopeAssetIds(scope));
       }
@@ -410,7 +410,7 @@ function governedGroupKey(rule: DbRule, target: string): string {
 }
 
 /**
- * Business rule 193 — the denominator. Every device this rule got a reading
+ * Rule 22(e) (polaris 193) — the denominator. Every device this rule got a reading
  * from (devices in maintenance excluded: the caller passes only live
  * readings), placed the way its fires would be, counted under the governed
  * multi-device alert it would join. Only for a member of a group with a
@@ -434,7 +434,7 @@ export async function recordFoldReporting(
   }
 }
 
-/** Business rule 193: hold a bucket that would OPEN a governed multi-device
+/** Rule 22(e) (polaris 193): hold a bucket that would OPEN a governed multi-device
  *  alert until the tick's count is in. True when held. */
 function deferForFailingPercent(rule: DbRule, bucket: FoldBucket, tickIndex: TickAlertIndex | null): boolean {
   if (!rule.alertGroupMinPercent || !tickIndex || !bucket.governs || !bucket.span) return false;
@@ -446,7 +446,7 @@ function deferForFailingPercent(rule: DbRule, bucket: FoldBucket, tickIndex: Tic
 }
 
 /**
- * Business rule 193 — after every rule has run, open each held alert whose
+ * Rule 22(e) (polaris 193) — after every rule has run, open each held alert whose
  * fold now has at least the group's percent of its reporting devices failing.
  *
  * One below the line opens nothing and writes nothing: its contributions were
@@ -494,7 +494,7 @@ export async function flushGroupFires(
     const live = liveByAsset.get(bucket.target);
     const joined = live ? await joinGroupAlert(rule, live, bucket.fires, now, pending, bucket.span) : false;
     if (joined) continue;
-    // Business rule 193: a group with a percent threshold opens nothing yet —
+    // Rule 22(e) (polaris 193): a group with a percent threshold opens nothing yet —
     // the count is taken once every member automation has run.
     if (deferForFailingPercent(rule, bucket, tickIndex)) continue;
     await createGroupAlert(rule, bucket, now, pending, liveByAsset, tickIndex);
@@ -527,7 +527,7 @@ async function createGroupAlert(
   const scope = alertScopeOf(rule, governs);
   const groupKey = groupKeyOf(scope.scope, scope.id, target);
   // The first send waits one polling interval of the reading that opened the
-  // alert, so whatever goes down with it is in the first email (rule 75).
+  // alert, so whatever goes down with it is in the first email (rule 22(e) (polaris 75)).
   // The same interval then paces its updates (releaseDueGroupSends).
   const sendIntervalSec = await firstSendHoldSec(rule, lead.reading);
   const firstSendDueAt = new Date(now.getTime() + sendIntervalSec * 1000);
@@ -593,7 +593,7 @@ async function createGroupAlert(
   // message goes when the hold ends (releaseDueGroupSends), naming whatever
   // has joined by then.
 
-  // Every fire is on the record (business rule 146) — no action gates it.
+  // Every fire is on the record (polaris business rule 146) — no action gates it.
   {
     await logEvent({
       action: "notification.triggered",
@@ -805,7 +805,7 @@ const FIRST_SEND_HOLD_FALLBACK_SEC = 60;
 
 /**
  * How long a newly opened grouped alert holds its first send: ONE polling
- * interval of the reading that opened it (business rule 75), so another device
+ * interval of the reading that opened it (rule 22(e) (polaris 75)), so another device
  * or automation failing on the next poll joins the first email instead of
  * arriving as an update a minute later. A path check's interval is the
  * check's own; everything else is the device's stream cadence.
@@ -834,11 +834,11 @@ async function firstSendHoldSec(rule: DbRule, reading: Reading): Promise<number>
  * The group (when one governs the alert) still swaps in its own actions at the
  * drain, as for any fire.
  *
- * THEN the paced updates (business rule 75): every alert past its first send
+ * THEN the paced updates (rule 22(e) (polaris 75)): every alert past its first send
  * that has changes queued in `pendingChanges` — devices or components that
  * joined, recovered or came back — and whose `nextUpdateDueAt` has passed gets
  * ONE [UPDATED] send naming them all, and its next update moves a whole
- * interval on. A queue of recoveries alone sends nothing (rule 75(a)): it waits
+ * interval on. A queue of recoveries alone sends nothing (polaris rule 75(a)): it waits
  * for a join or a return to ride along with, or for the alert's Resolved. So however many hosts come and go, the reader gets at most one
  * email per polling interval of the reading that opened the alert.
  *
@@ -905,7 +905,7 @@ export async function releaseDueGroupSends(rulesById: Map<string, DbRule>, pendi
     });
   }
 
-  // Business rule 75(a): a member recovering is not worth an email on its own
+  // Polaris business rule 75(a): a member recovering is not worth an email on its own
   // — the reader hears about the group again when something new is wrong (a
   // join or a return) or when the LAST member recovers (the Resolved). A queue
   // holding only recoveries is left standing, unclaimed, so the next real
@@ -957,7 +957,7 @@ export async function releaseDueGroupSends(rulesById: Map<string, DbRule>, pendi
 }
 
 export async function drainPendingSends(pending: PendingSends): Promise<void> {
-  // Business rule 75: a governed alert FIRES through its group, exactly as it
+  // Rule 22(e) (polaris 75): a governed alert FIRES through its group, exactly as it
   // later escalates, reminds and resets through it. Without this the first
   // message went out on the member automation's own actions — and a member
   // with no notify action of its own (the normal shape inside a group) sent
@@ -1003,7 +1003,7 @@ export async function fire(
       return;
     }
   }
-  // GROUPED (business rule 75): buffer the contribution and let
+  // GROUPED (rule 22(e) (polaris 75)): buffer the contribution and let
   // flushGroupFires do every write once it can see all of this tick's.
   //
   // The cooldown check above stays here deliberately — it is per (rule, asset,
@@ -1064,7 +1064,7 @@ export async function fire(
     update: { state: "firing", firedAt: now, lastValue, notificationId: notif.id, conditionMetSince: null, recoveredSince: null, firingSeverity: severity, bandMetSince: metSinceJson(bandMetSince) },
   });
   await enqueueAlertActions(notif.id, actions, ctx, rule, reading);
-  // Every fire is on the record (business rule 146): the audit Event is the
+  // Every fire is on the record (polaris business rule 146): the audit Event is the
   // engine's own, as the escalation and end Events are — no action gates it.
   // (An event/change automation's alerts come from the event tail, which
   // writes none: one would feed its own trigger.)
@@ -1101,7 +1101,7 @@ export async function applyBandTransition(
   const policy = bandNotifyOf(rule);
   const tier = tierForSeverity(rule, newSeverity);
 
-  // GROUPED ALERTS (business rule 75). A band change belongs to ONE
+  // GROUPED ALERTS (rule 22(e) (polaris 75)). A band change belongs to ONE
   // contribution; the alert carries the worst of all of them. So the member
   // half below always runs, and the alert is only rewritten — and only
   // re-notified, and its escalation clock only restarted — when the GROUP's
@@ -1261,7 +1261,7 @@ export async function fireResolved(
 ): Promise<void> {
   const policy = bandNotifyOf(rule);
   if (!policy.onResolved || !st.notificationId) return;
-  // GROUPED ALERTS (business rule 75): the banded twin of recover()'s guard.
+  // GROUPED ALERTS (rule 22(e) (polaris 75)): the banded twin of recover()'s guard.
   // "Resolved" is a statement about the ALERT, and on a grouped one a middle
   // contribution recovering resolves nothing — seven ports are still faulted.
   // Guarded here rather than at the four call sites so no future one can
@@ -1318,7 +1318,7 @@ export function readingFromState(st: { assetId: string | null; dimensionKey: str
 }
 
 /**
- * The reset actions an alert's recovery actually runs (business rule 145) —
+ * The reset actions an alert's recovery actually runs (polaris business rule 145) —
  * `expandResetActions` over the owner's list, reading the alert's fired tiers
  * only when some reset action asks for an escalation reset (one indexed read,
  * once per alert, never per tick).
@@ -1344,14 +1344,14 @@ export async function fireReset(
   if (!st.notificationId) return;
   // A grouped alert that ended while still holding its first send was never
   // announced, so its reset actions — a "Resolved" email, a ticket closed —
-  // would answer something nobody was told (business rule 75).
+  // would answer something nobody was told (rule 22(e) (polaris 75)).
   if (ruleGroupsByAsset(rule) && await neverAnnounced(st.notificationId)) return;
-  // A governed alert's reset actions are its GROUP's (business rule 75), the
+  // A governed alert's reset actions are its GROUP's (rule 22(e) (polaris 75)), the
   // same answer runResetActionsForCleared gives for an operator's Clear.
   const owner = await groupOwnerOf(rule, st.notificationId);
   if (!(owner ? owner.resetActions : rule.resetActions)?.length) return;
   // Matched rows follow their trigger action live, and an escalation reset
-  // adds the tiers that sent for THIS alert (business rule 145).
+  // adds the tiers that sent for THIS alert (polaris business rule 145).
   const actions = await resetActionsToRun(owner ?? rule, st.notificationId);
   if (!actions.length) return;
   const detail = ruleWantsAssetDetail(rule) && reading.assetId ? await assetDetail(reading.assetId) : null;
@@ -1428,7 +1428,7 @@ export async function recover(
   // "condition" recovers like "auto": the reset tree (or trigger negation)
   // observed a real recovery, so clear the notification + stamp the event.
   if (rule.reset.mode === "auto" || rule.reset.mode === "condition") {
-    // GROUPED ALERTS (business rule 75). Ask FIRST whether this contribution
+    // GROUPED ALERTS (rule 22(e) (polaris 75)). Ask FIRST whether this contribution
     // was the last one, because everything below is about ending the alert —
     // and on a grouped alert a middle contribution recovering ends nothing.
     //
@@ -1541,7 +1541,7 @@ export async function clearAlertRow(st: { notificationId: string | null }, by: s
 }
 
 /**
- * Business rule 75(b): retire every live alert a DISABLED group still owns —
+ * Rule 22(e) (polaris 75(b)): retire every live alert a DISABLED group still owns —
  * soft-clear it and release its state rows — so the next evaluation re-raises
  * each contribution the member automation's own way. The same retirement the
  * group's own disable does (`alertGroupService` → `retireGroupAlerts`), no
@@ -1620,9 +1620,9 @@ async function releaseGroupMember(
       // at MAX_GROUP_MEMBERS). One indexed query, only on such an alert.
       const counts = members.some((m) => m.assetId) ? await spanCounts(rule, st.notificationId, [], st.id) : null;
       const message = regroupedMessage(rule, members, counts);
-      // Paced (business rule 75): the recovery is queued for the next update,
+      // Paced (rule 22(e) (polaris 75)): the recovery is queued for the next update,
       // and the stored context refreshed so that update names the alert as it
-      // now stands. It never sends one on its own (rule 75(a)) — only a join
+      // now stands. It never sends one on its own (polaris rule 75(a)) — only a join
       // or a return does, or the last member's Resolved. Held: the first send
       // will simply not name it.
       const paced = !firstSendHeld(row) && row.sendIntervalSec != null;

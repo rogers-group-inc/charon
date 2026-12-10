@@ -32,7 +32,7 @@ export interface InlineAttachment {
 
 /**
  * A file the reader downloads — a regular attachment, never referenced from
- * the body. Business rule 190: what an automation script sends (a certificate,
+ * the body. Polaris business rule 190: what an automation script sends (a certificate,
  * a report); the alert email itself only ever carries inline images.
  */
 export interface FileAttachment {
@@ -50,7 +50,7 @@ export interface EmailMessage {
   text: string;
   html?: string;
   attachments?: InlineAttachment[];
-  /** Regular (downloadable) attachments — business rule 190. */
+  /** Regular (downloadable) attachments — polaris business rule 190. */
   files?: FileAttachment[];
 }
 
@@ -72,7 +72,7 @@ export interface M365Config {
 
 export async function sendSmtpEmail(cfg: SmtpConfig, msg: EmailMessage): Promise<void> {
   if (!cfg.host) throw new AppError(400, "SMTP channel is missing a host");
-  // Link-local / metadata / multicast are never a mail relay (rule 110). Loopback IS
+  // Link-local / metadata / multicast are never a mail relay (polaris rule 110). Loopback IS
   // allowed: a postfix or exim relay on the Charon host is an ordinary setup.
   const allowLoopback = { allowLoopback: true };
   const pinned = await resolveAllowedHost(cfg.host, allowLoopback).catch((err: any) => {
@@ -192,7 +192,7 @@ export function buildGraphMessage(msg: EmailMessage): Record<string, unknown> {
               isInline: true,
               contentId: a.cid,
             })),
-            // Business rule 190: a file the reader downloads, with any body type.
+            // Polaris business rule 190: a file the reader downloads, with any body type.
             ...(msg.files ?? []).map((f) => ({
               "@odata.type": "#microsoft.graph.fileAttachment",
               name: f.filename,

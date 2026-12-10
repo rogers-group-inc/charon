@@ -35,6 +35,7 @@ import { resolve as resolvePath } from "node:path";
 import { prisma } from "../db.js";
 import { AppError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
+import { openMaintenanceHolds, releaseMaintenanceHold, type MaintenanceHoldKind } from "./maintenanceScheduleService.js";
 import { truncate } from "../utils/text.js";
 import { AGENT_DIST_DIR } from "../utils/paths.js";
 import { normalizeAgentServerUrl } from "../utils/agentServerUrl.js";
@@ -359,6 +360,24 @@ export async function getDeployment(id: string) {
   return row;
 }
 
+// ─── Maintenance holds (rule 22(k)) ─────────────────────────────────────────
+// An upgrade, reinstall or uninstall stops the agent service on purpose, so its
+// endpoint is held in maintenance for the operation: alerting about the
+// downtime the operator asked for is silenced. Best-effort — a hold that could
+// not be taken is never a reason not to run the operation.
+
+async function holdEndpoints(endpointIds: Array<string | null>, kind: MaintenanceHoldKind, actor: string): Promise<void> {
+  const ids = endpointIds.filter((x): x is string => !!x);
+  if (ids.length === 0) return;
+  await openMaintenanceHolds({ assetIds: ids, kind, actor }).catch((err) =>
+    logger.warn({ err: err?.message, kind }, "maintenance hold could not be taken (operation continues)"));
+}
+
+async function releaseHold(endpointId: string | null, kind: MaintenanceHoldKind): Promise<void> {
+  if (!endpointId) return;
+  await releaseMaintenanceHold({ assetId: endpointId, kind }).catch(() => {});
+}
+
 // ─── Install ────────────────────────────────────────────────────────────────
 
 /** Re-run the install of a failed / uninstalled / active deployment (reinstall), optionally with another credential. */
@@ -377,6 +396,8 @@ export async function retryDeployment(id: string, actor: string, credentialId?: 
     await prisma.agentDeployment.update({ where: { id }, data: { credentialId } });
   }
   await prisma.agentDeployment.update({ where: { id }, data: { status: "pending", lastError: null } });
+  // Reinstalling over a working agent stops it; a retry of a failed install has no agent to hold.
+  if (row.status === "active") await holdEndpoints([row.endpointId], "agent-reinstall", actor);
   void runInstall(id, actor);
 }
 
@@ -419,6 +440,8 @@ async function runInstall(id: string, actor: string): Promise<void> {
     await prisma.agentDeployment.update({ where: { id }, data: { status: "enrolling" } });
     await logEvent({ action: "agent.installed", resourceType: "agent-deployment", resourceId: id, resourceName: row.host, actor, message: `Charon Agent ${version} installed on ${row.host} — awaiting enrollment`, details: { binary: file.filename, arch: facts.arch } });
   } catch (err: any) {
+    // Dropped BEFORE the failure Event, so a dead agent still alerts (rule 22(k)).
+    await releaseHold(row.endpointId, "agent-reinstall");
     await fail(id, row.host, "failed", "agent.install_failed", err, actor);
   }
 }
@@ -472,6 +495,8 @@ export async function startUpgrade(id: string, actor: string, credentialId?: str
     await prisma.agentDeployment.update({ where: { id }, data: { credentialId } });
   }
   await prisma.agentDeployment.update({ where: { id }, data: { status: "upgrading", lastError: null } });
+  // Released when the upgraded agent reattaches (agentsWs), or on failure below.
+  await holdEndpoints([row.endpointId], "agent-upgrade", actor);
   void runUpgrade(id, actor);
 }
 
@@ -496,6 +521,8 @@ async function runUpgrade(id: string, actor: string): Promise<void> {
     await prisma.agentDeployment.update({ where: { id }, data: { status: "active", installerFilename: file.filename, agentVersion: version, lastAttemptAt: new Date() } });
     await logEvent({ action: "agent.upgraded", resourceType: "agent-deployment", resourceId: id, resourceName: row.host, actor, message: `Charon Agent on ${row.host} upgraded to ${version}` });
   } catch (err: any) {
+    // Dropped BEFORE the failure Event, so a dead agent still alerts (rule 22(k)).
+    await releaseHold(row.endpointId, "agent-upgrade");
     await fail(id, row.host, "upgrade_failed", "agent.upgrade_failed", err, actor);
   }
 }
@@ -504,10 +531,13 @@ async function runUpgrade(id: string, actor: string): Promise<void> {
 export async function upgradeAllOutdated(actor: string): Promise<{ started: number; current: number; targetVersion: string }> {
   const manifest = getManifest();
   if (!manifest) throw new AppError(409, "No agent binaries have been built — build the agent under Integrations → Agents first");
-  const rows = await prisma.agentDeployment.findMany({ where: { status: { in: [...UPGRADEABLE_STATUSES] } }, select: { id: true, agentVersion: true } });
-  const outdated = rows.filter((r) => r.agentVersion !== manifest.version).map((r) => r.id);
+  const rows = await prisma.agentDeployment.findMany({ where: { status: { in: [...UPGRADEABLE_STATUSES] } }, select: { id: true, agentVersion: true, endpointId: true } });
+  const outdatedRows = rows.filter((r) => r.agentVersion !== manifest.version);
+  const outdated = outdatedRows.map((r) => r.id);
   if (outdated.length) {
     await prisma.agentDeployment.updateMany({ where: { id: { in: outdated } }, data: { status: "upgrading", lastError: null } });
+    // One batched hold for the whole set (one reconcile), not one per agent.
+    await holdEndpoints(outdatedRows.map((r) => r.endpointId), "agent-upgrade", actor);
   }
   await logEvent({ action: "agent.upgrade_all", resourceType: "agent-deployment", actor, message: `Upgrade-all to ${manifest.version}: ${outdated.length} agent(s) started` });
   void runPool(outdated, (id) => runUpgrade(id, actor));
@@ -523,6 +553,7 @@ export async function startUninstall(id: string, actor: string): Promise<void> {
     throw new AppError(409, `The deployment is ${row.status} — wait for it to finish`);
   }
   await prisma.agentDeployment.update({ where: { id }, data: { status: "uninstalling", lastError: null } });
+  await holdEndpoints([row.endpointId], "agent-uninstall", actor);
   void runUninstall(id, actor);
 }
 
@@ -544,7 +575,9 @@ async function runUninstall(id: string, actor: string): Promise<void> {
     if (row.invitationCodeId) await prisma.invitationCode.updateMany({ where: { id: row.invitationCodeId, revokedAt: null }, data: { revokedAt: new Date() } });
     await prisma.agentDeployment.update({ where: { id }, data: { status: "uninstalled", lastAttemptAt: new Date() } });
     await logEvent({ action: "agent.uninstalled", resourceType: "agent-deployment", resourceId: id, resourceName: row.host, actor, message: `Charon Agent removed from ${row.host}${row.endpointId ? " and its bearer revoked" : ""}` });
+    await releaseHold(row.endpointId, "agent-uninstall");
   } catch (err: any) {
+    await releaseHold(row.endpointId, "agent-uninstall");
     await fail(id, row.host, "failed", "agent.uninstall_failed", err, actor);
   }
 }

@@ -164,6 +164,19 @@ describe("previewInputSchema", () => {
   });
 });
 
+describe("rule 22(j) (polaris 92): an automation's own quiet time", () => {
+  const NIGHTLY = { version: 1, kind: "recurring", freq: "daily", startTime: "22:00", endTime: "06:00" };
+  it("keeps an explicit quietTime; none at all stays null", () => {
+    expect(ruleInputSchema.parse(body({ actions: [notify], quietTime: { ignoreGlobal: true } })).quietTime).toEqual({ ignoreGlobal: true });
+    expect(ruleInputSchema.parse(body()).quietTime).toBeNull();
+  });
+
+  it("refuses an alert-kind filter and unknown severities in an automation's own quiet time", () => {
+    expect(issues(body({ quietTime: { windows: [NIGHTLY], alertKinds: ["automation"] } })).length).toBeGreaterThan(0);
+    expect(issues(body({ quietTime: { windows: [NIGHTLY], severities: ["fatal"] } })).length).toBeGreaterThan(0);
+  });
+});
+
 describe("pure helpers", () => {
   it("normalizeReset: an unknown stored mode is manual; legacy auto carries no hysteresis keys", () => {
     expect(normalizeReset({ mode: "bogus" } as never)).toEqual({ mode: "manual" });

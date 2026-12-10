@@ -38,10 +38,10 @@ export async function enqueueAlertActions(
   rule: DbRule,
   reading: Reading,
   /** Set when this send UPDATES a grouped alert that gained a contribution
-   *  (business rule 75) rather than opening one. */
+   *  (rule 22(e) (polaris 75)) rather than opening one. */
   growth?: { growth: true; count: number; change?: string },
-  /** The AlertGroup delivering this alert, when one governs it (business rule
-   *  75). Supplies the email layout; the caller has already swapped in its
+  /** The AlertGroup delivering this alert, when one governs it (rule 22(e),
+   *  polaris 75). Supplies the email layout; the caller has already swapped in its
    *  actions. Provenance (ruleId, ruleName) stays the AUTOMATION's. */
   owner?: DeliveryOwner | null,
 ): Promise<void> {
@@ -63,7 +63,7 @@ const GROUP_OWNER_SELECT = {
 
 /**
  * The AlertGroup that DELIVERS these alerts, per alert, or nothing (business
- * rule 75: a group owns delivery, its members own detection).
+ * rule 22(e) (polaris 75): a group owns delivery, its members own detection).
  *
  * Asked of the ALERT, never of the automation: `alertGroupId` is stamped only
  * where the group governs the device, so a member firing on a device outside

@@ -45,13 +45,16 @@ Order inside `router.ts` matters:
 | 16 | `/group-mappings` | `src/api/routes/groupMappings.ts` | `users` fullwrite |
 | 17 | `/me/notification-preference` | `src/api/routes/notificationPreference.ts` | none at the mount — per route `alerts` read; the caller's own row only (rule 22f) |
 | 18 | `/automations/groups` | `src/api/routes/alertGroups.ts` | per route `automationManagement` read / write — mounted ABOVE `/automations` so the literal path is never taken for an `:id` |
+| 18a | `/automations/quiet-times` | `src/api/routes/quietTimeSchedules.ts` | per route `automationManagement` read / write — mounted ABOVE `/automations` like groups (rule 22(j)) |
 | 19 | `/automations` | `src/api/routes/notificationRules.ts` | per route `automationManagement` read / write |
 | 20 | `/delivery-channels` | `src/api/routes/notificationChannels.ts` | per route `automationManagement` read / write |
 | 21 | `/alerts` | `src/api/routes/notifications.ts` | per route `alerts` read / write; clear `alertClear` write |
-| 22 | `/push-subscriptions` | `src/api/routes/pushSubscriptions.ts` | per route `alerts` read; the caller's own subscriptions |
-| 23 | `/conflicts` | `src/api/routes/conflicts.ts` | `events` read at the mount; retry adds `enforcement` write (rule 22h) |
-| 23a | `/enforcement-notify` | `src/api/routes/enforcementNotify.ts` | none at the mount — per route `enforcement` read / fullwrite (rule 23) |
-| 24 | `/devices` | `src/api/routes/devices.ts` | none at the mount — admin-equivalent session for settings / approvers, the approver list (`requireDeviceApprover`) for the rest (rule 20(c)/(d)) |
+| 22 | `/maintenance-schedules` | `src/api/routes/maintenanceSchedules.ts` | per route `maintenanceManagement` read / write; write callers are scoped to their own schedules and endpoints (rule 22(k)) |
+| 23 | `/push-subscriptions` | `src/api/routes/pushSubscriptions.ts` | per route `alerts` read; the caller's own subscriptions |
+| 24 | `/contacts` | `src/api/routes/contacts.ts` | per route `contacts` read / write; PUT / DELETE owner-only below fullwrite; `/endpoint-search` adds `endpoints` read (rule 22(l)) |
+| 25 | `/conflicts` | `src/api/routes/conflicts.ts` | `events` read at the mount; retry adds `enforcement` write (rule 22h) |
+| 25a | `/enforcement-notify` | `src/api/routes/enforcementNotify.ts` | none at the mount — per route `enforcement` read / fullwrite (rule 23) |
+| 26 | `/devices` | `src/api/routes/devices.ts` | none at the mount — admin-equivalent session for settings / approvers, the approver list (`requireDeviceApprover`) for the rest (rule 20(c)/(d)) |
 
 The telemetry WebSocket handler lives in `src/api/routes/agentsWs.ts` (bearer in
 `Sec-WebSocket-Protocol`).

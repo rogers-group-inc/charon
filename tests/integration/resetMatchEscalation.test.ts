@@ -1,7 +1,7 @@
 /**
  * tests/integration/resetMatchEscalation.test.ts
  *
- * Business rule 145 end to end against a real database:
+ * Polaris business rule 145 end to end against a real database:
  *  - the escalation sweep records a tier's first send on the alert
  *    (escalationFired / escalationTier / escalatedAt) and writes ONE
  *    `notification.escalated` Event on it;
@@ -59,7 +59,7 @@ async function seedRule(over: Record<string, unknown>): Promise<string> {
   return r.id;
 }
 
-d("reset actions that match a trigger action (business rule 145)", () => {
+d("reset actions that match a trigger action (polaris business rule 145)", () => {
   beforeEach(async () => {
     await wipe();
     const ch = await prisma.notificationChannel.create({

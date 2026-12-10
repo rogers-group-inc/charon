@@ -13,6 +13,7 @@ import { revokeBearer } from "../../services/agentTokenService.js";
 import { issueCode, listCodes, revokeCode } from "../../services/invitationCodeService.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { logEvent } from "../../services/eventService.js";
+import { maintenanceStateFor } from "../../services/maintenanceScheduleService.js";
 import { getAlwaysAllow, setAlwaysAllow, MAX_ALWAYS_ALLOW } from "../../services/hostEnforcementService.js";
 import { changeHostEnforcementMode } from "../../services/enforcementModeNotifyService.js";
 import { notifySpecSchema } from "../../services/operationNotifyService.js";
@@ -61,6 +62,8 @@ router.get("/", async (req, res, next) => {
       where, orderBy: { lastSeenAt: "desc" },
       include: { tags: { include: { tag: true } } },
     });
+    // Rule 22(k): which rows are in a maintenance window (alerting paused) — one grouped query.
+    const inMaintenance = await maintenanceStateFor(endpoints.map((e) => e.id));
     res.json({
       endpoints: endpoints.map((e) => ({
         id: e.id, hostname: e.hostname, status: e.status, osPlatform: e.osPlatform, osVersion: e.osVersion,
@@ -69,6 +72,8 @@ router.get("/", async (req, res, next) => {
         hostEnforcementMode: e.hostEnforcementMode,
         hostEnforcementReport: e.hostEnforcementReport, hostEnforcementReportAt: e.hostEnforcementReportAt,
         tags: e.tags.map((t) => t.tag.name),
+        inMaintenance: inMaintenance.has(e.id),
+        maintenanceSince: inMaintenance.get(e.id) ?? null,
       })),
     });
   } catch (err) { next(err); }

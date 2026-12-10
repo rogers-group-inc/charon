@@ -6,12 +6,13 @@
  * create/edit opens the wizard in automations-wizard.js. Delivery tab: the
  * NotificationChannel registry. Alert Groups tab: alert-groups.js. The
  * triggered-alert LIST does not live here — alerts surface in the Events
- * page's Alerts slide-in.
+ * page's Alerts slide-in. Address Book tab (gated contacts:read, rule 22(l)):
+ * automations-address-book.js.
  *
- * Charon divergence: polaris's Scripts tab (AutomationScript registry), Address
- * Book tab (contacts), Quiet time column, Settings modal (its one tab was
- * Global Quiet Times) and down-detection removal warnings have no Charon
- * counterpart and are not carried.
+ * Charon divergence: polaris's Scripts tab (AutomationScript registry), Quiet
+ * time column, Settings modal (its one tab was Global Quiet Times) and
+ * down-detection removal warnings have no Charon counterpart and are not
+ * carried.
  */
 
 var _rulesSF = null;
@@ -36,10 +37,16 @@ var _rulesPage = 1;
   // Manage tab / action buttons — so they're (re)applied after userReady.
   var canManage = false;
   var canEditRules = false;
+  var canReadContacts = false;
+  var canEditContacts = false;
 
   function applyPermGatedUI() {
     canManage = permAtLeast("automationManagement", "read");
     canEditRules = permAtLeast("automationManagement", "write");
+    canReadContacts = permAtLeast("contacts", "read");
+    // "write" is enough to add — the ownership dimension decides which rows a
+    // caller may then edit or delete, row by row, in the list renderer.
+    canEditContacts = permAtLeast("contacts", "write");
 
     var mb = document.getElementById("auto-tab-manage-btn");
     if (mb) mb.style.display = canManage ? "" : "none";
@@ -50,6 +57,8 @@ var _rulesPage = 1;
     // as sensitive as editing one of them.
     var gb = document.getElementById("auto-tab-groups-btn");
     if (gb) gb.style.display = canManage ? "" : "none";
+    var cb = document.getElementById("auto-tab-contacts-btn");
+    if (cb) cb.style.display = canReadContacts ? "" : "none";
     var activeKey = (document.querySelector("#auto-tabs .page-tab.active") || {}).getAttribute
       ? document.querySelector("#auto-tabs .page-tab.active").getAttribute("data-tab") : "manage";
     var nr = document.getElementById("btn-new-rule");
@@ -62,12 +71,33 @@ var _rulesPage = 1;
       ac.style.display = canEditRules && activeKey === "delivery" ? "" : "none";
       if (canEditRules && !ac._wired) { ac._wired = true; ac.addEventListener("click", function () { showChannelTypePicker(); }); }
     }
+    // Automation settings (Global Quiet Times, rule 22(j) (polaris 92)): readable
+    // with the page's own key; the verbs inside it check write themselves.
+    var st = document.getElementById("btn-automation-settings");
+    if (st) {
+      st.style.display = canManage && activeKey === "manage" ? "" : "none";
+      if (canManage && !st._wired) {
+        st._wired = true;
+        st.addEventListener("click", function () {
+          if (window.PolarisAutomationSettings) window.PolarisAutomationSettings.open();
+          else showToast("The settings module did not load", "error");
+        });
+      }
+    }
     var agBtn = document.getElementById("ag-new-btn");
     if (agBtn) {
       agBtn.style.display = canEditRules && activeKey === "groups" ? "" : "none";
       if (canEditRules && !agBtn._wired) {
         agBtn._wired = true;
         agBtn.addEventListener("click", function () { window.PolarisAlertGroups.openEditor(null); });
+      }
+    }
+    var acBtn2 = document.getElementById("btn-add-contact");
+    if (acBtn2) {
+      acBtn2.style.display = canEditContacts && activeKey === "contacts" ? "" : "none";
+      if (canEditContacts && !acBtn2._wired) {
+        acBtn2._wired = true;
+        acBtn2.addEventListener("click", function () { window.PolarisAddressBook.openEditor(null); });
       }
     }
   }
@@ -95,9 +125,14 @@ var _rulesPage = 1;
       if (acBtn && canEditRules) acBtn.style.display = key === "delivery" ? "" : "none";
       var agBtn2 = document.getElementById("ag-new-btn");
       if (agBtn2 && canEditRules) agBtn2.style.display = key === "groups" ? "" : "none";
+      var acBtn3 = document.getElementById("btn-add-contact");
+      if (acBtn3 && canEditContacts) acBtn3.style.display = key === "contacts" ? "" : "none";
+      var stBtn = document.getElementById("btn-automation-settings");
+      if (stBtn && canManage) stBtn.style.display = key === "manage" ? "" : "none";
       if (key === "manage" && !_rulesSF) initRulesTab();
       if (key === "delivery") loadChannelsTab();
       if (key === "groups") window.PolarisAlertGroups.renderTab();
+      if (key === "contacts") window.PolarisAddressBook.renderTab();
     });
   });
 
@@ -106,6 +141,7 @@ var _rulesPage = 1;
     var key = active ? active.getAttribute("data-tab") : "manage";
     if (key === "delivery") loadChannelsTab();
     else if (key === "groups") window.PolarisAlertGroups.renderTab();
+    else if (key === "contacts") window.PolarisAddressBook.renderTab();
     else loadRules();
   });
 
@@ -178,7 +214,7 @@ var _rulesPage = 1;
       // would show stubs and then silently rewrite them a moment later.
       return loadRuleRecipientCatalogs(_rules).then(function () { renderRules(); });
     }).catch(function () {
-      document.getElementById("rules-tbody").innerHTML = '<tr><td colspan="10" class="empty-state">Failed to load automations</td></tr>';
+      document.getElementById("rules-tbody").innerHTML = '<tr><td colspan="11" class="empty-state">Failed to load automations</td></tr>';
     });
   }
   window._reloadRules = loadRules;
@@ -214,6 +250,9 @@ var _rulesPage = 1;
       // server-side by jsonOrClear, so leaving this out would delete the
       // operator's repeat config every time they flipped the switch.
       repeat: r.repeat || null,
+      // Same reason: the automation's own quiet time (rule 22(j) (polaris 92)) is a
+      // nullable Json column, and an omitted one is cleared by the PUT.
+      quietTime: r.quietTime || null,
       channels: r.channels || ["in_app"],
       emailComposition: r.emailComposition || null,
       escalation: r.escalation || null,
@@ -552,6 +591,34 @@ var _rulesPage = 1;
   }
   window._severityPill = severityPill;
 
+  /**
+   * "global" | "ignore" | "override" — what the automation's Quiet time step
+   * says (rule 22(j) (polaris 92)). `NotificationRule.quietTime` is null (Off: the
+   * global quiet times apply), `{ignoreGlobal: true}` (Ignore Global Quiet
+   * Time: never quiet) or a policy with windows (Override Global Quiet Time).
+   */
+  function quietMode(r) {
+    var q = r && r.quietTime;
+    if (q && q.ignoreGlobal === true) return "ignore";
+    if (q && Array.isArray(q.windows) && q.windows.length) return "override";
+    return "global";
+  }
+
+  /** The Quiet time cell: a pill for the two exemptions, muted text for the default. */
+  function quietCell(r) {
+    var mode = quietMode(r);
+    if (mode === "ignore") {
+      return '<span class="badge badge-level-warning" title="Ignores the global quiet times — this automation sends whatever the hour">IGNORES GLOBAL</span>';
+    }
+    if (mode === "override") {
+      var QE = window.PolarisQuietTimeEditor;
+      var summary = QE ? QE.summary(r.quietTime) : "its own quiet time";
+      return '<span class="badge badge-level-informational" title="' + escapeHtml("Overrides the global quiet times with its own: " + summary) + '">OVERRIDES GLOBAL</span>';
+    }
+    return '<span style="color:var(--color-text-tertiary)" title="No quiet time of its own — the global quiet times under Settings apply">Global</span>';
+  }
+  window._quietMode = quietMode;
+
   // The list-controls row: pagination, Show N, and the Clear Filters button.
   function renderRulesPageControls(total) {
     renderPageControls("rules-pagination", total, _rulesPageSize, _rulesPage,
@@ -606,18 +673,20 @@ var _rulesPage = 1;
         addressesSummary: addressesSummary(r, groups),
         addressesTooltip: addressesTooltip(r, groups),
         scopeTooltip: scopeTooltip(r),
+        // The Quiet time step's three settings, as a filterable key.
+        quietMode: quietMode(r),
       });
     });
     if (_rulesSF) data = _rulesSF.apply(data);
     if (!data.length) {
       if (_rules.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No automations yet' + (canEditRules ? ' — click "+ New Automation" to create one.' : "") + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="empty-state">No automations yet' + (canEditRules ? ' — click "+ New Automation" to create one.' : "") + '</td></tr>';
         clearPageControls("rules-pagination");
         return;
       }
       // Automations exist but the filters hide them all. Keep the controls
       // row: Clear Filters is the way back from exactly this state.
-      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No automations match the current filters.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="11" class="empty-state">No automations match the current filters.</td></tr>';
       _rulesPage = 1;
       renderRulesPageControls(0);
       return;
@@ -667,6 +736,7 @@ var _rulesPage = 1;
         '<td><span class="badge">' + escapeHtml(r.triggerType) + '</span></td>' +
         '<td>' + severityPill(r) + '</td>' +
         '<td>' + enabledCell + '</td>' +
+        '<td>' + quietCell(r) + '</td>' +
         // Each prose cell carries its own full text as the title: the columns
         // are resizable and the sentences are long, so the hover is what makes a
         // truncated cell readable without widening the table.

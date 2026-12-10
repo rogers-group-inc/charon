@@ -109,3 +109,6 @@
 
 /* Deep-linked endpoint row (/endpoints.html?id=<id>, alert + conflict cards). */
 tr.row-linked > td { background: var(--color-accent-soft, rgba(74, 158, 255, 0.12)); }
+
+/* Deep-linked integration card (/integrations.html?id=<id>, alert + conflict links, rule 22). */
+.integration-card.integration-card--linked { outline: 2px solid var(--color-accent); outline-offset: 2px; }

@@ -13,7 +13,9 @@ import { revokeBearer } from "../../services/agentTokenService.js";
 import { issueCode, listCodes, revokeCode } from "../../services/invitationCodeService.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { logEvent } from "../../services/eventService.js";
-import { getAlwaysAllow, setAlwaysAllow, setHostEnforcementMode, MAX_ALWAYS_ALLOW } from "../../services/hostEnforcementService.js";
+import { getAlwaysAllow, setAlwaysAllow, MAX_ALWAYS_ALLOW } from "../../services/hostEnforcementService.js";
+import { changeHostEnforcementMode } from "../../services/enforcementModeNotifyService.js";
+import { notifySpecSchema } from "../../services/operationNotifyService.js";
 
 const router = Router();
 
@@ -83,10 +85,14 @@ router.get("/:id", async (req, res, next) => {
 
 // Turn host firewall enforcement on or off for one endpoint. `enforcement`
 // fullwrite: this is the host-side twin of putting an integration into enforce.
+// `notify` (business rule 23): who is emailed about the change; with the
+// install's policy on, none is filled from the policy or refused 400 BEFORE
+// the mode is written.
 router.patch("/:id/host-enforcement", requirePermission("enforcement", "fullwrite"), async (req, res, next) => {
   try {
-    const { mode } = z.object({ mode: z.enum(["monitor", "enforce"]) }).parse(req.body);
-    res.json(await setHostEnforcementMode(String(req.params.id), mode, req.session.username ?? req.apiToken?.name));
+    const { mode, notify } = z.object({ mode: z.enum(["monitor", "enforce"]), notify: notifySpecSchema.nullable().optional() }).parse(req.body);
+    const { email: _email, ...r } = await changeHostEnforcementMode(String(req.params.id), mode, notify, req.session.username ?? req.apiToken?.name);
+    res.json(r);
   } catch (err) { next(err); }
 });
 

@@ -251,6 +251,16 @@ describe("routes", () => {
     }));
     vi.doMock("../../src/services/agentTokenService.js", () => ({ revokeBearer: vi.fn() }));
     vi.doMock("../../src/services/invitationCodeService.js", () => ({ issueCode: vi.fn(), listCodes: vi.fn(), revokeCode: vi.fn() }));
+    // Rule 23's notification path, kept light: the policy is off, nobody is emailed.
+    vi.doMock("../../src/services/operationNotifyService.js", async () => {
+      const { z } = await import("zod");
+      return {
+        notifySpecSchema: z.object({ to: z.object({}).passthrough() }).passthrough(),
+        prepareModeChangeNotify: vi.fn(async () => ({ notifyEmails: [], notifyRecipients: null, notifyChannelIds: [] })),
+        targetFor: vi.fn(), deliverOperationEmail: vi.fn(),
+      };
+    });
+    vi.doMock("../../src/services/fortinetEnforcementService.js", () => ({ setEnforcementMode: vi.fn() }));
     const { default: router } = await import("../../src/api/routes/endpoints.js");
     const app = express();
     app.use(express.json());

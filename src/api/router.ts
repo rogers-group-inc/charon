@@ -53,6 +53,7 @@ import notificationsRouter from "./routes/notifications.js";
 import notificationPreferenceRouter from "./routes/notificationPreference.js";
 import pushSubscriptionsRouter from "./routes/pushSubscriptions.js";
 import conflictsRouter from "./routes/conflicts.js";
+import enforcementNotifyRouter from "./routes/enforcementNotify.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
 import { revalidateSessionUser } from "./middleware/sessionRevalidate.js";
@@ -156,6 +157,9 @@ router.use("/push-subscriptions", pushSubscriptionsRouter);
 // The Events page Alerts panel's conflicts (enforcement drift / errors,
 // duplicate endpoints) — rule 22(h). events:read at the mount.
 router.use("/conflicts", requirePermission("events", "read"), conflictsRouter);
+// The enforcement-change notification policy and the mode-change dialogs'
+// defaults (business rule 23). Gated per route on `enforcement`.
+router.use("/enforcement-notify", enforcementNotifyRouter);
 router.use("/users", requirePermission("users", "read"), usersRouter);
 // Roles gate per route (roles:read / roles:write) — no mount gate.
 router.use("/roles", rolesRouter);

@@ -186,12 +186,22 @@ manufacturer-only icons are not supported. SVG is served under a sandboxing CSP.
 **What it owns:** the `dnsSettings` Setting and an isolated resolver (standard, DNS-over-TLS,
 DNS-over-HTTPS) that never changes the process's own DNS.
 **Public API:** `getDnsSettings`, `updateDnsSettings`, `createResolver`,
-`getConfiguredResolver`, `parseDnsTestTarget`, `isValidIpAddress`, `ipToPtrName`; types
-`DnsSettings`, `PtrRecord`, `ARecord`, `ResolverLike`, `DnsTestTarget`.
+`getConfiguredResolver`, `parseDnsTestTarget`, `isValidIpAddress`, `ipToPtrName`,
+`isDnsUnreachableError`, `createDnsBreaker`; types `DnsSettings`, `PtrRecord`, `ARecord`,
+`ResolverLike`, `DnsTestTarget`, `DnsBreaker`.
 **Cross-service deps:** none beyond the DB.
 **Used by:** `src/api/routes/settings/identification.ts` (`/dns`, `/dns/test`).
 **Invariants:** the test probes operator-supplied servers, so it is a write-gated route.
-**When changing this:** `tests/unit/dnsTestTarget.test.ts`.
+`lookup` asks AAAA only when A could not be settled by an answer (ported from Polaris): standard
+mode falls through on `ENODATA` only; DoH throws an A timeout and stops on NXDOMAIN; DoT stops
+when no server answered A or A said NXDOMAIN, and throws the last error when no server answered
+at all. Resolver timeouts carry a code (`DOH_TIMEOUT`, `DOT_TIMEOUT`, c-ares `ETIMEOUT`) so
+`isDnsUnreachableError` can tell "the resolver is silent" from "no such name";
+`createDnsBreaker(n)` trips after `n` such errors in a row (any answer resets the run) — the
+guard a future bulk forward-lookup pass needs (Charon has none yet; Polaris runs one in its AD
+discovery with a 64-error breaker and a day-long miss cache). DoT AAAA answers come back in
+RFC 5952 form.
+**When changing this:** `tests/unit/dnsService.test.ts`, `tests/unit/dnsTestTarget.test.ts`.
 
 ---
 

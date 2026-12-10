@@ -21,11 +21,19 @@ import { isIP } from "node:net";
 import { prisma } from "../db.js";
 
 // Charon adaptation: polaris imports these from utils/cidr.ts, which charon
-// does not carry — the two helpers the resolver needs live here instead.
+// does not carry — the helpers the resolver needs live here instead.
 
 /** True for a syntactically valid IPv4 or IPv6 address. */
 export function isValidIpAddress(ip: string): boolean {
   return isIP(ip) !== 0;
+}
+
+/** An IPv6 address in RFC 5952 form (the WHATWG URL serialisation); IPv4 as given. */
+function canonicalIp(ip: string): string | null {
+  const v = isIP(ip);
+  if (v === 4) return ip;
+  if (v !== 6) return null;
+  return new URL(`http://[${ip}]/`).hostname.slice(1, -1);
 }
 
 /** "2001:db8::1" → the 8-group, zero-padded long form. */
@@ -210,7 +218,12 @@ export async function createResolver(settings: DnsSettings): Promise<ResolverLik
       try {
         const addrs = await resolver.resolve4(hostname);
         return addrs.map((a) => ({ address: a, family: 4 as const }));
-      } catch {
+      } catch (err: any) {
+        // AAAA only when the name EXISTS with no A record (ENODATA). A
+        // timeout or refused server would just time out again, and a
+        // non-existent name (ENOTFOUND) has no AAAA either — asking anyway
+        // doubled the wall-clock of every dead name in a bulk forward pass.
+        if (err?.code !== "ENODATA") throw err;
         const addrs = await resolver.resolve6(hostname);
         return addrs.map((a) => ({ address: a, family: 6 as const }));
       }
@@ -223,6 +236,52 @@ export async function createResolver(settings: DnsSettings): Promise<ResolverLik
  */
 export async function getConfiguredResolver(): Promise<ResolverLike> {
   return createResolver(await getDnsSettings());
+}
+
+/** Error codes that mean the RESOLVER did not answer — not that the name is missing. */
+const UNREACHABLE_CODES = new Set(["ETIMEOUT", "ECONNREFUSED", "DOH_TIMEOUT", "DOT_TIMEOUT"]);
+
+/**
+ * True when a lookup failed because the resolver gave no answer (timeout or
+ * refused), as opposed to an answer of "no such name" / "no such record".
+ * Bulk passes use it to stop early when DNS is down instead of waiting out a
+ * timeout per name.
+ */
+export function isDnsUnreachableError(err: unknown): boolean {
+  return UNREACHABLE_CODES.has((err as { code?: string } | null)?.code ?? "");
+}
+
+/**
+ * Circuit breaker for a bulk lookup pass: `threshold` unreachable errors in a
+ * row (see isDnsUnreachableError) trips it, and any answer — including "no
+ * such name" — resets the run. Once tripped it stays tripped; the pass skips
+ * the lookups it has not started. With N lookups in flight, set the threshold
+ * above N so one slow wave cannot trip it on its own.
+ */
+export interface DnsBreaker {
+  /** Record a lookup's outcome: pass the error it threw, or undefined on an answer. */
+  record(err?: unknown): void;
+  readonly tripped: boolean;
+  /** Consecutive unreachable errors at the moment it tripped (0 if never). */
+  readonly trippedAfter: number;
+}
+
+export function createDnsBreaker(threshold: number): DnsBreaker {
+  let run = 0;
+  let trippedAfter = 0;
+  return {
+    record(err?: unknown) {
+      if (trippedAfter > 0) return;
+      if (err !== undefined && isDnsUnreachableError(err)) {
+        run++;
+        if (run >= threshold) trippedAfter = run;
+      } else {
+        run = 0;
+      }
+    },
+    get tripped() { return trippedAfter > 0; },
+    get trippedAfter() { return trippedAfter; },
+  };
 }
 
 // IP → PTR name (in-addr.arpa / ip6.arpa) lives in utils/cidr.ts (ipToPtrName).
@@ -299,7 +358,13 @@ async function dohLookup(hostname: string, dohUrl: string, verifyTls: boolean): 
           if (a.type === typeNum && a.data) results.push({ address: a.data, family });
         }
       }
-    } catch { /* skip this record type on error */ }
+      // NXDOMAIN on A: the name does not exist, so there is no AAAA to ask for.
+      if (family === 4 && data.Status === 3) return results;
+    } catch (err) {
+      // A timeout on A means the resolver is not answering: asking AAAA
+      // would only wait out a second timeout. Other errors skip the type.
+      if (family === 4 && isDnsUnreachableError(err)) throw err;
+    }
   }
   return results;
 }
@@ -329,22 +394,31 @@ async function dotReverse(ip: string, servers: string[], verifyTls: boolean): Pr
 }
 
 async function dotLookup(hostname: string, servers: string[], verifyTls: boolean): Promise<ARecord[]> {
-  // Try A (type 1) first, then AAAA (type 28)
+  // Try A (type 1) first, then AAAA (type 28). Like the standard resolver's
+  // lookup, an unreachable resolver is an error, not "no such name": when no
+  // server answered at all, the last error is thrown.
+  let lastErr: Error | null = null;
+  let answered = false;
   for (const [qtype, family] of [[1, 4], [28, 6]] as [number, 4 | 6][]) {
-    let lastErr: Error | null = null;
+    let nxdomain = false;
     for (const server of servers) {
       try {
         const { host, port } = parseDotServer(server);
         const query = buildDnsQuery(hostname, qtype);
         const response = await sendTlsQuery(host, port, query, verifyTls);
+        answered = true;
         const addrs = parseDnsAResponse(response, qtype, family);
         if (addrs.length > 0) return addrs;
+        if (response.length >= 4 && (response[3]! & 0x0f) === 3) nxdomain = true;
       } catch (err: any) {
         lastErr = err;
       }
     }
-    if (lastErr) continue; // try next record type
+    // After A: no server answered → AAAA would fail the same way, so stop;
+    // NXDOMAIN → the name does not exist, so there is no AAAA either.
+    if (qtype === 1 && (!answered || nxdomain)) break;
   }
+  if (!answered && lastErr) throw lastErr;
   return [];
 }
 
@@ -400,7 +474,7 @@ function sendTlsQuery(host: string, port: number, query: Buffer, verifyTls: bool
 
     const timeout = setTimeout(() => {
       socket.destroy();
-      reject(new Error("DoT query timed out (5s)"));
+      reject(Object.assign(new Error("DoT query timed out (5s)"), { code: "DOT_TIMEOUT" }));
     }, 5000);
 
     // Verify only when the operator opted in (2026-06-03 review, M3).
@@ -507,7 +581,9 @@ function parseDnsAResponse(buf: Buffer, qtype: number, family: 4 | 6): ARecord[]
       } else if (family === 6 && rdlength === 16) {
         const groups: string[] = [];
         for (let g = 0; g < 8; g++) groups.push(buf.readUInt16BE(offset + g * 2).toString(16));
-        results.push({ address: groups.join(":"), family: 6 });
+        // RFC 5952 form, the spelling DoH and the standard resolver return.
+        const raw = groups.join(":");
+        results.push({ address: canonicalIp(raw) ?? raw, family: 6 });
       }
     }
     offset += rdlength;

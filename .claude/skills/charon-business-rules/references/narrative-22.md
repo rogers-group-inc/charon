@@ -233,3 +233,30 @@ caller does not own, so saving one needs fullwrite.
 `tests/unit/notificationSuppressionSweep.test.ts`, `tests/unit/assetsMaintenanceEditMode.test.ts`,
 `tests/integration/maintenanceSchedules.test.ts`.
 
+<a id="rule-22l"></a>
+## Rule 22l — The address book routes alerts to manual contacts; ownership is per row
+
+### The decision
+
+Polaris's address book is restored so an automation can page an address that has no Charon
+account — a distribution list, an on-call rotation, a vendor NOC — and, through
+`recipientAssetContacts`, "whoever is responsible for this endpoint" instead of a hand-picked
+list. Polaris also syncs the organization's directory (GAL) into the book and lets an operator
+adopt a synced row; Charon does not port that (no `DirectoryContactSource`, no live directory
+lookup), but keeps the `origin` column and its provenance vocabulary so a sync could slot in
+without a reshape. Region and tag recipient kinds are left out because Charon operators carry no
+region or scope tags.
+
+The fire path was designed for 2000 endpoints: resolving "responsible contacts" scales with the
+number of contacts that own something, never with the fleet — one cached contact read and at
+most one endpoint read per alert, and only for an action that opted in. The editor's preview is
+the one fleet read, operator-triggered and debounced.
+
+Ownership follows polaris 43(c): `contacts` write lets a caller curate the rows they created;
+Full Read-Write curates anyone's. The client hides Edit / Delete on rows the server would 403.
+
+### Tests
+
+`tests/unit/contactService.test.ts`, `tests/unit/notificationAssetContacts.test.ts`,
+`tests/unit/addressBookDom.test.ts`, `tests/unit/automationRecipientPills.test.ts`,
+`tests/unit/automationRecipientGroups.test.ts`, `tests/unit/notificationTypesActions.test.ts`.

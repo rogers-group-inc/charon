@@ -33,6 +33,7 @@
           <button type="button" class="page-tab active" data-tab="manage" id="auto-tab-manage-btn" style="display:none">Automations</button>
           <button type="button" class="page-tab" data-tab="delivery" id="auto-tab-delivery-btn" style="display:none">Delivery</button>
           <button type="button" class="page-tab" data-tab="groups" id="auto-tab-groups-btn" style="display:none">Alert Groups</button>
+          <button type="button" class="page-tab" data-tab="contacts" id="auto-tab-contacts-btn" style="display:none">Address Book</button>
         </div>
         <!-- The page's action buttons, moved from the header into the tab
              row, left of the list controls. Each tab's + Add sits RIGHT of
@@ -44,6 +45,7 @@
           <button class="btn btn-glyph btn-glyph-refresh btn-secondary" id="btn-refresh" title="Refresh">Refresh</button>
           <button class="btn btn-primary" id="btn-add-channel" style="display:none">+ Add Channel</button>
           <button type="button" class="btn btn-primary" id="ag-new-btn" style="display:none">+ New Group</button>
+          <button class="btn btn-primary" id="btn-add-contact" style="display:none">+ Add Contact</button>
         </div>
         <div id="rules-pagination-top" class="table-head-controls" data-head-for="manage"></div>
       </div>
@@ -130,6 +132,20 @@
           <div id="ag-list"><p class="empty-state">Loading...</p></div>
         </div>
 
+        <!-- ─── Address Book tab ──────────────────────────────────────────────
+             Every address an alert can route to (rule 22(l)). Gated by the
+             ownership-dimensioned contacts key: read browses, write adds +
+             curates your own rows. The panel is rendered by
+             PolarisAddressBook.renderTab as the SAME pane the recipient picker
+             in the automation wizard opens — one renderer, so the page that
+             manages recipients can't show less than the modal that picks them. -->
+        <div class="page-tab-panel folder-card-scroll" id="auto-tab-contacts">
+          <p style="font-size:0.85rem;color:var(--color-text-tertiary);margin:0 0 1rem">
+            Everyone Charon can send an alert: address-book <strong>contacts</strong> (an address with no Charon account — a distribution list, an on-call rotation, a vendor NOC) and <strong>Charon user accounts</strong>. Give a contact an <strong>endpoint filter</strong> and an automation's <strong>Notify</strong> action can route to “the contacts responsible for the triggering endpoint” instead of a hand-picked list.
+          </p>
+          <div id="contacts-list"><p class="empty-state">Loading...</p></div>
+        </div>
+
       </div>
       <!-- Page navigation sits below the card (Refresh / Clear Filters are on
            the tab row only). -->
@@ -163,6 +179,7 @@
        window.PolarisAlertGroups. -->
   <script src="/js/alert-groups.js"></script>
   <script src="/js/automations.js"></script>
+  <script src="/js/automations-address-book.js"></script>
   <script src="/js/recipient-picker.js"></script>
   <script src="/js/automations-wizard.js"></script>
   <script src="/js/automations-wizard-recipients.js"></script>

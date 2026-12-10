@@ -374,3 +374,44 @@ model MaintenanceHold {
 `Endpoint` gains `maintenanceWindows AssetMaintenanceWindow[]` and
 `maintenanceHolds MaintenanceHold[]` (both cascade on endpoint delete). Migration
 `prisma/migrations/20261210000300_maintenance/migration.sql`.
+## Contact (the address book, rule 22(l))
+
+- **Contact** — a named email address an automation can route alerts to (a distribution list,
+  an on-call rotation, a vendor NOC), optionally **responsible for endpoints**: `assetCondition`
+  (the automations scope-condition tree over the endpoint vocabulary; null = no filter, the empty
+  AND group = every endpoint — written only from the editor's explicit All-devices flag) unioned
+  with `assetIds` (explicit `Endpoint.id` pins, no FK — a deleted endpoint's pin is inert). A
+  notify action with `recipientAssetContacts` emails the contacts responsible for the triggering
+  endpoint, resolved at fire time (`contactService → resolveContactEmailsForAsset()`). `email`
+  is unique and lower-cased on write. `origin` keeps Polaris's provenance vocabulary (`manual`;
+  its directory sync wrote `entra` / `ad`) but Charon writes only `manual`; `kind` is `person` |
+  `group`. `createdBy` is the creating actor (username, or `api:<token name>`) and decides
+  ownership: below `contacts:fullwrite` a caller edits only their own rows. Holds PII (name,
+  address, phone) — tests use `example.test` addresses only.
+
+```prisma
+model Contact {
+  id          String  @id @default(uuid())
+  email       String  @unique // normalized: trimmed + lower-cased on write
+  name        String?
+  description String?
+  origin         String   @default("manual")
+  kind           String   @default("person")
+  jobTitle       String?
+  department     String?
+  phone          String?
+  assetCondition Json?
+  assetIds       String[] @default([]) // explicit pins, unioned with filter matches
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([origin])
+  @@index([name, email])
+  @@map("contacts")
+}
+```
+
+Migration `prisma/migrations/20261210000400_contacts/migration.sql`. Plain b-tree indexes —
+Polaris adds trigram indexes for the typeahead, but Charon does not use `pg_trgm` anywhere, so
+the search is a bounded `ILIKE` over a small table instead.

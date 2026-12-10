@@ -3,7 +3,7 @@
  * polaris (business rule 22); "asset" / "device" here is a Charon ENDPOINT.
  *
  * Charon divergence: no Path Monitor or "Polaris host" trigger categories, no
- * Quiet time step, no script / reboot actions, no address book, no
+ * Quiet time step, no script / reboot actions, no
  * Priority-tag severity, no capacity alert hold, no poll cadence (Charon's
  * engine evaluates current state every 60 s, so holds are entered in time).
  *
@@ -123,8 +123,18 @@ async function openAutomationWizard(existing, opts) {
     try { var _ru = await api.automations.recipientUsers(); _ruleRecipientUsers = (_ru && _ru.users) || []; }
     catch (_e) { _ruleRecipientUsers = []; }
   }
-  // No address book and no script registry in Charon (see the file header).
-  _awContactEmails = null;
+  // Which addresses are already in the address book — decides whether a typed
+  // address pill offers "save to address book". Refreshed per open (cheap) and
+  // skipped entirely without the contacts key, which also hides the affordance.
+  if (permAtLeast("contacts", "read")) {
+    try {
+      var _cl = await api.contacts.list();
+      _awContactEmails = new Set(((_cl && _cl.contacts) || []).map(function (c) { return String(c.email).toLowerCase(); }));
+    } catch (_e) { _awContactEmails = null; }
+  } else {
+    _awContactEmails = null;
+  }
+  // No script registry in Charon (see the file header).
   _awScripts = null;
 
   var s = _ruleSchema;

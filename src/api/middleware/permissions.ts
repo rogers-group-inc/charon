@@ -48,6 +48,9 @@ export const FUNCTION_KEYS: readonly FunctionKeyDef[] = [
   { key: "alertClear", label: "Alert Clear", description: "Clear (dismiss) triggered alerts. Acknowledging stays on Alert Acknowledgement Read-Write." },
   // Rule 22(k): endpoint maintenance windows silence alerting (polaris's key).
   { key: "maintenanceManagement", label: "Maintenance", description: "Endpoint maintenance schedules and ad-hoc windows that pause alerting. Read-Write = endpoints you enrolled; Full Read-Write = any, and endpoint filters." },
+  // Rule 22(l) — the address book (polaris's `contacts` key, with its
+  // ownership dimension: write = rows you created, fullwrite = anyone's).
+  { key: "contacts", label: "Contacts", description: "The address book: email contacts automations can route alerts to, and the endpoints each is responsible for. Read-Write edits the contacts you created; Full Read-Write edits anyone's." },
   { key: "apiTokens", label: "API Tokens", description: "Long-lived bearer tokens for external callers." },
   { key: "users", label: "Users", description: "Operator CRUD + role assignment + TOTP / passkey reset. Full Read-Write also edits SSO group mappings." },
   { key: "roles", label: "Roles", description: "Manage this permission matrix itself. Full Read-Write effectively grants admin-equivalent control." },

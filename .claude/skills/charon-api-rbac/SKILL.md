@@ -1,6 +1,6 @@
 ---
 name: charon-api-rbac
-description: "Charon REST API under /api/v1 and its permission model: every route file and mount, which surfaces are public (operator login, agent auth-config, agent enroll + bearer-guarded telemetry, the agent WebSocket, HA node enrollment /ha/enroll), the Server Settings tab routers (src/api/routes/settings/*) and their per-route gates and which sit behind requireAuth, the automations / alerts / delivery-channel / push-subscription / conflicts / maintenance-schedule routes, Zod schema placement, the 20 function keys (endpoints, invitationCodes, tags, policies, groups, integrations, enforcement, directory, credentials, events, apiTokens, users, roles, authentication, serverSettingsSystem, serverSettingsData, automationManagement, alerts, alertClear, maintenanceManagement), requirePermission levels (none/read/write/fullwrite), built-in roles (Administrator / Operator / Read-Only), session role snapshots, SSO group mapping (highest privilege wins), the users / roles / group-mappings routes and their escalation guards, session rotation / revocation / idle timeout, role-bound API tokens with trusted hosts and agent bearers, CSRF (incl. session-less bearer exemption), the Local Login Access IP gate, and the login / enroll rate limiters. Load when adding or changing an endpoint or route gate, adding a permission key, debugging a 401/403 or CSRF failure, asking who can do X, minting tokens, anything about login, TOTP, passkeys, LDAP, SAML/OIDC, Entra App Proxy, password policy, group mappings, idle timeout, or touching src/api/."
+description: "Charon REST API under /api/v1 and its permission model: every route file and mount, which surfaces are public (operator login, agent auth-config, agent enroll + bearer-guarded telemetry, the agent WebSocket, HA node enrollment /ha/enroll), the Server Settings tab routers (src/api/routes/settings/*) and their per-route gates and which sit behind requireAuth, the automations / alerts / delivery-channel / push-subscription / conflicts / maintenance-schedule / contacts routes, Zod schema placement, the 21 function keys (endpoints, invitationCodes, tags, policies, groups, integrations, enforcement, directory, credentials, events, apiTokens, users, roles, authentication, serverSettingsSystem, serverSettingsData, automationManagement, alerts, alertClear, maintenanceManagement, contacts), requirePermission levels (none/read/write/fullwrite), built-in roles (Administrator / Operator / Read-Only), session role snapshots, SSO group mapping (highest privilege wins), the users / roles / group-mappings routes and their escalation guards, session rotation / revocation / idle timeout, role-bound API tokens with trusted hosts and agent bearers, CSRF (incl. session-less bearer exemption), the Local Login Access IP gate, and the login / enroll rate limiters. Load when adding or changing an endpoint or route gate, adding a permission key, debugging a 401/403 or CSRF failure, asking who can do X, minting tokens, anything about login, TOTP, passkeys, LDAP, SAML/OIDC, Entra App Proxy, password policy, group mappings, idle timeout, or touching src/api/."
 ---
 
 # Charon API and RBAC
@@ -57,11 +57,13 @@ applies its own `requirePermission(functionKey, level)`. Handlers are thin: vali
 | Read-Only | read everywhere |
 
 The automation keys (business rule 22) follow the generic matrix: Administrator fullwrite,
-Operator write, Read-Only read on `automationManagement`, `alerts` and `alertClear` — so an
-Operator can acknowledge (`alerts` write) and clear (`alertClear` write) alerts.
-`maintenanceManagement` (rule 22(k)) follows the same matrix, with an ownership split: write
-reaches only schedules the caller created, naming only endpoints the caller enrolled; fullwrite
-reaches every schedule and is the only level that may save endpoint filters (criteria).
+Operator write, Read-Only read on `automationManagement`, `alerts`, `alertClear`,
+`maintenanceManagement` and `contacts` — so an Operator can acknowledge (`alerts` write) and
+clear (`alertClear` write) alerts. `maintenanceManagement` (rule 22(k)) adds an ownership
+split: write reaches only schedules the caller created, naming only endpoints the caller
+enrolled; fullwrite reaches every schedule and is the only level that may save endpoint filters
+(criteria). `contacts` (rule 22(l)) likewise: write edits the address-book contacts the caller
+created, anyone's needs fullwrite.
 
 Related: `charon-change-impact` (services behind each route), `charon-agent` (the agent
 protocol over the public routes), `charon-ui-canon` (page → gate table).

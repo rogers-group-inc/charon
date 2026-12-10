@@ -4,10 +4,11 @@
  * Routing layer between a fired notification and the concrete recipients of
  * its outbound delivery (ported from polaris; Charon business rule 22).
  *
- *   Recipient resolution — named user accounts, roles, typed addresses and the
- *     "all users" web-push broadcast. Polaris's region / user-tag / device-region
- *     / address-book-contact routing is not part of Charon: Charon users carry
- *     no region or tag scope, and there is no contact book.
+ *   Recipient resolution — named user accounts, roles, typed addresses, the
+ *     "all users" web-push broadcast and the address-book contacts responsible
+ *     for the triggering endpoint (recipientAssetContacts, rule 22(l)).
+ *     Polaris's region / user-tag / device-region routing is not part of
+ *     Charon: Charon users carry no region or tag scope.
  *
  *   expandDeliveries(notificationId, targets) — turn a rule's `targets[]` into
  *     concrete NotificationDelivery rows (one per channel per recipient),
@@ -306,23 +307,25 @@ export function dedupeEmailRecipients(to: string[], cc: string[], bcc: string[])
  * rows created.
  */
 /**
- * Merge the address sources into ONE ordered map of address → the
+ * Merge the three address sources into ONE ordered map of address → the
  * Charon user who owns it (null for an address nobody signs in with).
  *
  * The map is what dedupes the To line across the three sources; the ownership
  * VALUES are informational since the acknowledge link stopped being
  * per-recipient (polaris rule 25) — the same URL now goes to everyone and the
  * page behind it decides who may act. They are kept because a user-sourced
- * entry WINS over a typed entry for the same address, and two users
+ * entry WINS over a typed/contact entry for the same address, and two users
  * sharing an address (User.email is nullable and NOT unique) tie-break on the
  * lowest id, so the resolved To line is stable across sends.
  *
- * Insertion order: typed addresses, then users. Re-setting an existing key keeps its original position, so a
+ * Insertion order reproduces the pre-feature Set: typed addresses, then users,
+ * then contacts. Re-setting an existing key keeps its original position, so a
  * composed email's To line reads exactly as it did before.
  */
 function buildAddressOwnerMap(
   users: RecipientUser[],
   typed: string[] | undefined,
+  contacts: string[] | undefined,
 ): Map<string, RecipientUser | null> {
   const norm = (a: string) => a.trim().toLowerCase();
   const out = new Map<string, RecipientUser | null>();
@@ -334,6 +337,10 @@ function buildAddressOwnerMap(
     // Lowest id wins so repeated sends pick the same person.
     if (held && held.id <= u.id) continue;
     out.set(key, u);
+  }
+  for (const a of contacts ?? []) {
+    const key = norm(a);
+    if (a.trim() && !out.has(key)) out.set(key, null);
   }
   return out;
 }
@@ -398,6 +405,12 @@ export function preferenceWithholds(
 }
 
 export interface ExpandDeliveriesOptions {
+  /** Addresses of the address-book contacts RESPONSIBLE for the triggering
+   *  asset, for recipientAssetContacts routing. Resolved by the CALLER
+   *  (automationActionService → contactService.resolveContactEmailsForAsset)
+   *  and passed in — contactService already imports this module for
+   *  listRecipientUsers, so resolving it here would close an import cycle. */
+  assetContactEmails?: string[];
   composedEmail?: ComposedEmail;
   /**
    * "Reminders every 15 minutes until acknowledged. Escalates in 30 minutes…"
@@ -499,7 +512,7 @@ export async function expandDeliveries(
   targets: DeliveryTarget[] | undefined,
   opts: ExpandDeliveriesOptions = {},
 ): Promise<number> {
-  const { composedEmail, escalation, repeat, enforceUserPreference, followUp, noAck, allClearMessage, dispatchId, stats } = opts;
+  const { assetContactEmails, composedEmail, escalation, repeat, enforceUserPreference, followUp, noAck, allClearMessage, dispatchId, stats } = opts;
   // What a push or chat row says on an all-clear (see allClearMessage). Not
   // email's: its composed body already reads "resolved".
   const allClearMeta = allClearMessage !== undefined ? { allClear: true, message: allClearMessage } : {};
@@ -642,8 +655,12 @@ export async function expandDeliveries(
     const transport = CHANNEL_TRANSPORT[channel.type as ChannelType];
 
     if (transport === "email") {
+      // Address-book contacts owning the triggering asset. Email-only: a
+      // contact is an address, not an account, so there's no push endpoint to
+      // reach — the web_push branch below deliberately ignores this flag.
+      const contactAddrs = t.recipientAssetContacts ? assetContactEmails ?? [] : [];
       const targetUsers = await usersForTarget(t, "email");
-      const owners = buildAddressOwnerMap(targetUsers, t.addresses);
+      const owners = buildAddressOwnerMap(targetUsers, t.addresses, contactAddrs);
 
       // No recipients = no send (Graph rejects an empty To). Said out loud, in
       // the two forms the operator has to fix differently: an action that

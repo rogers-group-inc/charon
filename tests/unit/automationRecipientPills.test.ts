@@ -199,11 +199,37 @@ describe("role pills", () => {
  * recipient fields, which asked "who gets this alert?" in two places at once;
  * as pills they round-trip through the same mapping as everyone else.
  */
-// Charon divergence: Polaris's region, dynamic (device region / owner) and
-// registry-tag recipient pills are not ported — Charon recipients are users,
-// roles and addresses only (public/js/recipient-picker.js).
+// Charon divergence: Polaris's region, device-region and registry-tag
+// recipient pills are not ported (Charon operators carry no region or scope
+// tags). The address book's dynamic "Asset's Responsible Contacts" pill is
+// (rule 22(l)).
 describe("Charon recipient kinds", () => {
-  it("has no dynamic pill kinds", () => {
-    expect(Object.keys(picker.DYNAMIC_PILL_KINDS || {})).toEqual([]);
+  it("has exactly one dynamic pill kind: the asset's responsible contacts", () => {
+    expect(picker.DYNAMIC_PILL_KINDS).toEqual({ assetContacts: "recipientAssetContacts" });
+  });
+
+  it("maps the dynamic pill to its flag", () => {
+    expect(pillsToRecipients([{ kind: "assetContacts", value: "1", label: "x" }]))
+      .toEqual({ recipientAssetContacts: true });
+  });
+
+  it("renders the dynamic flag back as a pill, ahead of named people", () => {
+    const out = recipientsToPills({ recipientAssetContacts: true, recipientUserIds: ["u1"] }, USERS, ROLES);
+    expect(out.map((p) => p.kind)).toEqual(["assetContacts", "user"]);
+    expect(out[0].label).toMatch(/contact/i);
+  });
+
+  it("round-trips contacts with the other Charon kinds", () => {
+    const before: Recipients = {
+      recipientAssetContacts: true,
+      recipientRoles: ["r-noc"],
+      recipientUserIds: ["u1"],
+      addresses: ["noc@example.com"],
+    };
+    expect(pillsToRecipients(recipientsToPills(before, USERS, ROLES))).toEqual(before);
+  });
+
+  it("omits a false flag rather than storing it", () => {
+    expect(recipientsToPills({ recipientAssetContacts: false }, USERS, ROLES)).toEqual([]);
   });
 });

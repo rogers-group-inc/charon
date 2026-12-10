@@ -54,6 +54,7 @@ src/
 │       ├── pushSubscriptions.ts   # /push-subscriptions: the caller's browser Web Push subscriptions + VAPID key (alerts:read per route)
 │       ├── conflicts.ts           # /conflicts: enforcement drift / error + duplicate endpoints, ?mine=1, /count, /scope, /:id/retry (rule 22(h))
 │       ├── maintenanceSchedules.ts # /maintenance-schedules: CRUD, preview, occurrences, server-time, per-endpoint info + release (maintenanceManagement; rule 22(k))
+│       ├── contacts.ts            # /contacts: the address book — list, /search, /preview, /filter-schema, /endpoint-search, CRUD; contacts key, owner-only writes below fullwrite (rule 22(l))
 │       └── settings/         # Server Settings tabs ported from polaris; each route declares its own requirePermission
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
@@ -112,6 +113,7 @@ src/
 │   │                         notificationPreferenceService, pushSubscriptionService, alertPushRecipientsService,
 │   │                         alertBrandService, automationActionService, automationTestService, actionReferenceService
 │   ├── conflictService       # Alerts-panel conflicts (enforcement drift / error, duplicate endpoints), User.conflictScope (rule 22(h))
+│   ├── contactService        # the address book: Contact CRUD, typeahead (users ∪ contacts), endpoint-filter preview, fire-time responsible contacts (rule 22(l))
 │   └── credentials/          credentialService, credentialProbeService, manufacturerAliasService,
 │                             manufacturerNormalize, probeTarget (see services/server-settings.md)
 ├── jobs/

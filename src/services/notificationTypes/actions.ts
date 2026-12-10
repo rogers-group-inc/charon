@@ -101,6 +101,7 @@ export const deliveryTargetSchema = z.object({
   // channel types — email + web_push). Chat/Pushbullet ignore these.
   recipientUserIds: z.array(z.string().max(100)).max(500).optional(), // specific Charon users → their email / push subs
   addresses: z.array(z.string().email().max(320)).max(100).optional(), // custom email addresses (email channels)
+  recipientAssetContacts: z.boolean().optional(), // address-book contacts owning the TRIGGERING asset (email only; rule 22(l))
   // Every user holding one of these ROLES. Stored as role IDS, not names: a
   // role can be renamed, and User.roleId / ApiToken / GroupMapping all key on
   // the id already. Resolves to users, so it works on email AND web_push.
@@ -315,6 +316,12 @@ const notifyFieldsSchema = z
     // for recipient-routed channel types only; chat/pushbullet ignore them).
     recipientUserIds: z.array(z.string().max(100)).max(500).optional(),
     addresses: z.array(z.string().email().max(320)).max(100).optional(),
+    // Route to the address-book contacts RESPONSIBLE for the triggering asset
+    // (Contact.assetCondition ∪ Contact.assetIds; rule 22(l)). Works with any
+    // device filter — ownership is stated once on the contact instead of per
+    // rule. Email transports only: a contact is an address, not an account, so
+    // there is no push subscription to reach.
+    recipientAssetContacts: z.boolean().optional(),
     // Every user holding one of these ROLES (role ids — see deliveryTargetSchema).
     recipientRoles: z.array(z.string().max(100)).max(50).optional(),
     // Broadcast mode — see deliveryTargetSchema. web_push only; validated at

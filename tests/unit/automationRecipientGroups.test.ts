@@ -140,15 +140,16 @@ describe("ruleRecipientGroups", () => {
     expect(ruleRecipientGroups(rule, CATALOGS)[0].to).toEqual(["jane@example.com", "svc", "(unknown user)"]);
   });
 
-  it("labels roles and the all-users broadcast; Polaris's region / contact recipients are not Charon's", () => {
+  it("labels roles, the all-users broadcast and responsible contacts; Polaris's region recipients are not Charon's", () => {
     const rule = {
       actions: [{
         type: "notify",
         channelId: "mail",
         recipientRoles: ["r1"],
         recipientAllUsers: true,
-        // Stored by a Polaris-shaped client; Charon routes to neither.
+        // Stored by a Polaris-shaped client; Charon does not route to it.
         recipientRegions: ["Atlanta"],
+        // The address book's dynamic recipient (rule 22(l)).
         recipientAssetContacts: true,
       }],
     };
@@ -156,7 +157,7 @@ describe("ruleRecipientGroups", () => {
     expect(to).toContain("Role: NOC");
     expect(to).toContain("All users");
     expect(to.some((t) => /Region/.test(t))).toBe(false);
-    expect(to.some((t) => /Responsible Contacts/.test(t))).toBe(false);
+    expect(to.some((t) => /Responsible Contacts/.test(t))).toBe(true);
   });
 
   it("a plain action inherits the rule's Cc; an escalation tier does not", () => {

@@ -52,6 +52,7 @@ import notificationsRouter from "./routes/notifications.js";
 import notificationPreferenceRouter from "./routes/notificationPreference.js";
 import pushSubscriptionsRouter from "./routes/pushSubscriptions.js";
 import conflictsRouter from "./routes/conflicts.js";
+import contactsRouter from "./routes/contacts.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
 import { revalidateSessionUser } from "./middleware/sessionRevalidate.js";
@@ -141,6 +142,8 @@ router.use("/alerts", notificationsRouter);
 router.use("/maintenance-schedules", maintenanceSchedulesRouter);
 // The caller's own browser push subscriptions — session-scoped; alerts:read per route.
 router.use("/push-subscriptions", pushSubscriptionsRouter);
+// The address book — contacts as alert recipients (rule 22(l)); `contacts` per route.
+router.use("/contacts", contactsRouter);
 // The Events page Alerts panel's conflicts (enforcement drift / errors,
 // duplicate endpoints) — rule 22(h). events:read at the mount.
 router.use("/conflicts", requirePermission("events", "read"), conflictsRouter);

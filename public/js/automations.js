@@ -6,12 +6,13 @@
  * create/edit opens the wizard in automations-wizard.js. Delivery tab: the
  * NotificationChannel registry. Alert Groups tab: alert-groups.js. The
  * triggered-alert LIST does not live here — alerts surface in the Events
- * page's Alerts slide-in.
+ * page's Alerts slide-in. Address Book tab (gated contacts:read, rule 22(l)):
+ * automations-address-book.js.
  *
- * Charon divergence: polaris's Scripts tab (AutomationScript registry), Address
- * Book tab (contacts), Quiet time column, Settings modal (its one tab was
- * Global Quiet Times) and down-detection removal warnings have no Charon
- * counterpart and are not carried.
+ * Charon divergence: polaris's Scripts tab (AutomationScript registry), Quiet
+ * time column, Settings modal (its one tab was Global Quiet Times) and
+ * down-detection removal warnings have no Charon counterpart and are not
+ * carried.
  */
 
 var _rulesSF = null;
@@ -36,10 +37,16 @@ var _rulesPage = 1;
   // Manage tab / action buttons — so they're (re)applied after userReady.
   var canManage = false;
   var canEditRules = false;
+  var canReadContacts = false;
+  var canEditContacts = false;
 
   function applyPermGatedUI() {
     canManage = permAtLeast("automationManagement", "read");
     canEditRules = permAtLeast("automationManagement", "write");
+    canReadContacts = permAtLeast("contacts", "read");
+    // "write" is enough to add — the ownership dimension decides which rows a
+    // caller may then edit or delete, row by row, in the list renderer.
+    canEditContacts = permAtLeast("contacts", "write");
 
     var mb = document.getElementById("auto-tab-manage-btn");
     if (mb) mb.style.display = canManage ? "" : "none";
@@ -50,6 +57,8 @@ var _rulesPage = 1;
     // as sensitive as editing one of them.
     var gb = document.getElementById("auto-tab-groups-btn");
     if (gb) gb.style.display = canManage ? "" : "none";
+    var cb = document.getElementById("auto-tab-contacts-btn");
+    if (cb) cb.style.display = canReadContacts ? "" : "none";
     var activeKey = (document.querySelector("#auto-tabs .page-tab.active") || {}).getAttribute
       ? document.querySelector("#auto-tabs .page-tab.active").getAttribute("data-tab") : "manage";
     var nr = document.getElementById("btn-new-rule");
@@ -68,6 +77,14 @@ var _rulesPage = 1;
       if (canEditRules && !agBtn._wired) {
         agBtn._wired = true;
         agBtn.addEventListener("click", function () { window.PolarisAlertGroups.openEditor(null); });
+      }
+    }
+    var acBtn2 = document.getElementById("btn-add-contact");
+    if (acBtn2) {
+      acBtn2.style.display = canEditContacts && activeKey === "contacts" ? "" : "none";
+      if (canEditContacts && !acBtn2._wired) {
+        acBtn2._wired = true;
+        acBtn2.addEventListener("click", function () { window.PolarisAddressBook.openEditor(null); });
       }
     }
   }
@@ -95,9 +112,12 @@ var _rulesPage = 1;
       if (acBtn && canEditRules) acBtn.style.display = key === "delivery" ? "" : "none";
       var agBtn2 = document.getElementById("ag-new-btn");
       if (agBtn2 && canEditRules) agBtn2.style.display = key === "groups" ? "" : "none";
+      var acBtn3 = document.getElementById("btn-add-contact");
+      if (acBtn3 && canEditContacts) acBtn3.style.display = key === "contacts" ? "" : "none";
       if (key === "manage" && !_rulesSF) initRulesTab();
       if (key === "delivery") loadChannelsTab();
       if (key === "groups") window.PolarisAlertGroups.renderTab();
+      if (key === "contacts") window.PolarisAddressBook.renderTab();
     });
   });
 
@@ -106,6 +126,7 @@ var _rulesPage = 1;
     var key = active ? active.getAttribute("data-tab") : "manage";
     if (key === "delivery") loadChannelsTab();
     else if (key === "groups") window.PolarisAlertGroups.renderTab();
+    else if (key === "contacts") window.PolarisAddressBook.renderTab();
     else loadRules();
   });
 

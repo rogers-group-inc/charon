@@ -387,3 +387,36 @@ is suppressed for the rest of that occurrence.
 a new criteria field → `MAINTENANCE_CRITERIA_FIELDS`, the matcher and the modal's field list in
 `public/js/assets-maintenance.js`; a new hold kind → `MAINTENANCE_HOLD_KINDS` + its TTL.
 
+## services/contactService.ts
+
+**What it owns:** the address book (rule 22(l)) — `Contact` rows (manual email recipients, each
+optionally responsible for endpoints via `assetCondition` ∪ `assetIds`), the unified recipient
+typeahead, the editor's endpoint preview / pin search, and the fire-time "contacts responsible
+for this endpoint" lookup.
+**Public API:** `normalizeContactEmail`, `normalizeContactCondition`, `conditionMeansAllDevices`,
+`listContacts`, `getContact`, `createContact`, `updateContact`, `deleteContact`,
+`describeTargets`, `previewContactAssets`, `resolveContactsForAsset`,
+`resolveContactEmailsForAsset`, `searchEndpointsForPin`, `searchAddressBook`,
+`entryMatchesTerms`, `bumpContactCache`, `CONTACT_PAGE_DEFAULT`, `CONTACT_PAGE_MAX`.
+**Cross-service deps:** `notificationRecipientService` (`listRecipientUsers`),
+`notificationRuleService` (`ENDPOINT_SCOPE_SELECT`, `endpointScopeAsset`),
+`notificationTypes` (scope-condition schema + evaluator), `notifications/scope.ts`
+(`isSuppressedForNotifications`), `eventService`; reads `Endpoint`, `User`,
+`PushSubscription`; writes `Contact`.
+**Used by:** `src/api/routes/contacts.ts`; `automationActionService` (resolves
+`recipientAssetContacts` and hands the addresses to `expandDeliveries` as
+`assetContactEmails` — the expander must not import this service: it would close an import
+cycle). UI: `public/js/automations-address-book.js` (Address Book tab + picker),
+`public/js/recipient-picker.js` (typeahead, save-to-book, the "Asset’s Responsible Contacts" pill).
+**Invariants:** rule 22(l). Fire path never scans the fleet — the filter-carrying contacts are
+cached 30 s and the ONE triggering endpoint is loaded only when some contact carries a condition
+(cost scales with contacts, same at 100 and 2000 endpoints); the preview is operator-triggered and
+reads the fleet once with the narrow scope select. The all-devices marker (`and([])`) is produced
+only from the explicit `assetAllDevices` flag; an empty posted tree means "no filter". Emails are
+lower-cased (unique index). Writes are owner-only below `contacts:fullwrite` (enforced in the
+route; `createdBy` = actor). `contact.*` Events carry name + address in the message only, no
+details. `origin` keeps polaris's provenance vocabulary but Charon writes only `manual` (no
+directory sync, no adopt).
+**When changing this:** the scope vocabulary (`notificationTypes/scopeConditions.ts`) changes
+what a contact filter can say — `tests/unit/contactService.test.ts`,
+`tests/unit/addressBookDom.test.ts`, `tests/unit/notificationAssetContacts.test.ts`.

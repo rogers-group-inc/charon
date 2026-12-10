@@ -46,7 +46,8 @@ Order inside `router.ts` matters:
 | 21 | `/alerts` | `src/api/routes/notifications.ts` | per route `alerts` read / write; clear `alertClear` write |
 | 22 | `/maintenance-schedules` | `src/api/routes/maintenanceSchedules.ts` | per route `maintenanceManagement` read / write; write callers are scoped to their own schedules and endpoints (rule 22(k)) |
 | 23 | `/push-subscriptions` | `src/api/routes/pushSubscriptions.ts` | per route `alerts` read; the caller's own subscriptions |
-| 24 | `/conflicts` | `src/api/routes/conflicts.ts` | `events` read at the mount; retry adds `enforcement` write (rule 22h) |
+| 24 | `/contacts` | `src/api/routes/contacts.ts` | per route `contacts` read / write; PUT / DELETE owner-only below fullwrite; `/endpoint-search` adds `endpoints` read (rule 22(l)) |
+| 25 | `/conflicts` | `src/api/routes/conflicts.ts` | `events` read at the mount; retry adds `enforcement` write (rule 22h) |
 
 The telemetry WebSocket handler lives in `src/api/routes/agentsWs.ts` (bearer in
 `Sec-WebSocket-Protocol`).

@@ -1283,3 +1283,46 @@ model MaintenanceHold {
   @@index([expiresAt])
   @@map("maintenance_holds")
 }
+
+// ─── Address book (ported from polaris; Charon rule 22(l)) ─────────────────
+// Named email addresses alerts can route to, each optionally responsible for a
+// set of ENDPOINTS:
+//   1. A durable label for an address that has no Charon account behind it — a
+//      distribution list, an on-call rotation, a vendor NOC.
+//   2. Endpoint ownership: `assetCondition` (the automations Devices-step
+//      condition tree over the endpoint vocabulary) unioned with explicit
+//      `assetIds` pins (Endpoint ids). A notify action with
+//      `recipientAssetContacts` resolves the contacts covering the TRIGGERING
+//      endpoint at fire time (contactService.resolveContactsForAsset — one
+//      endpoint, never a fleet scan).
+// `createdBy` drives the ownership gate on the `contacts` function key: write =
+// rows you created, fullwrite = anyone's (polaris rule 43(c)). The row holds
+// PII (address, name, phone, title, department); none of it beyond the address
+// and name the audit message already names may reach Event.details.
+model Contact {
+  id          String  @id @default(uuid())
+  email       String  @unique // normalized: trimmed + lower-cased on write
+  name        String?
+  description String?
+  /// WHO owns this row: "manual" today. Polaris's directory (GAL) sync writes
+  /// "entra" | "ad"; Charon does not port that sync, but keeps the column and
+  /// the provenance vocabulary so one can slot in without a reshape.
+  origin         String   @default("manual")
+  /// "person" | "group" - a distribution list is not a person, and the picker
+  /// says so. Manual rows are people by default.
+  kind           String   @default("person")
+  jobTitle       String?
+  department     String?
+  phone          String?
+  // Endpoint ownership: the nested AND/OR scope-condition tree (null = no
+  // filter; the empty AND group = every endpoint) plus explicit Endpoint ids.
+  assetCondition Json?
+  assetIds       String[] @default([]) // explicit pins, unioned with filter matches
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([origin])
+  @@index([name, email])
+  @@map("contacts")
+}

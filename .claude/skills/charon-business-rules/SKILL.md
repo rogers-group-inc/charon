@@ -126,6 +126,7 @@ rule from 8 on has a narrative file.
 | 22h | "My conflicts" is a view preference on the account (`User.conflictScope`; badge and dot count by it; a bearer counts all; polaris 141(g)) | invariants | narrative-22 |
 | 22i | The engine, delivery drain and escalation sweep run once, on the leader, never overlapped (Charon 5) | invariants | narrative-22 |
 | 22k | Maintenance pauses alerting about an endpoint, and nothing else: no fire in a window, down alerts retired, others frozen; holds around agent upgrade / reinstall / uninstall; write = own schedules (polaris 80) | invariants | narrative-22 |
+| 22l | The address book routes alerts to manual contacts responsible for the triggering endpoint, resolved at fire time with no fleet scan; writes owner-only below `contacts` fullwrite (polaris 43(c)) | invariants | narrative-22 |
 
 Related: `charon-change-impact` (where each rule is enforced in code),
 `charon-enforcement` (rules 1, 2, 5 in the pipeline), `charon-agent` (rules 4, 13, 14, 15, 16).

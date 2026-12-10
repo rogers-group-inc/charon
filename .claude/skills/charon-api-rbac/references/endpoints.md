@@ -327,3 +327,13 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `GET    /conflicts/count` — `{ count, scope }` by the account's `conflictScope`; a bearer counts all (rule 22h)
 - `GET    /conflicts/scope` · `PUT /conflicts/scope` — `{ scope: all | mine }`, the session account's own (400 without one)
 - `POST   /conflicts/:id/retry` — `enforcement` write; re-queues the enforcement sync for a retryable enforcement conflict (never leaves dry-run); writes `conflict.retry`
+
+### Contacts (address book) — per route `contacts` (`src/api/routes/contacts.ts`, mounted at `/contacts`; rule 22(l))
+- `GET    /contacts` — `?q&origin&limit&offset` — `contacts` read; one page + `total` (limit ≤ 200); `directorySources` is always empty (no directory sync in Charon)
+- `GET    /contacts/search` — `?q` — `contacts` read, rate-limited 240/min; Charon users ∪ manual contacts, deduped by address (user wins), ≤ 50
+- `POST   /contacts/preview` — `contacts` read; `{ assetCondition?, assetAllDevices?, assetIds? }` → `{ matchCount, unmonitoredCount (revoked), sample ≤ 100 }`
+- `GET    /contacts/filter-schema` — `contacts` read; the endpoint scope vocabulary + option lists (so browsing the book needs no `automationManagement`)
+- `GET    /contacts/endpoint-search` — `?q` — `contacts` read + `endpoints` read; bounded (≤ 25) non-revoked endpoints by hostname / IP, for pinning
+- `GET    /contacts/:id` — `contacts` read
+- `POST   /contacts` — `contacts` write; `createdBy` = the actor; 409 on a duplicate address; writes `contact.created`
+- `PUT    /contacts/:id` · `DELETE /contacts/:id` — `contacts` write and the row's creator, or `contacts` fullwrite (polaris rule 43(c)); writes `contact.updated` / `contact.deleted`

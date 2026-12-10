@@ -329,3 +329,15 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    endpoints it enrolled; only fullwrite saves criteria. Every enter / exit writes
    `maintenance.entered` / `maintenance.exited`.
    → [narrative-22.md#rule-22k](narrative-22.md#rule-22k)
+22l. **The address book routes alerts to manual contacts; ownership is per row** (polaris
+   43(c)) — a `Contact` is an operator-entered address (`origin` `manual`; no directory sync or
+   adopt in Charon), optionally responsible for endpoints through `assetCondition` (the
+   automations scope vocabulary) ∪ `assetIds`. A notify action's `recipientAssetContacts`
+   reaches the contacts responsible for the TRIGGERING endpoint, email only (push targets
+   accounts, a contact is an address). Resolution happens at fire time with no fleet scan: the
+   filter-carrying contacts are cached 30 s and the one endpoint is loaded only when a contact
+   carries a condition. The all-endpoints marker is written only from the explicit
+   All-devices flag; an empty tree means "no filter". `contacts` read browses, write edits the
+   rows `createdBy` the caller, fullwrite anyone's — the UI mirrors the gate. Contact events
+   carry no details payload. Region and tag recipients are not ported.
+   → [narrative-22.md#rule-22l](narrative-22.md#rule-22l)

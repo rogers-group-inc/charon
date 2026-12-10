@@ -1202,6 +1202,9 @@ const api = {
     // own route because /automations/schema + /scope-options are gated
     // automationManagement:read, which browsing the address book must not need.
     filterSchema: () => request("GET", "/contacts/filter-schema"),
+    // Charon: the editor's "pin an endpoint" lookup (bounded, non-revoked;
+    // needs endpoints:read as well). Responds { endpoints: [{ id, hostname, ipAddress }] }.
+    endpointSearch: (q) => request("GET", "/contacts/endpoint-search" + toQuery({ q })),
     create:  (body)  => request("POST", "/contacts", body),
     update:  (id, b) => request("PUT", `/contacts/${id}`, b),
     // Take ownership of a directory-synced row: it stops being updated or

@@ -23,9 +23,10 @@
  *              the URL was SSRF-checked at save and is re-checked at send.
  *   event    → no-op here; the engine writes the audit Event.
  *
- * Polaris's script, reboot, quiet-time and address-book-contact paths are not
- * part of Charon (PORT-PLAN): Charon has no automation scripts, no reboot
- * scheduler, no quiet time and no contact book.
+ * Polaris's script, reboot and quiet-time paths are not part of Charon
+ * (PORT-PLAN): Charon has no automation scripts, no reboot scheduler and no
+ * quiet time. Address-book contacts responsible for the triggering endpoint
+ * (recipientAssetContacts, rule 22(l)) are resolved here, once per fire.
  *
  * Execution is best-effort PER ACTION: one bad action never blocks the
  * others; each failure writes an `automation.action_error` warning Event.
@@ -42,8 +43,10 @@ import {
   buildComposedEmail,
   type ComposedEmail,
 } from "./notificationRecipientService.js";
+import { resolveContactEmailsForAsset } from "./contactService.js";
 import { isOperatorSubject } from "../utils/alertEmailTemplate.js";
 import { sealActionHeaders } from "../utils/actionHeaderMask.js";
+import { logger } from "../utils/logger.js";
 import {
   actionsToTargets,
   notifyChannelIds,
@@ -115,6 +118,26 @@ export async function executeActions(
   // reminder from naming an escalation tier's people.
   const dispatchId = randomUUID();
 
+  // Address-book contacts owning the triggering asset. Resolved AT MOST ONCE
+  // per fire and only when an action actually asks for them — several notify
+  // actions on one rule share the answer, and a rule that never opts in pays
+  // nothing. Resolution lives here rather than in expandDeliveries because
+  // contactService imports notificationRecipientService (listRecipientUsers),
+  // so the expander reaching back for contacts would close an import cycle.
+  let contactEmails: string[] | undefined;
+  const assetContactEmails = async (): Promise<string[]> => {
+    if (contactEmails) return contactEmails;
+    if (!exec.assetId) return (contactEmails = []);
+    try {
+      contactEmails = await resolveContactEmailsForAsset(exec.assetId);
+    } catch (err) {
+      // A failed contact lookup must not lose the rest of the recipients.
+      logger.warn({ err, assetId: exec.assetId }, "Failed to resolve asset contacts for notify action");
+      contactEmails = [];
+    }
+    return contactEmails;
+  };
+
   // Is this group an ALL-CLEAR — the reset actions, or a severity band's
   // resolved actions — rather than a fire?
   //
@@ -148,6 +171,7 @@ export async function executeActions(
       if (action.type === "notify") {
         const composed = composeForNotify(action.emailComposition ?? null, exec, ctx);
         const rows = await expandDeliveries(notificationId, actionsToTargets([action]), {
+          ...(action.recipientAssetContacts ? { assetContactEmails: await assetContactEmails() } : {}),
           // ONE body for the whole action, rendered in the install's own zone
           // and saying so ({time.zone}). It used to be rebuilt once per
           // recipient timezone, which mailed the same alert to each zone's

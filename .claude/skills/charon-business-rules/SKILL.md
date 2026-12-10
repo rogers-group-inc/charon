@@ -41,6 +41,7 @@ rule from 8 on has a narrative file.
 | change enrollment, the agent's TLS trust, cert upload or rotation | 4, 4a |
 | change API-token auth, token roles, CSRF for bearers | 8 |
 | change who may create / re-role / reset an account, edit a role matrix, or map an IdP group | 10 |
+| change the role a first-time SSO / LDAP / App Proxy user gets, a built-in role, or a seed / migration that writes onto every role | 19, 10 |
 | store a provider secret (OIDC, LDAP) in a Setting row | 3, 3b |
 | open an outbound SSH / HTTPS connection that carries a secret; edit an integration's host / TLS | 11, 11a |
 | push-deploy, upgrade or uninstall the agent; change an install script or the enrollment preseed | 12 |
@@ -85,7 +86,8 @@ rule from 8 on has a narrative file.
   [references/narrative-15.md](references/narrative-15.md) (rule 15),
   [references/narrative-16.md](references/narrative-16.md) (rule 16),
   [references/narrative-17.md](references/narrative-17.md) (rule 17),
-  [references/narrative-18.md](references/narrative-18.md) (rule 18).
+  [references/narrative-18.md](references/narrative-18.md) (rule 18),
+  [references/narrative-19.md](references/narrative-19.md) (rule 19).
 
 ## Index
 
@@ -113,6 +115,7 @@ rule from 8 on has a narrative file.
 | 16 | A device's facts are its own assertions (device_* tag sources trust the host's administrator; a rename is audited; manual assignment is the exception) | invariants | narrative-16 |
 | 17 | Host enforcement only restricts, in its own table, and watches by default (monitor default; enforce is fullwrite-gated per endpoint; rollback and local hold) | invariants | narrative-17 |
 | 18 | The app never holds root; a privileged host action is a request root answers (NoNewPrivileges kept; root `.path` units with one fixed job; spool read as the app; root runs only root-owned files) | invariants | narrative-18 |
+| 19 | A first-time sign-in with no group mapping gets no access (built-in protected `Restricted`, empty matrix; never a wider fallback; the dashboard says to contact an administrator) | invariants | narrative-19 |
 
 Related: `charon-change-impact` (where each rule is enforced in code),
 `charon-enforcement` (rules 1, 2, 5 in the pipeline), `charon-agent` (rules 4, 13, 14, 15, 16).

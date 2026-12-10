@@ -24,7 +24,7 @@ import { normalizeGroupKey, resolveGroupsToAccess, invalidateGroupMappingCache, 
 import { parseSessionSettings, clampAutoLogout } from "../../src/services/sessionSettingsService.ts";
 import { verifyCodeStep, generateSecret, consumeBackupCode, generateBackupCodes } from "../../src/services/totpService.ts";
 import { claimTotpStep } from "../../src/services/totpStepService.ts";
-import { validateRoleName, normalizeRoleColor, assertRoleDemotionAllowed, countAdminEquivalentUsers } from "../../src/services/roleService.ts";
+import { validateRoleName, normalizeRoleColor, assertRoleDemotionAllowed, countAdminEquivalentUsers, createRole } from "../../src/services/roleService.ts";
 import { revokeUserSessions, getOnlineUserIds } from "../../src/services/sessionRevocationService.ts";
 import { assertPasswordMeetsPolicy, passwordNeedsPolicyChange, invalidatePasswordPolicyCache } from "../../src/services/passwordPolicyService.ts";
 import { resolveSecondFactors } from "../../src/services/authService.ts";
@@ -181,6 +181,18 @@ describe("roles", () => {
     await expect(assertRoleDemotionAllowed("a", ADMIN, false, true)).rejects.toThrow(/leave no account/);
     await expect(assertRoleDemotionAllowed("b", OPERATOR, false, false)).resolves.toBeUndefined();
     await expect(assertRoleDemotionAllowed("a", ADMIN, true, false)).resolves.toBeUndefined();
+  });
+
+  it.each(["Administrator", "read-only", "Restricted", "RESTRICTED"])("409s on the reserved built-in name %j in any case (rule 19)", async (name) => {
+    prisma.role = { findMany: vi.fn().mockResolvedValue([]), create: vi.fn() };
+    await expect(createRole({ name, permissions: {} })).rejects.toMatchObject({ httpStatus: 409 });
+    expect(prisma.role.create).not.toHaveBeenCalled();
+  });
+
+  it("the Restricted role's empty matrix reads none for every key, future ones included (rule 19)", () => {
+    const perms = normalizePermissions({});
+    expect(Object.keys(perms).sort()).toEqual(FUNCTION_KEYS.map((f) => f.key).sort());
+    expect(Object.values(perms).every((l) => l === "none")).toBe(true);
   });
 
   it("counts admin-equivalent users across admin roles only", async () => {

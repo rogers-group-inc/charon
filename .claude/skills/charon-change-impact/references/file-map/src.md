@@ -26,6 +26,7 @@ src/
 │       ├── authSso.ts        # SAML / OIDC / App Proxy flows + SAML / OIDC / LDAP / App Proxy settings (mounted at /auth)
 │       ├── authPasskeys.ts   # passkey sign-in, second factor, self-service, passkey policy (mounted at /auth)
 │       ├── userTimezone.ts   # /me/timezone: the caller's own display zone (GET / PUT, POST /detected); requireAuth only
+│       ├── userTheme.ts      # /me/theme: the caller's own theme (GET / PUT; business rule 21); requireAuth only
 │       ├── users.ts          # operator accounts (Users page)
 │       ├── roles.ts          # role CRUD + /roles/functions catalogue
 │       ├── groupMappings.ts  # IdP group → role mappings (users:fullwrite)
@@ -49,7 +50,7 @@ src/
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
 │           ├── maintenance.ts    # database/backups/restore/schedule, capacity-advisor, pg-tuning, platform-lifecycle, updates, restart, retention, agent-event-log
-│           ├── customization.ts  # branding (+logo), reboot
+│           ├── customization.ts  # branding (+logo), reboot, default-theme (business rule 21)
 │           ├── credentials.ts    # credentialsRouter (/credentials: winrm / ssh / restapi); manufacturer-aliases
 │           ├── apiTokens.ts      # api-docs; apiTokensRouter (/api-tokens)
 │           ├── ha.ts             # haRouter (/ha); haEnrollRouter (/ha/enroll, PUBLIC)
@@ -59,7 +60,8 @@ src/
 │   ├── crypto/identity:      apiTokenService, agentTokenService, authService, verificationService, eventService
 │   ├── operators/auth:       userService, roleService, groupMappingService, sessionRevocationService, passwordPolicyService,
 │   │                         sessionSettingsService, totpService, totpStepService, settingsStore (shared Setting-row cache),
-│   │                         userTimezoneService (per-account display timezone)
+│   │                         userTimezoneService (per-account display timezone),
+│   │                         userThemeService (per-account theme + the install default; business rule 21)
 │   ├── operator SSO:         samlAuthService, oidcAuthService, ldapAuthService, entraProxyAuthService, passkeyService,
 │   │                         ssoProvisioning (find-or-provision), ssoProbe (SSRF-guarded IdP reachability)
 │   ├── integrations:         httpClient, integrationConfig, integrationService, integrationHealthService,

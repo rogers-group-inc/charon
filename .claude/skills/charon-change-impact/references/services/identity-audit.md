@@ -297,6 +297,41 @@ or spreads `timeZoneOpts()`. Otherwise it ignores the account's choice.
 
 ---
 
+## services/userThemeService.ts
+
+**What it owns:** the per-account theme and the install's default (business rule 21), ported
+from polaris (its rule 216). It owns `User.themePreference` and the `ui.defaultTheme` Setting.
+**Public API:** `normalizeThemePreference`, `describeThemePreference`, `resolveTheme`,
+`getServerDefaultTheme`, `setServerDefaultTheme`, `getUserTheme`, `setUserTheme`,
+`_resetDefaultThemeCache` (tests), `DEFAULT_THEME_SETTING_KEY`; types `ThemePreference`,
+`ThemeSource`.
+**Cross-service deps:** `eventService`. `setUserTheme` writes `user.theme.changed`;
+`setServerDefaultTheme` writes `server.default_theme.changed`.
+**Used by:**
+- `src/api/routes/userTheme.ts` (`/me/theme`, the Themes dialog and the band's hour steps).
+- `src/api/routes/settings/customization.ts` (`/server-settings/default-theme`, the Default Theme
+  card).
+- `src/api/routes/auth.ts`: `/me` echoes the resolved `theme` and `themeSource`.
+- `public/js/theme-core.js` mirrors the normalizer (`normalizeThemePref`) and the custom colour
+  keys (`THEME_CUSTOM_KEYS`); `public/js/theme-init.js` paints the remembered result.
+
+**Invariants:**
+- `normalizeThemePreference` is the one validator: both PUTs refuse what it refuses (400), and
+  every read runs stored JSON through it, so a malformed row reads as "no choice".
+- `variant: "auto"` (follow the device) is the server default's alone (`allowAuto`).
+- Resolution is own choice → server default → none (`resolveTheme`); none = the browser keeps
+  its own time-of-day theme.
+- A band step (erdtree → erdtree) is saved without an Event; every other change is audited. An
+  unchanged value writes nothing.
+- `getServerDefaultTheme` is read on every `/auth/me`; it is cached in-process for 30 s and
+  replaced on this process's own write (another web process sees a change within 30 s).
+
+**When changing this:** a new field in the preference changes `normalizeThemePref` in
+`public/js/theme-core.js` in the same commit, and `themeCustomVars` if it paints. Polaris owns
+the design (`styles.css` token blocks are its); port from there.
+
+---
+
 ## services/totpService.ts
 
 **What it owns:** pure RFC 6238 helpers — secret generation, the otpauth URI + QR SVG, code →
@@ -425,7 +460,7 @@ reported set changed (it is on the heartbeat path of every endpoint).
 **Used by:** nearly every writer — `src/api/routes/auth.ts`, `endpoints.ts`, `maintenance.ts`,
 `serverSettings.ts`, every `src/api/routes/settings/*.ts` mutation; services agentEnrollment,
 apiToken, assetTag, backup, customGroup, fortinetEnforcement, integration,
-invitationCode, policy, rebootSettings, tagReconciler, tag, update,
+invitationCode, policy, rebootSettings, tagReconciler, tag, update, userTheme, userTimezone,
 verification.
 **Invariants:** best-effort — a failed write never breaks the underlying operation. Every
 audit-worthy mutation writes one.

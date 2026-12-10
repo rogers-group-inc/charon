@@ -133,6 +133,7 @@ src/
 │   ├── escalateNotifications.ts   # leader 60-s tick: escalation tiers + repeats of unhandled alerts
 │   ├── maintenanceScheduler.ts    # leader 30-s tick: reconcileMaintenance — open / close endpoint maintenance windows, expire holds (rule 22(k))
 │   ├── sendQuietTimeSummaries.ts  # leader 60-s tick: create due quiet-time summaries, email pending ones, release held follow-ups (rule 22(j))
+│   ├── seedBaselineAutomations.ts # leader, once per install (Setting marker seedBaselineAutomationsSeededAt): the baseline automations — endpoint conditions + system-event rules, ported from polaris
 │   └── endpointSilenceJob.ts      # leader 60-s tick: online endpoints silent for 2 heartbeat intervals → offline (fleet-dark guard)
 ├── utils/
 │   ├── role.ts               # CHARON_ROLE → roleConfig() flags

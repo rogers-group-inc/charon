@@ -346,6 +346,9 @@ function startSchedulers(cfg: RoleConfig): void {
   void import("./jobs/maintenanceScheduler.js").then((m) => m.maintenanceSchedulerJob.start());
   // Quiet-time summaries (rule 22(j)): the other half of a hold the engine took.
   void import("./jobs/sendQuietTimeSummaries.js").then((m) => m.sendQuietTimeSummariesJob.start());
+  // Baseline automations (ported from polaris): seed-once examples of every
+  // trigger / reset shape — never again after the marker is stamped.
+  void import("./jobs/seedBaselineAutomations.js").then((m) => m.runSeedBaselineAutomations());
   // Fresh install: adopt the bootstrap cert's pin as the canonical agent pin
   // (no-op once any canonical pin exists).
   void import("./services/webServerService.js")

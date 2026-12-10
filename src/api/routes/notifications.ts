@@ -5,21 +5,24 @@
  * Mounted at /api/v1/alerts. Gates (polaris's keys):
  *   GET  /            alerts:read       (list; filters severity / acknowledged / assetId / search)
  *   GET  /counts      alerts:read       (live counts for the Events Alerts badge + sidebar dot)
- *   POST /acknowledge alerts:write      (any alert — Charon has no write scope, see below)
- *   POST /clear       alertClear:write  (its own key, as in polaris)
+ *   POST /acknowledge alerts:write      (and, per rule 22(m) / polaris rule 141(e), at
+ *                     Read-Write only an alert whose endpoint — the lead, or any
+ *                     grouped member — the caller enrolled; an alert with no
+ *                     endpoint is Full Read-Write; assertAlertsInScope checks every
+ *                     id before any write)
+ *   POST /clear       alertClear:write  (its own key, as in polaris) + the same scope
+ *                     as acknowledge. GET / rows carry canAcknowledge / canClear.
  *   GET  /:id         alerts:read       (one alert, for the acknowledge page)
  *
- * Charon divergences: polaris narrows the reads to the caller's REGIONS and
- * the writes to alerts on devices the caller owns or that carry one of their
- * tags (polaris rule 141(e)). Charon has no regions and no operator tags, so an
- * alerts:read caller reads every alert and an alerts:write caller acknowledges
- * any. Rows still carry polaris's per-row canAcknowledge / canClear so the
- * shared UI reads the same shape.
+ * Charon divergences: polaris narrows the READS to the caller's regions, and
+ * widens the write scope by the caller's tags. Charon has no regions and no
+ * operator tags, so an alerts:read caller reads every alert and the write scope
+ * is the owner half alone (notificationService.alertScopeFlags).
  *
  * Rule CRUD lives in notificationRules.ts; business logic in notificationService.
  */
 
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { requirePermission, hasPermission } from "../middleware/permissions.js";
 import { intQuery, boolQuery } from "../../utils/queryParams.js";
@@ -29,6 +32,9 @@ import {
   clearNotifications,
   getNotificationForViewer,
   liveAlertCounts,
+  alertScopeFlags,
+  assertAlertsInScope,
+  type AlertWriteCaller,
 } from "../../services/notificationService.js";
 
 const ListQuery = z.object({
@@ -71,6 +77,19 @@ function actorOf(req: { session?: { username?: string }; apiToken?: { name?: str
   return "unknown";
 }
 
+/**
+ * Rule 22(m): the caller as the acknowledge / clear scope judges it. Judged on
+ * the `alerts` key for both verbs (clear additionally needs alertClear:write,
+ * which has no fullwrite rung of its own). An API token owns nothing, so below
+ * Full Read-Write it reaches no alert (the rule 22(h) convention).
+ */
+function alertWriteCaller(req: Request): AlertWriteCaller {
+  return {
+    username: req.apiToken ? null : (req.session?.username ?? null),
+    fullwrite: hasPermission(req, "alerts", "fullwrite"),
+  };
+}
+
 notificationsRouter.get("/", requirePermission("alerts", "read"), async (req, res, next) => {
   try {
     const q = ListQuery.parse(req.query);
@@ -87,9 +106,14 @@ notificationsRouter.get("/", requirePermission("alerts", "read"), async (req, re
       limit: intQuery(q.limit),
       offset: intQuery(q.offset),
     });
+    // Rule 22(m): per-row verbs for THIS caller (clear also needs its key).
     const mayAck = hasPermission(req, "alerts", "write");
     const mayClear = hasPermission(req, "alertClear", "write");
-    res.json({ ...result, notifications: result.notifications.map((n) => ({ ...n, canAcknowledge: mayAck, canClear: mayClear })) });
+    const flags = mayAck || mayClear
+      ? await alertScopeFlags(alertWriteCaller(req), result.notifications.map((n) => n.id))
+      : { all: false, inScope: new Map<string, boolean>() };
+    const reach = (id: string) => flags.all || flags.inScope.get(id) === true;
+    res.json({ ...result, notifications: result.notifications.map((n) => ({ ...n, canAcknowledge: mayAck && reach(n.id), canClear: mayClear && reach(n.id) })) });
   } catch (err) { next(err); }
 });
 
@@ -102,6 +126,7 @@ notificationsRouter.get("/counts", requirePermission("alerts", "read"), async (_
 notificationsRouter.post("/acknowledge", requirePermission("alerts", "write"), async (req, res, next) => {
   try {
     const { ids, note, source } = AckSchema.parse(req.body);
+    await assertAlertsInScope(alertWriteCaller(req), ids, "acknowledge");
     const count = await acknowledgeNotifications(ids, actorOf(req), note, { source: source ?? "ui" });
     res.json({ acknowledged: count });
   } catch (err) { next(err); }
@@ -110,6 +135,7 @@ notificationsRouter.post("/acknowledge", requirePermission("alerts", "write"), a
 notificationsRouter.post("/clear", requirePermission("alertClear", "write"), async (req, res, next) => {
   try {
     const { ids } = ClearSchema.parse(req.body);
+    await assertAlertsInScope(alertWriteCaller(req), ids, "clear");
     const count = await clearNotifications(ids, actorOf(req));
     res.json({ cleared: count });
   } catch (err) { next(err); }

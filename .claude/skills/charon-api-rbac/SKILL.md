@@ -59,7 +59,8 @@ applies its own `requirePermission(functionKey, level)`. Handlers are thin: vali
 The automation keys (business rule 22) follow the generic matrix: Administrator fullwrite,
 Operator write, Read-Only read on `automationManagement`, `alerts`, `alertClear`,
 `maintenanceManagement` and `contacts` — so an Operator can acknowledge (`alerts` write) and
-clear (`alertClear` write) alerts. `maintenanceManagement` (rule 22(k)) adds an ownership
+clear (`alertClear` write) alerts on the endpoints it enrolled; any alert, or one naming no
+endpoint, needs `alerts` fullwrite (rule 22(m)). `maintenanceManagement` (rule 22(k)) adds an ownership
 split: write reaches only schedules the caller created, naming only endpoints the caller
 enrolled; fullwrite reaches every schedule and is the only level that may save endpoint filters
 (criteria). `contacts` (rule 22(l)) likewise: write edits the address-book contacts the caller

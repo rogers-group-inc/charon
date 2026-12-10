@@ -260,3 +260,45 @@ Full Read-Write curates anyone's. The client hides Edit / Delete on rows the ser
 `tests/unit/contactService.test.ts`, `tests/unit/notificationAssetContacts.test.ts`,
 `tests/unit/addressBookDom.test.ts`, `tests/unit/automationRecipientPills.test.ts`,
 `tests/unit/automationRecipientGroups.test.ts`, `tests/unit/notificationTypesActions.test.ts`.
+
+<a id="rule-22m"></a>
+## Rule 22m — Acknowledging or clearing an alert reaches only the endpoints you brought in, below Full Read-Write
+
+### What happened
+
+2026-12-10. The first port let any `alerts:write` caller acknowledge or clear every alert,
+because Polaris's write scope (polaris rule 141(e)) is built from the caller's tags and Charon
+accounts carry none. The owner asked for the closest faithful equivalent rather than dropping
+the scope.
+
+### Why it happened
+
+Polaris's 141(e) has two halves: Read-Write reaches the records the caller OWNS, widened by
+the records that carry one of the caller's tags; Full Read-Write reaches everything. Only the
+tag half depends on something Charon lacks. Charon already has a notion of ownership for
+endpoints — the invitation code or agent deployment that brought an endpoint in names its
+creator, and rule 22(h)'s "My conflicts" is built on it.
+
+### The decision
+
+Carry the owner half verbatim and drop the tag half. Alternatives considered and rejected:
+
+- **The bound user's own endpoints.** The person bound to a laptop is the end user, not the
+  operator acknowledging its alert; an operator account and a directory user are different
+  identities in Charon.
+- **Directory-group / custom-group scope.** Charon's directory groups produce ZTNA tags on
+  endpoints, but an operator account has no group membership of its own (SSO group mappings
+  only choose a role), so there is nothing to intersect with.
+- **A role-only scope (keep `alerts:write` = every alert).** Faithful to nothing: it is the
+  divergence this clause removes.
+
+Consequences: the built-in Operator role (alerts write) can acknowledge and clear alerts on the
+endpoints it enrolled or push-deployed; acknowledging anything else, or an alert naming no
+endpoint (an integration or user event), needs Full Read-Write (Administrator). An API token
+owns nothing (the 22(h) convention), so only a token whose role holds `alerts` fullwrite can
+acknowledge. The ack page shows its existing "your account can't acknowledge" card on a 403,
+and the Alerts slide-in hides the verbs on rows the caller cannot reach.
+
+### Tests
+
+`tests/unit/alertAckScope.test.ts`.

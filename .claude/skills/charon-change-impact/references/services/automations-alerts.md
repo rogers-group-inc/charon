@@ -113,12 +113,14 @@ clear — plus the per-tick sweeps.
 `ackNoteProblem`, `acknowledgeNotifications` (`AckSource` ui | ack_page | web_push_action),
 `clearNotifications`, `clearSuppressedAlerts`, `clearExpiredTestAlerts`, `TEST_ALERT_TTL_MS`,
 `activeAlertSummaryByAsset`, `getAssetNotifications`, `summarizeMatchingRule`,
-`clearedSubjectParts`, `liveAlertCounts`.
+`clearedSubjectParts`, `liveAlertCounts`, `alertScopeFlags`, `assertAlertsInScope`
+(`AlertWriteCaller`).
 **Cross-service deps:** `notificationRuleService`, `automationActionService` (reset actions on
-clear), `eventService`; `src/utils/alertSeverity.ts`, `src/utils/triggerSummary.ts`.
+clear), `eventService`, `conflictService` (`ownedEndpointWhere`, rule 22(m)); `src/utils/alertSeverity.ts`, `src/utils/triggerSummary.ts`.
 **Used by:** `src/api/routes/notifications.ts`, `src/jobs/evaluateNotificationRules.ts`.
-**Invariants:** acknowledging needs `alerts:write` and reaches every alert (no tag write-scope
-in Charon); clearing needs `alertClear:write`. A required ack note is enforced server-side
+**Invariants:** acknowledging needs `alerts:write`, clearing `alertClear:write`; below `alerts`
+fullwrite both reach only alerts whose endpoint (lead or grouped member) the caller enrolled,
+every id judged before any write (rule 22(m)) — two reads per batch, fleet-size independent. A required ack note is enforced server-side
 (`ackNoteProblem`). `liveAlertCounts` is one groupBy — fleet-size independent (rule 22h).
 `clearSuppressedAlerts` implements rule 22a.
 **When changing this:** a new ack source → `AckSource`, the route's Zod enum,

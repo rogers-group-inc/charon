@@ -341,3 +341,15 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    rows `createdBy` the caller, fullwrite anyone's — the UI mirrors the gate. Contact events
    carry no details payload. Region and tag recipients are not ported.
    → [narrative-22.md#rule-22l](narrative-22.md#rule-22l)
+22m. **Acknowledging or clearing an alert reaches only the endpoints you brought in, below Full
+   Read-Write** (polaris 141(e), owner half) — `alerts` fullwrite reaches every alert. At
+   `alerts` write (and for clear, `alertClear` write too) a caller reaches an alert whose
+   endpoint — the lead `assetId`, or any grouped member (rule 22(e)) — they enrolled: brought
+   in by their invitation code or agent deployment (`conflictService → ownedEndpointWhere()`,
+   the rule 22(h) "mine"). An alert naming no endpoint is Full Read-Write only; an API token
+   owns nothing. `notificationService → alertScopeFlags()` judges a batch in two reads, and
+   `assertAlertsInScope()` checks EVERY id before any write, so one out-of-scope alert refuses
+   the whole selection (403). `GET /alerts` rows carry `canAcknowledge` / `canClear` for the
+   caller. Polaris's tag half (records carrying the caller's tags) is not carried: Charon
+   accounts carry no tags. Reads are not scoped.
+   → [narrative-22.md#rule-22m](narrative-22.md#rule-22m)

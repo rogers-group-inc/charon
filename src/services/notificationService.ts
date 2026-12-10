@@ -27,6 +27,7 @@ import { findRulesMatchingAsset } from "./notificationRuleService.js";
 import { effectiveAckNoteForSeverity, parseSeverityBands, alertOwnerOf, expandResetActions, parseEscalationFired, isDownDetectionTrigger, type Trigger } from "./notificationTypes.js";
 import { higherAlertSeverity } from "../utils/alertSeverity.js";
 import { recoveredConditionSuffix } from "../utils/triggerSummary.js";
+import { ownedEndpointWhere } from "./conflictService.js";
 
 interface ListFilters {
   severity?: string[];
@@ -335,6 +336,96 @@ export function clearedSubjectParts(templateCtx: unknown): { asset?: string; dim
     ...(pick("dimension.suffix") !== undefined ? { dimensionSuffix: pick("dimension.suffix") } : {}),
     ...(pick("condition.suffix") ? { conditionSuffix: pick("condition.suffix") } : {}),
   };
+}
+
+// ─── Acknowledge / clear scope (rule 22(m), polaris rule 141(e)) ─────────────
+
+/**
+ * Who is acknowledging or clearing. `fullwrite` = the caller holds `alerts`
+ * fullwrite (judged on the `alerts` key for BOTH verbs, as in polaris: the
+ * `alertClear` key has no fullwrite rung of its own). `username` is the
+ * signed-in account; an API token owns nothing, so it is null there.
+ */
+export interface AlertWriteCaller {
+  username: string | null;
+  fullwrite: boolean;
+}
+
+export interface AlertScopeFlags {
+  /** Full Read-Write: every alert, nothing was looked up. */
+  all: boolean;
+  /** Per alert id: is its endpoint (the lead, or any grouped member) the caller's? */
+  inScope: Map<string, boolean>;
+  /** Alerts naming no endpoint at all — Full Read-Write only. */
+  noDevice: Set<string>;
+}
+
+/** The endpoint ids an alert names: its lead and every grouped member. */
+function alertEndpointIds(row: { assetId: string | null; members: unknown }): string[] {
+  const out: string[] = [];
+  if (row.assetId) out.push(row.assetId);
+  if (Array.isArray(row.members)) {
+    for (const m of row.members as { assetId?: unknown }[]) {
+      if (m && typeof m.assetId === "string" && m.assetId) out.push(m.assetId);
+    }
+  }
+  return out;
+}
+
+/**
+ * Rule 22(m) (polaris rule 141(e), owner half): which of `ids` the caller may
+ * acknowledge or clear. Full Read-Write reaches every alert. Read-Write reaches
+ * an alert whose endpoint — the lead, or any member of a grouped alert
+ * (rule 22(e)) — the caller OWNS: brought in by their invitation code or push
+ * deployment (conflictService.ownedEndpointWhere, the ownership "My conflicts"
+ * already uses, rule 22(h)). Polaris widens the same scope by the caller's
+ * tags; Charon accounts carry none, so only the owner half is carried. An
+ * alert naming no endpoint (an event about an integration, a user) is Full
+ * Read-Write only. Two reads however many ids: the alerts, then the owned
+ * subset of their endpoints.
+ */
+export async function alertScopeFlags(caller: AlertWriteCaller, ids: string[]): Promise<AlertScopeFlags> {
+  const inScope = new Map<string, boolean>();
+  const noDevice = new Set<string>();
+  if (caller.fullwrite) return { all: true, inScope, noDevice };
+  if (ids.length === 0) return { all: false, inScope, noDevice };
+  const rows = await prisma.notification.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, assetId: true, members: true },
+  });
+  const allIds = Array.from(new Set(rows.flatMap(alertEndpointIds)));
+  const owned = new Set<string>();
+  if (caller.username && allIds.length) {
+    const mine = await prisma.endpoint.findMany({
+      where: { id: { in: allIds }, ...ownedEndpointWhere(caller.username) },
+      select: { id: true },
+    });
+    for (const e of mine) owned.add(e.id);
+  }
+  for (const row of rows) {
+    const endpointIds = alertEndpointIds(row);
+    if (endpointIds.length === 0) noDevice.add(row.id);
+    inScope.set(row.id, endpointIds.some((id) => owned.has(id)));
+  }
+  return { all: false, inScope, noDevice };
+}
+
+/**
+ * 403 unless EVERY id is in the caller's scope — checked before any write, so
+ * a selection with one out-of-scope alert changes nothing (polaris rule
+ * 141(e)). An id that names no alert is left to the verb, which skips it.
+ */
+export async function assertAlertsInScope(caller: AlertWriteCaller, ids: string[], verb: "acknowledge" | "clear"): Promise<void> {
+  const flags = await alertScopeFlags(caller, ids);
+  if (flags.all) return;
+  for (const id of ids) {
+    if (flags.noDevice.has(id)) {
+      throw new AppError(403, `Forbidden — to ${verb} an alert that names no endpoint needs Full Read-Write on alerts`);
+    }
+    if (flags.inScope.has(id) && !flags.inScope.get(id)) {
+      throw new AppError(403, `Forbidden — at Read-Write you can only ${verb} alerts on endpoints you enrolled`);
+    }
+  }
 }
 
 /** How an acknowledgement reached us — audit detail only, never a gate. */

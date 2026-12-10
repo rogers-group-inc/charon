@@ -30,8 +30,8 @@
   session timeout, Local Login Access, the agent sign-in mode), serverSettingsSystem,
   serverSettingsData, and the automation keys ported from Polaris (business rule 22):
   **automationManagement** (automations, alert groups, delivery channels — write = create /
-  edit / delete), **alerts** (view alerts; write = acknowledge any alert — Polaris's tag
-  write-scope is not carried), **alertClear** (write = clear / dismiss),
+  edit / delete), **alerts** (view alerts; write = acknowledge alerts on endpoints the caller
+  enrolled, fullwrite = any alert — rule 22(m), the owner half of Polaris's write scope), **alertClear** (write = clear / dismiss),
   **maintenanceManagement** (endpoint maintenance schedules and ad-hoc windows, rule 22(k) —
   write = own schedules over endpoints the caller enrolled; fullwrite = any schedule and
   criteria-based targeting) and **contacts** (the address book, rule 22(l): read browses,

@@ -298,11 +298,11 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `POST   /delivery-channels/:id/generate-vapid` — mint and seal the VAPID keypair — write
 
 ### Alerts — per route `alerts` / `alertClear` (`src/api/routes/notifications.ts`, mounted at `/alerts`)
-- `GET    /alerts` — `?severity=&acknowledged=&assetId=&search=&includeCleared=&sortBy=&sortDir=&limit=&offset=`; rows carry `canAcknowledge` / `canClear` — `alerts` read
+- `GET    /alerts` — `?severity=&acknowledged=&assetId=&search=&includeCleared=&sortBy=&sortDir=&limit=&offset=`; rows carry `canAcknowledge` / `canClear` for the caller (rule 22(m)) — `alerts` read
 - `GET    /alerts/counts` — `{ live, unacknowledged, acknowledged, bySeverity }` (test alerts excluded) — `alerts` read
 - `GET    /alerts/:id` — one alert for the viewer (the ack page) — `alerts` read
-- `POST   /alerts/acknowledge` — `{ ids (≤ 2000), note?, source?: ack_page | web_push_action }` (default source `ui`) — `alerts` write; a required ack note is enforced
-- `POST   /alerts/clear` — `{ ids (≤ 2000) }` — `alertClear` write; runs reset actions
+- `POST   /alerts/acknowledge` — `{ ids (≤ 2000), note?, source?: ack_page | web_push_action }` (default source `ui`) — `alerts` write, scoped below fullwrite to alerts on endpoints the caller enrolled; every id checked before any write (rule 22(m)); a required ack note is enforced
+- `POST   /alerts/clear` — `{ ids (≤ 2000) }` — `alertClear` write + the same `alerts` scope as acknowledge (rule 22(m)); runs reset actions
 
 ### Maintenance schedules — per route `maintenanceManagement` (`src/api/routes/maintenanceSchedules.ts`, mounted at `/maintenance-schedules`)
 - `GET    /maintenance-schedules` — every schedule; rows carry `canEdit` for a write caller (own schedules, or all at fullwrite) — read

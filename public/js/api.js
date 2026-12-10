@@ -49,6 +49,7 @@
           var msg = data && data.error ? data.error : "Request failed (" + res.status + ")";
           var err = new Error(msg);
           err.status = res.status;
+          err.data = data;
           throw err;
         }
         return data;

@@ -68,6 +68,7 @@
       var body = document.getElementById("epBody");
       if (!data.endpoints.length) { body.innerHTML = '<tr><td colspan="9" class="empty-state">No endpoints enrolled yet. Create an invitation code to enroll an agent.</td></tr>'; return; }
       body.innerHTML = data.endpoints.map(epRow).join("");
+      focusLinkedEndpoint();
       if (canEnforce) data.endpoints.forEach(function (e) {
         var t = document.querySelector('[data-enforce="' + e.id + '"]');
         if (t) t.addEventListener("click", function () { toggleEnforcement(e); });
@@ -81,6 +82,20 @@
         });
       });
     });
+  }
+
+  // `/endpoints.html?id=<id>` — the Browsers list's Endpoint link (business
+  // rule 20): scroll to that endpoint's row and mark it, on the first paint only.
+  var linkedEndpointShown = false;
+  function focusLinkedEndpoint() {
+    if (linkedEndpointShown) return;
+    linkedEndpointShown = true;
+    var id = null;
+    try { id = new URL(window.location.href).searchParams.get("id"); } catch (_) { id = null; }
+    var row = id ? document.getElementById("ep-" + id) : null;
+    if (!row) return;
+    row.classList.add("selected");
+    row.scrollIntoView({ block: "center" });
   }
 
   // Turning enforcement ON makes the agent write firewall rules on that host,

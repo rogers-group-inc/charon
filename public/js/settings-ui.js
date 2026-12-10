@@ -16,6 +16,9 @@ var currentUsername = null;
 var currentUserRole = null;
 var currentRolePermissions = {};
 var currentUserAuthProvider = "local"; // how THIS session signed in: local / ldap / saml / oidc / entra-proxy / passkey
+// Business rule 20: on the browser approver list (and the gate is on)? Drives
+// the pending dots and the Approve / Reject / Issue enrollment code controls.
+var currentDeviceApprover = false;
 
 var _PERM_RANK = { none: 0, read: 1, write: 2, fullwrite: 3 };
 function permLevel(key) { return currentRolePermissions[key] || "none"; }
@@ -53,6 +56,7 @@ window.__charonUserReady = window.Charon.init().then(function (user) {
   currentUserRole = user.role || null;
   currentRolePermissions = user.permissions || {};
   currentUserAuthProvider = user.authProvider || "local";
+  currentDeviceApprover = user.deviceApprover === true;
   return user;
 });
 

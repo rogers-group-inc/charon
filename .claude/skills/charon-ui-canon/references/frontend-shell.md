@@ -6,7 +6,8 @@ Vanilla, no build. `api.js` (CSRF-threaded fetch, 401→login), `app.js`
 (`Charon.init()` → fetch `/auth/me` → render permission-gated sidebar → page
 load; toast; theme), `table-sf.js` + `styles.css` (verbatim from polaris) +
 `charon.css` (overlay), `theme-init.js` (polaris theme system, below). Pages: login, index (dashboard), endpoints, tags,
-groups, integrations, server-settings (tabbed), events, users, account, signed-out, setup.
+groups, integrations, server-settings (tabbed), events, users, account, agent-login, device-approve,
+signed-out, setup, and device (the browser-registration screen, no app shell).
 
 ## Nav and permission gating
 
@@ -19,6 +20,8 @@ when `can(permKey, "read")` — `permKey` may be an array, any one of which suff
 - **Layout: 16:9 / 16:10 / Auto**. This is per browser: localStorage `charon-layout` sets
   `<html data-layout>`, which styles.css's `--layout-max-width` reads.
 - **My account**.
+- **My browsers**. The browsers this account signed in from (business rule 20): app.js loads
+  `user-devices.js` on first use and calls `CharonDevices.openMine()` (`/auth/devices`).
 - **Logout**.
 
 Unlike polaris, the password, two-factor and passkey setup rows are not in the menu. They live on
@@ -56,6 +59,24 @@ comment); the sidebar, login and favicon pick it up, swapping on a theme-family 
 An uploaded logo also becomes the favicon. `tests/unit/brandLogo.test.ts` covers the resolver
 and fails if `ART` names a missing file.
 
+## Registered-browser gate, client half (business rule 20)
+
+With the gate on, the server answers every data request from a browser that is not a
+registered browser of the signed-in account with one refusal, 403
+`{code:"device_not_registered"}`. `app.js` (top of the file, `window.CharonDeviceGate`) wraps
+`window.fetch` once, so both client layers and every raw fetch are covered: on that refusal
+it clears sessionStorage, Cache Storage and every localStorage key except
+`DEVICE_GATE_KEEP_KEYS` (`charon-theme`, `charon-branding`, `charon-layout`), then
+`location.replace("/device.html")`. `Charon.init()` sends the same refusal from `/auth/me` to
+the gate instead of the login page. `device.js` keeps its own copy of the keep list (it loads
+no app.js); `tests/unit/deviceGateClient.test.ts` runs the real block and holds the two lists
+equal. A new appearance-only localStorage key belongs in both lists, or the gate wipes it.
+
+The Users nav item carries `#nav-device-dot` (yellow) while browsers wait for approval:
+`refreshDeviceDot()` polls `/devices/pending-count` every 30 s, only for an approver
+(`/auth/me → deviceApprover`); `window.refreshDeviceDot` lets the Browsers slide-over
+refresh it after an approval.
+
 ## Theme system (polaris's, ported whole)
 
 Three selectable themes — `morning`, `noon` (daylight family) and `nightfall` (dark, the
@@ -92,8 +113,8 @@ must never link `page-transitions.css` (logging in would crossfade).
 
 ## `window.Charon`
 
-`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `logout`, `setBranding`, `isLightTheme`,
-`advanceTheme` — exported by `public/js/app.js`.
+`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `isDeviceApprover`, `logout`,
+`setBranding`, `isLightTheme`, `advanceTheme` — exported by `public/js/app.js`.
 Page scripts call `Charon.init()` first and build after it resolves; an unauthenticated
 `/auth/me` redirects to `/login.html`.
 

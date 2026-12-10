@@ -227,16 +227,21 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    `NotificationRuleState.assetId` keep Polaris's column names and hold the endpoint's id and
    hostname. Triggers read only what Charon has — current-state endpoint metrics and fields,
    Charon `Event`s and the change-type actions in `CHANGE_TYPE_ACTIONS`; Polaris's telemetry,
-   dependency, maintenance, quiet-time, script and reboot paths are not carried. Code citing a
-   bare Polaris number says "polaris rule N"; Charon's sub-clauses below are cited in code as
-   22(a)…22(i). Leans on rules 3, 5, 7, 10.
+   dependency, path-check, script and reboot paths are not carried. Quiet time (22j),
+   endpoint maintenance (22k), the address book (22l), the acknowledge scope (22m) and the
+   baseline automations (`jobs/seedBaselineAutomations.ts`) are. Code citing a Polaris number
+   says "polaris rule N" — or the Charon clause it became, with the Polaris number beside it;
+   no bare Polaris number appears in the notification code, tests or UI. Charon's sub-clauses
+   below are cited in code as 22(a)…22(m). Leans on rules 3, 5, 7, 10.
    → [narrative-22.md#rule-22](narrative-22.md#rule-22)
 
 22a. **An automation alerts only about an endpoint that can still trigger** (polaris 37) —
    `notifications/scope.ts → isSuppressedForNotifications()` is the one gate: a revoked
-   endpoint is out of every scope, never fires, and `notificationService →
-   clearSuppressedAlerts()` clears its live alerts ahead of each engine tick. Charon has no
-   maintenance or silence state, so revocation is the only suppression.
+   endpoint, or one with an open maintenance window (rule 22(k)), is out of every alerting
+   scope and never fires. Revocation retires its live alerts (`notificationService →
+   clearSuppressedAlerts()`, ahead of each engine tick); a window retires only its DOWN alerts
+   and freezes the rest (they may recover only on evidence the agent reported after the window
+   opened).
    → [narrative-22.md#rule-22a](narrative-22.md#rule-22a)
 
 22b. **The more specific automation wins on the same trigger** (polaris 18) — Two enabled

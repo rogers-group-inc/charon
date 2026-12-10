@@ -38,7 +38,10 @@
 - **Group mapping** (SSO): `GroupMapping` rows map IdP group keys → roles;
   `pickHighestPrivilegeRoleId()` picks by `rankRole()` — admin-equivalent
   (`users` + `roles` fullwrite) outranks everything, otherwise the sum of levels, ties broken by
-  id.
+  id. A NEW user whose groups map nothing gets the built-in protected `Restricted` role (every
+  key `none`) + `needsRoleReview` — never `Read-Only`; a missing `Restricted` row is a 500
+  (`ssoProvisioning → provisionExternalUser()`, business rule 19). Its dashboard shows a
+  contact-your-administrator notice; signing in a device (`/agent-login`) still works.
 - **Escalation guards** — nobody hands out authority they do not hold. `requirePermission`
   stashes the resolved snapshot on `req.roleSnapshot` (token or session), and:
   - `assertNoPrivilegeEscalation(req, target, subject)` — a target matrix that is
@@ -147,8 +150,10 @@ Moved verbatim from TOUCHES.md.
 - **Owns:** function-key catalogue, access-level ranking, session snapshot.
 - **Used by:** every authenticated route mount + `app.js` nav gating.
 - **When changing:** adding a function key → seed it on built-in roles (`prisma/seed.ts`
-  matrix — now `src/cli/seed.ts → seedDatabase()`), guard the routes, and add it to the nav
-  map + any `Charon.can()` checks in the frontend.
+  matrix — now `src/cli/seed.ts → seedDatabase()`) EXCEPT `Restricted`, whose matrix stays `{}`
+  (rule 19), guard the routes, and add it to the nav map + any `Charon.can()` checks in the
+  frontend. A request the shell makes on every page (`app.js → init()`) must be ungated or
+  wrapped in `can()` — a Restricted session reaches no gated route.
 
 A client gate that names another page's permission key fails SILENTLY — no 403, the control
 just never renders. Check the route's `requirePermission` before choosing the key for a

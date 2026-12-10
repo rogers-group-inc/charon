@@ -218,3 +218,19 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    unit is installed the action is unavailable and the caller says so; a requested restart
    that does not happen fails the update step instead of hanging. Leans on rule 7.
    → [narrative-18.md#rule-18](narrative-18.md#rule-18)
+
+19. **A first-time sign-in with no group mapping gets no access** — when a SAML, OIDC, LDAP or
+   Entra App Proxy sign-in creates a NEW user and no group mapping resolves a role,
+   `ssoProvisioning → provisionExternalUser()` puts the account on the built-in `Restricted`
+   role (`DEFAULT_SSO_ROLE_NAME`), never `Read-Only`, and sets `User.needsRoleReview`. A
+   missing `Restricted` row is a mis-seed and a 500, never a fallback to a wider role.
+   `Restricted` is protected (`Role.isProtected`: no edit, rename or delete) and its name is
+   reserved in any case (`roleService` `RESERVED_NAMES_LC`). Its `permissions` matrix is
+   stored EMPTY, so every function key, a future one included, reads `none`
+   (`normalizePermissions()`); a seed or migration that writes a key onto every role must skip
+   it. An existing user's unmapped sign-in keeps their role; a group-mapped role still wins.
+   The dashboard (`public/js/dashboard.js`, keyed on `Charon.isRestrictedRole()`) shows a
+   contact-your-administrator notice and makes no further request, and the shell asks no route
+   the session cannot read. Signing in a device (`/agent-login`) is unaffected. Ported from
+   Polaris rule 214. Leans on rule 10.
+   → [narrative-19.md#rule-19](narrative-19.md#rule-19)

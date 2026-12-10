@@ -5,7 +5,10 @@
 - **Role** — a named permission set. `permissions` is a function-key → access-level JSON matrix
   (`src/api/middleware/permissions.ts → FUNCTION_KEYS`, levels none < read < write < fullwrite).
   `isProtected` blocks delete/rename of built-ins. Built-in roles (Administrator / Operator /
-  Read-Only) are seeded by `src/cli/seed.ts → seedDatabase()`.
+  Read-Only / Restricted) are seeded by `src/cli/seed.ts → seedDatabase()`. `Restricted`
+  (protected, `permissions` stored `{}` so every key reads `none`) is where a new unmapped SSO /
+  LDAP / App Proxy user lands; migration `20261210141200_restricted_role` also creates it
+  (business rule 19) — a seed or migration that writes a key onto every role must skip it.
 - **User** — an operator. `passwordHash` is null for SSO-only operators. `ssoGroups` caches the
   last-seen IdP group keys for re-resolution. TOTP enrollment is "in progress" when
   `totpSecret` set but `totpEnabledAt` null; `totpSecret` is a `crypto.ts` envelope (rule 3);
@@ -183,5 +186,6 @@ holding `users` AND `roles` at fullwrite ranks as admin-equivalent
 
 #### User
 
-`needsRoleReview` — set when SSO provisioning creates the account (or on its first login);
+`needsRoleReview` — set when SSO provisioning creates the account on the `Restricted` fallback
+because no group mapping resolved a role (rule 19);
 cleared by `userService → changeRole()` / `dismissRoleReview()`. The Users page badges it.

@@ -21,7 +21,7 @@
         <h2>Dashboard</h2>
       </div>
 
-      <div class="dashboard-grid">
+      <div class="dashboard-grid" id="dashboard-tiles">
         <div class="card"><div class="card-title">Endpoints online</div><p class="metric" id="mEndpoints">—</p></div>
         <div class="card"><div class="card-title">Active sessions</div><p class="metric" id="mSessions">—</p></div>
         <div class="card"><div class="card-title">Tag / policy sync</div><p class="metric" id="mSync">—</p></div>
@@ -29,11 +29,14 @@
         <div class="card"><div class="card-title">HA / leader</div><p class="metric" id="mLeader">—</p></div>
       </div>
 
-      <p class="muted" style="margin-top:1.25rem">
+      <p class="muted" id="dashboard-intro" style="margin-top:1.25rem">
         Live metrics wire up as the endpoint, tag, and enforcement subsystems
         populate. Enroll an agent from <a href="/endpoints.html">Endpoints</a> to
         get started.
       </p>
+
+      <!-- Business rule 19: the Restricted-role notice (dashboard.js). -->
+      <div id="dashboard-empty-state" class="dashboard-empty" hidden></div>
     </main>
   </div>
   <script src="/js/api.js"></script>

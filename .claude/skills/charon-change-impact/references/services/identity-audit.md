@@ -41,10 +41,13 @@ hand-off (`src/utils/pendingAuth.ts`), never a parallel one.
 **Used by:** `samlAuthService`, `oidcAuthService`, `ldapAuthService`, `entraProxyAuthService`.
 **Invariants:** a provisioned account has NO password (`passwordHash` null — the local path can
 never sign it in); a login whose groups map nothing keeps an existing user's role (a manual
-assignment is never clobbered) and gives a NEW user the built-in Read-Only role +
-`needsRoleReview`; SAML and App Proxy share `azureOid`, and the last login path owns
+assignment is never clobbered) and gives a NEW user the built-in `Restricted` role (every key
+`none`) + `needsRoleReview` — business rule 19; a missing `Restricted` row is a 500, never a
+fallback to a wider role; SAML and App Proxy share `azureOid`, and the last login path owns
 `authProvider` + `ssoGroups`.
-**When changing this:** renaming the Read-Only role breaks the fallback (500 on first SSO login).
+**When changing this:** the `Restricted` row comes from migration
+`20261210141200_restricted_role` AND `src/cli/seed.ts` — keep both, the in-app updater runs only
+migrations. Never point the fallback at a role with any grant (rule 19).
 
 ---
 
@@ -185,9 +188,10 @@ at 2000 operators (no per-row passkey or session lookups).
 
 ## services/roleService.ts
 
-**What it owns:** Role CRUD and the admin-equivalence guards. Administrator is protected (no
-edit / rename / delete); Operator and Read-Only are built-in (editable, not renamable, not
-deletable); custom roles are free.
+**What it owns:** Role CRUD and the admin-equivalence guards. Administrator and Restricted are
+protected (no edit / rename / delete; Restricted is the no-access SSO fallback, rule 19);
+Operator and Read-Only are built-in (editable, not renamable, not deletable); custom roles are
+free.
 **Public API:** `listRoles`, `getRole`, `createRole`, `updateRole`, `deleteRole`,
 `validateRoleName`, `normalizeRoleColor`, `countAdminEquivalentUsers`, `isAdminEquivalentRole`,
 `assertRoleDemotionAllowed`; types `RoleSummary`, `CreateRoleInput`, `UpdateRoleInput`.
@@ -196,7 +200,7 @@ deletable); custom roles are free.
 **Used by:** `src/api/routes/roles.ts`, `userService`.
 **Invariants:** every write calls `bumpRoleVersion()` so live session snapshots refresh; delete
 refuses while a user or API token holds the role (group mappings cascade); a built-in name
-cannot be taken by a custom role in any case.
+cannot be taken by a custom role in any case (`RESERVED_NAMES_LC`, `restricted` included).
 **When changing this:** a new function key needs no change here (matrices are normalized), but
 DOES need seeding in `src/cli/seed.ts`.
 

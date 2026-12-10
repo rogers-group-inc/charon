@@ -35,6 +35,18 @@ const BUILTIN_ROLES = [
     }),
   },
   { name: "Read-Only", description: "View-only access to all surfaces.", color: "#6b7280", isProtected: false, permissions: matrix(() => "read") },
+  // Business rule 19: where a first-time SSO / LDAP / App Proxy user with no
+  // group mapping lands. The matrix is stored EMPTY so every key, future ones
+  // included, reads `none` (normalizePermissions); never fill it from
+  // FUNCTION_KEYS. Migration 20261210141200_restricted_role creates the same
+  // row for an install updated in place.
+  {
+    name: "Restricted",
+    description: "No access to anything. New SSO / LDAP users land here until an administrator assigns a role. Locked — cannot be edited or deleted.",
+    color: "#8d6e63",
+    isProtected: true,
+    permissions: {} as Record<string, AccessLevel>,
+  },
 ];
 
 export async function seedDatabase(prisma: PrismaClient): Promise<void> {

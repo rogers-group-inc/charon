@@ -92,10 +92,18 @@ must never link `page-transitions.css` (logging in would crossfade).
 
 ## `window.Charon`
 
-`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `logout`, `setBranding`, `isLightTheme`,
-`advanceTheme` — exported by `public/js/app.js`.
+`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `isRestrictedRole`, `logout`,
+`setBranding`, `isLightTheme`, `advanceTheme` — exported by `public/js/app.js`.
 Page scripts call `Charon.init()` first and build after it resolves; an unauthenticated
 `/auth/me` redirects to `/login.html`.
+
+`isRestrictedRole()` is identity, not capability: true for the built-in no-access `Restricted`
+role (business rule 19), and used only by the dashboard to swap its tiles for a
+contact-your-administrator notice. Gate controls with `can(key, level)`. Every request
+`init()` makes on every page is ungated (`/auth/me`, `/me/timezone/detected`,
+`/server-settings/branding`) or wrapped in `can()` (`/server-settings/identification`, the
+sidebar version stamp, needs `serverSettingsSystem:read`) — a Restricted session reaches no
+gated route, so an unwrapped one is a 403 on every page load.
 
 ## Setup wizard
 

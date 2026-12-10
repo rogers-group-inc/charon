@@ -14,6 +14,9 @@
  *   DELETE /server-settings/branding/logo  serverSettingsSystem:write
  *   GET    /server-settings/reboot         serverSettingsSystem:read
  *   PUT    /server-settings/reboot         serverSettingsSystem:write
+ *   GET    /server-settings/default-theme  any authenticated user (business rule 21; polaris
+ *                                          serves it ungated too — /me/theme echoes it anyway)
+ *   PUT    /server-settings/default-theme  serverSettingsSystem:write
  */
 
 import { Router } from "express";
@@ -33,6 +36,7 @@ import {
   updateBranding,
 } from "../../../services/brandingService.js";
 import { getRebootSettings, saveRebootSettings } from "../../../services/rebootSettingsService.js";
+import { getServerDefaultTheme, setServerDefaultTheme } from "../../../services/userThemeService.js";
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -48,6 +52,10 @@ const BrandingUpdateSchema = z.object({
 });
 
 const RebootSettingsSchema = z.object({ requireNote: z.boolean() }).strict();
+
+// The theme's shape is checked by userThemeService's normalizer (one validator
+// for both theme routes and every read); here only that a body arrived.
+const DefaultThemeSchema = z.object({ theme: z.unknown() });
 
 function parse<S extends z.ZodTypeAny>(schema: S, body: unknown): z.infer<S> {
   const r = schema.safeParse(body ?? {});
@@ -146,6 +154,26 @@ router.put("/reboot", requirePermission("serverSettingsSystem", "write"), async 
   try {
     const body = parse(RebootSettingsSchema, req.body);
     res.json({ reboot: await saveRebootSettings(body, req.session?.username ?? "unknown") });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── Default theme (business rule 21, polaris rule 216) ───────────────────────
+// What an account that has never chosen a theme paints with. null clears it.
+
+router.get("/default-theme", async (_req, res, next) => {
+  try {
+    res.json({ theme: await getServerDefaultTheme() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/default-theme", requirePermission("serverSettingsSystem", "write"), async (req, res, next) => {
+  try {
+    const { theme } = parse(DefaultThemeSchema, req.body);
+    res.json({ theme: await setServerDefaultTheme(theme ?? null, req.session?.username ?? "unknown") });
   } catch (err) {
     next(err);
   }

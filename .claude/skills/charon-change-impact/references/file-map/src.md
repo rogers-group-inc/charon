@@ -179,6 +179,7 @@ src/
 │   ├── sleep.ts              # sleep(ms, signal?) — abort resolves early, never rejects (polaris)
 │   ├── graphThrottle.ts      # throttleDelayMs(): Retry-After / quota-reset → backoff ms (polaris azureArcService)
 │   ├── mac.ts                # MAC normalization (polaris)
+│   ├── maintenanceRecurrence.ts # recurrence math (polaris, verbatim): isInWindow, summaries — maintenance schedules + quiet-time windows
 │   ├── agentServerUrl.ts     # the script-safe agent server URL allowlist (polaris)
 │   ├── agentUnit.ts          # the Linux agent systemd unit as pure text (root + CAP_NET_ADMIN, Restart=always)
 │   ├── agentSilence.ts       # silence window + cutoff with the listening-since / fleet-dark guards (polaris)

@@ -49,21 +49,25 @@ beforeEach(() => {
   createdRules.length = 0;
 });
 
-/** Every `action: "…"` literal the server logs, read off src/ (the ground truth the globs must hit). */
+/** Every `action: "…"` literal the server logs, read off src/ once (the ground truth the globs must hit). */
+let ACTIONS: Set<string> | null = null;
 function loggedActions(): Set<string> {
+  if (ACTIONS) return ACTIONS;
   const out = new Set<string>();
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
-      const p = join(dir, name);
       if (name === "generated") continue;
+      const p = join(dir, name);
       if (statSync(p).isDirectory()) walk(p);
       else if (p.endsWith(".ts")) {
-        for (const m of readFileSync(p, "utf8").matchAll(/action: "([a-z_.]+)"/g)) out.add(m[1]);
-        for (const m of readFileSync(p, "utf8").matchAll(/"(agent\.[a-z]+_failed)"/g)) out.add(m[1]);
+        const src = readFileSync(p, "utf8");
+        for (const m of src.matchAll(/action: "([a-z_.]+)"/g)) out.add(m[1]);
+        for (const m of src.matchAll(/"(agent\.[a-z]+_failed)"/g)) out.add(m[1]);
       }
     }
   };
   walk(resolve(__dirname, "../../src"));
+  ACTIONS = out;
   return out;
 }
 

@@ -53,6 +53,7 @@ src/
 │       ├── notificationPreference.ts # /me/notification-preference: the caller's email / push / any (alerts:read per route; session account only)
 │       ├── pushSubscriptions.ts   # /push-subscriptions: the caller's browser Web Push subscriptions + VAPID key (alerts:read per route)
 │       ├── conflicts.ts           # /conflicts: enforcement drift / error + duplicate endpoints, ?mine=1, /count, /scope, /:id/retry (rule 22(h))
+│       ├── maintenanceSchedules.ts # /maintenance-schedules: CRUD, preview, occurrences, server-time, per-endpoint info + release (maintenanceManagement; rule 22(k))
 │       └── settings/         # Server Settings tabs ported from polaris; each route declares its own requirePermission
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
@@ -104,7 +105,8 @@ src/
 │   │                         vocabulary, pure), notificationEngine (+ notifications/: ruleModel, assetDetail, scope, readings,
 │   │                         evaluation, severityBands, alertLifecycle, alertActions, eventTail, preview, templating),
 │   │                         notificationService, notificationRuleService, alertGroupService, notificationDimensionService,
-│   │                         notificationCadenceService, notificationEscalationService, alertRenameService
+│   │                         notificationCadenceService, notificationEscalationService, alertRenameService,
+│   │                         maintenanceScheduleService (endpoint maintenance schedules, windows, holds — rule 22(k))
 │   ├── delivery (rule 22):   notificationChannelService, notificationDeliveryService (+ notificationChannels/: emailChannel,
 │   │                         webhookChannel, pushbulletChannel, webPushChannel, apiCallChannel), notificationRecipientService,
 │   │                         notificationPreferenceService, pushSubscriptionService, alertPushRecipientsService,
@@ -125,6 +127,7 @@ src/
 │   ├── evaluateNotificationRules.ts # leader 60-s tick: clearSuppressedAlerts → evaluateAllNotificationRules → clearExpiredTestAlerts
 │   ├── deliverNotifications.ts    # leader 15-s tick: drain pending NotificationDelivery rows (≤ 3 attempts)
 │   ├── escalateNotifications.ts   # leader 60-s tick: escalation tiers + repeats of unhandled alerts
+│   ├── maintenanceScheduler.ts    # leader 30-s tick: reconcileMaintenance — open / close endpoint maintenance windows, expire holds (rule 22(k))
 │   └── endpointSilenceJob.ts      # leader 60-s tick: online endpoints silent for 2 heartbeat intervals → offline (fleet-dark guard)
 ├── utils/
 │   ├── role.ts               # CHARON_ROLE → roleConfig() flags

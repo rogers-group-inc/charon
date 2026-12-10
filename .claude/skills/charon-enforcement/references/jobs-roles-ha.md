@@ -56,8 +56,9 @@ in `stopSchedulers()`):
 | `src/jobs/evaluateNotificationRules.ts` | every 60 s (first after 30 s) | the automation engine tick: `clearSuppressedAlerts` → `evaluateAllNotificationRules` (scopes, readings, holds, grouped alerts, the event tail) → `clearExpiredTestAlerts` (business rule 22) |
 | `src/jobs/deliverNotifications.ts` | every 15 s (first after 35 s) | drains pending `NotificationDelivery` rows (batch 200, ≤ 3 attempts) through email / webhook / Pushbullet / Web Push / api_call |
 | `src/jobs/escalateNotifications.ts` | every 60 s (first after 45 s) | escalation tiers and repeats of unacknowledged alerts |
+| `src/jobs/maintenanceScheduler.ts` | every 30 s (first after 15 s) | `reconcileMaintenance`: opens / closes endpoint maintenance windows from the schedules and holds, expires stale holds, prunes windows older than 400 days (business rule 22(k)) |
 
-The three automation jobs are built on `src/jobs/_defineJob.ts → defineJob()`: nothing runs until
+The automation jobs (and the maintenance scheduler) are built on `src/jobs/_defineJob.ts → defineJob()`: nothing runs until
 `start()`, and a tick still in flight when the next is due is skipped, never overlapped (rule 22i).
 
 ## HA / leader election

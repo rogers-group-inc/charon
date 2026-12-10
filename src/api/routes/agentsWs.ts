@@ -20,6 +20,7 @@ import { prisma } from "../../db.js";
 import { logger } from "../../utils/logger.js";
 import { incAgentWs, decAgentWs } from "../../metrics.js";
 import { attach, isAttached, startConfigRefreshListener, type Frame } from "../../services/agentChannelService.js";
+import { releaseAgentHoldsOnReattach } from "../../services/maintenanceScheduleService.js";
 
 const WS_PATH = "/api/v1/agents/ws";
 
@@ -55,7 +56,11 @@ export function attachAgentWsUpgradeHandler(server: Server): void {
   wss.on("connection", (ws: WebSocket, _req: unknown, endpointId: string) => {
     incAgentWs();
     const now = new Date();
-    void prisma.endpoint.update({ where: { id: endpointId }, data: { status: "online", wsConnectedAt: now, lastSeenAt: now } }).catch(() => {});
+    void prisma.endpoint.update({ where: { id: endpointId }, data: { status: "online", wsConnectedAt: now, lastSeenAt: now } })
+      // The agent is back: an upgrade / reinstall hold is over (rule 22(k)).
+      // After the status write, so the window closes on an endpoint already online.
+      .then(() => releaseAgentHoldsOnReattach(endpointId))
+      .catch(() => {});
 
     // The session manager owns the socket's lifecycle (ping / pong, replace-on-
     // redial, malformed-frame close) and the server→agent verbs (refresh-config).

@@ -10,7 +10,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { logEvent } from "../eventService.js";
 import { scopeForTrigger, type Trigger, type CompositeTrigger, type CompositeLeaf, type TriggerConditionGroup, severityRank, updateTierMetSince, sustainedSeverity, bandDescent, tierMetSinceChanged, ruleGroupsByAsset, METRIC_META, FIELD_META, isTriggerLeaf, triggerSignature, scopeRank, triggerHoldPolls, advanceRun, sustainedSeverityByRun, isAssetShadowed, type ShadowIndex as ShadowIndexOf } from "../notificationTypes.js";
 import { withRecoveryLookback, type DbRule, type ScopeAssetRow, type Reading, engineSustainPolls, type LeafRef, collectLeafRefs } from "./ruleModel.js";
-import { loadScopeAssets, isSuppressedForNotifications } from "./scope.js";
+import { loadScopeAssets, isSuppressedForNotifications, frozenFreshnessFor } from "./scope.js";
 import { resolveAssetMetricReadings, resolveAssetStateReadings, readingMeets, engineSustainSec, recoveredMeets, type SweepStateRow } from "./readings.js";
 import { type CompositeFireInfo, round2 } from "./templating.js";
 import { ruleHasBands, bandSeverityFor, tierLadderFor, readingRuns, tierRuns, CLEARED_RUNS, metSinceJson, metSinceOf, tierForSeverity } from "./severityBands.js";
@@ -64,11 +64,16 @@ async function clearVanishedStates(
   }
   if (scopeChecks.length > 0) {
     const ids = Array.from(new Set(scopeChecks.map((s) => s.assetId as string)));
-    const rows = await prisma.endpoint.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
+    const rows = await prisma.endpoint.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, status: true, maintenanceWindows: { where: { endedAt: null }, select: { id: true }, take: 1 } },
+    });
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const st of scopeChecks) {
       const a = byId.get(st.assetId as string);
-      if (a && isSuppressedForNotifications({ status: String(a.status) })) continue; // the revoked sweep (clearSuppressedAlerts) owns these
+      // Revoked: the revoked sweep (clearSuppressedAlerts) owns these. In a
+      // maintenance window (rule 22(k)): frozen, not "left the scope".
+      if (a && isSuppressedForNotifications({ status: String(a.status), inMaintenance: a.maintenanceWindows.length > 0 })) continue;
       vanished.push({ st, reason: "scope" });
     }
   }
@@ -125,10 +130,14 @@ export async function evaluateThresholdRule(
   const assets = await loadScopeAssets(scopeForTrigger(rule.scope, trigger), { monitoredOnly: true });
   // Every endpoint the scope resolved this tick (incl. carved-out ones).
   const scopeIds: Set<string> | null = new Set(assets.map((a) => a.id));
+  // Endpoints silenced this tick by an open maintenance window (rule 22(k)).
+  const suppressedIds = new Set<string>();
+  // The rows behind suppressedIds — the frozen-recovery pass re-reads them.
+  const suppressedAssets: ScopeAssetRow[] = [];
   // Endpoints carved out this tick by a more-specific same-signature automation.
   const shadowedIds = new Set<string>();
-  // The endpoints this tick actually evaluated (scope minus carved out). A
-  // custom reset condition resolves its own leaves against them.
+  // The endpoints this tick actually evaluated (scope minus suppressed / carved
+  // out). A custom reset condition resolves its own leaves against them.
   const activeAssets: ScopeAssetRow[] = [];
   // Precedence: only worth checking when this rule isn't already the most
   // specific in its signature group (and the group has a higher-rank peer).
@@ -136,7 +145,8 @@ export async function evaluateThresholdRule(
   const rank = sig ? scopeRank(rule.scope) : 0;
   const shadowable = !!(sig && shadowIndex && (shadowIndex.maxRankBySig.get(sig) ?? 0) > rank);
   for (const a of assets) {
-    if (shadowable && isAssetShadowed(shadowIndex!, rule, sig!, rank, a)) shadowedIds.add(a.id);
+    if (isSuppressedForNotifications(a)) { suppressedIds.add(a.id); suppressedAssets.push(a); }
+    else if (shadowable && isAssetShadowed(shadowIndex!, rule, sig!, rank, a)) shadowedIds.add(a.id);
     else activeAssets.push(a);
   }
   const readings: Reading[] = trigger.type === "asset_metric"
@@ -147,6 +157,27 @@ export async function evaluateThresholdRule(
   const states = await prisma.notificationRuleState.findMany({ where: { ruleId: rule.id } });
   const stateMap = new Map(states.map((s) => [`${s.assetId ?? ""}|${s.dimensionKey}`, s]));
   const now = new Date();
+  // FROZEN, NOT DEAF (polaris rule 16 → 22(k) — frozenReadingIsFresh). An
+  // in-window endpoint holding a FIRING row of this rule is re-read so the
+  // alert can recover on evidence the agent reported during the window. These
+  // readings only ever reach the recovery half of the loop below: never a
+  // fire, a pending row or a band change. Narrowed to firing rows first, so at
+  // 2000 endpoints this is the handful currently frozen.
+  let frozenReadings: Reading[] = [];
+  const frozenFreshIds = new Set<string>();
+  if (suppressedAssets.length > 0) {
+    const firingFrozen = new Set(
+      states.filter((s) => s.state === "firing" && s.assetId && suppressedIds.has(s.assetId)).map((s) => s.assetId as string),
+    );
+    const isFresh = frozenFreshnessFor(suppressedAssets);
+    const candidates = suppressedAssets.filter((a) => firingFrozen.has(a.id) && isFresh(a.id));
+    if (candidates.length > 0) {
+      frozenReadings = trigger.type === "asset_metric"
+        ? await resolveAssetMetricReadings(trigger, candidates)
+        : await resolveAssetStateReadings(trigger, candidates);
+      for (const r of frozenReadings) frozenFreshIds.add(r.assetId);
+    }
+  }
   const seen = new Set<string>();
   const hasBands = ruleHasBands(rule);
   // Per-tier sustained durations: every severity (base + each band) carries its
@@ -171,7 +202,7 @@ export async function evaluateThresholdRule(
   // finding the alert a contribution should join costs ZERO extra queries.
   const groupBuf: GroupBuffer | null = ruleGroupsByAsset(rule) ? new Map() : null;
   const liveByAsset = await liveAlertsByAsset(rule, states, tickIndex);
-  for (const reading of readings) {
+  for (const reading of frozenReadings.length ? [...readings, ...frozenReadings] : readings) {
     const key = `${reading.assetId || ""}|${reading.dimKey}`;
     seen.add(key);
     const lastValue = typeof reading.value === "number" ? reading.value : null;
@@ -231,6 +262,20 @@ export async function evaluateThresholdRule(
         ...(groupBuf ? { group: groupBuf } : {}),
       }
       : undefined;
+
+    // A FROZEN endpoint's reading (rule 22(k) — only in-window endpoints with
+    // fresh evidence get here at all) may end a live alert and nothing else:
+    // no fire, no pending row, no band move. A still-bad reading just breaks
+    // any recovery run in progress.
+    if (reading.assetId && suppressedIds.has(reading.assetId)) {
+      if (!st || st.state !== "firing") continue;
+      if (meets) {
+        const data: Prisma.NotificationRuleStateUpdateInput = { ...(resetTree || !st.recoveredSince ? {} : { recoveredSince: null }), ...runPatch() };
+        if (Object.keys(data).length) await prisma.notificationRuleState.update({ where: { id: st.id }, data });
+        continue;
+      }
+      // Not met → the ordinary firing-row recovery branch below.
+    }
 
     if (meets) {
       if (!st || st.state === "clear") {
@@ -376,6 +421,23 @@ export async function evaluateThresholdRule(
   // a device in maintenance is neither failing nor reporting.
   if (groupBuf) await recordFoldReporting(rule, readings, tickIndex);
   if (groupBuf?.size) await flushGroupFires(rule, groupBuf, liveByAsset, now, pendingSends, tickIndex);
+
+  // In-window endpoints produced no fire-side readings this tick. Reset their
+  // `pending` rows — the debounce restarts from scratch after the window. Their
+  // `firing` rows are left alone here: frozen through the window (rule 22(k)),
+  // or — a down alert — retired by clearSuppressedAlerts ahead of this tick.
+  // One statement, not one per row: a window opening on a large group resets
+  // them all at once.
+  const suppressedPendingIds = states
+    .filter((st) => st.state === "pending" && st.assetId && suppressedIds.has(st.assetId))
+    .map((st) => st.id);
+  if (suppressedPendingIds.length) {
+    await prisma.notificationRuleState.updateMany({
+      where: { id: { in: suppressedPendingIds } },
+      data: { state: "clear", conditionMetSince: null },
+    });
+  }
+
   // Carved-out assets: a more-specific same-signature automation has taken them
   // over. Unlike maintenance suppression (which freezes firing rows), the
   // takeover is a real handoff — clear any active alert (superseded) and reset
@@ -412,7 +474,7 @@ export async function evaluateThresholdRule(
   // stay frozen; see clearVanishedStates).
   if (scopeIds) {
     const assetsWithReadings = new Set(readings.map((r) => r.assetId).filter(Boolean));
-    await clearVanishedStates(rule, states, seen, scopeIds, shadowedIds, assetsWithReadings);
+    await clearVanishedStates(rule, states, seen, scopeIds, new Set([...suppressedIds, ...shadowedIds]), assetsWithReadings);
   }
 
   // ── Custom reset conditions ──────────────────────────────────────────────
@@ -426,15 +488,18 @@ export async function evaluateThresholdRule(
   // tick cleared as superseded / out-of-scope must not then be "recovered", and
   // a row that only just fired must not be recovered in the same tick it fired.
   if (resetTree) {
-    const firing = await prisma.notificationRuleState.findMany({ where: { ruleId: rule.id, state: "firing" } });
+    const firing = (await prisma.notificationRuleState.findMany({ where: { ruleId: rule.id, state: "firing" } }))
+      // An in-window endpoint is frozen — unless the agent has reported during
+      // the window, the same evidence test the readings loop applies (22(k)).
+      .filter((st) => !(st.assetId && suppressedIds.has(st.assetId) && !frozenFreshIds.has(st.assetId)));
     // Resolve the tree against the FIRING endpoints only — usually a handful
     // out of the whole scope.
     const firingAssetIds = new Set(firing.map((st) => st.assetId ?? ""));
-    const resetAssets = activeAssets.filter((a) => firingAssetIds.has(a.id));
+    const resetAssets = [...activeAssets, ...suppressedAssets.filter((a) => frozenFreshIds.has(a.id))].filter((a) => firingAssetIds.has(a.id));
     if (firing.length > 0 && resetAssets.length > 0) {
       const resetLeaves = collectLeafRefs(resetTree);
       const truthAt = await resolveResetTruths(resetLeaves, resetAssets);
-      const readingByKey = new Map(readings.map((r) => [`${r.assetId || ""}|${r.dimKey}`, r]));
+      const readingByKey = new Map([...readings, ...frozenReadings].map((r) => [`${r.assetId || ""}|${r.dimKey}`, r]));
       for (const st of firing) {
         const assetId = st.assetId ?? "";
         const recovered = evalTriggerTree(resetTree, (leafId) => truthAt(leafId, assetId, st.dimensionKey));
@@ -783,7 +848,13 @@ export async function evaluateCompositeRule(
 ): Promise<void> {
   const trigger = rule.trigger as CompositeTrigger;
   const scopeAssets: ScopeAssetRow[] = await loadScopeAssets(scopeForTrigger(rule.scope, trigger), { monitoredOnly: true });
-  const activeAssets = scopeAssets;
+  // Rule 22(k): in-window endpoints are frozen, not evaluated.
+  const suppressedIds = new Set<string>();
+  const activeAssets: ScopeAssetRow[] = [];
+  for (const a of scopeAssets) {
+    if (isSuppressedForNotifications(a)) suppressedIds.add(a.id);
+    else activeAssets.push(a);
+  }
 
   const leaves = collectLeafRefs(trigger);
   const truths = await resolveLeafTruths(leaves, activeAssets);
@@ -803,12 +874,24 @@ export async function evaluateCompositeRule(
   }
   const stateMap = new Map(states.filter((s) => s.dimensionKey === "").map((s) => [s.assetId ?? "", s]));
 
+  // FROZEN, NOT DEAF (polaris rule 16 → 22(k) — frozenReadingIsFresh): an
+  // in-window endpoint holding a firing row is evaluated for RECOVERY only, and
+  // only when the agent has reported during the window.
+  let frozenAssets: ScopeAssetRow[] = [];
+  let frozenTruths: Awaited<ReturnType<typeof resolveLeafTruths>> | null = null;
+  const frozenCandidates = scopeAssets.filter((a) => suppressedIds.has(a.id) && stateMap.get(a.id)?.state === "firing");
+  if (frozenCandidates.length > 0) {
+    const isFresh = frozenFreshnessFor(frozenCandidates);
+    frozenAssets = frozenCandidates.filter((a) => isFresh(a.id));
+    if (frozenAssets.length > 0) frozenTruths = await resolveLeafTruths(leaves, frozenAssets);
+  }
+
   // Condition-mode reset: resolve the reset tree ONLY against assets that are
   // actually firing — usually zero extra queries.
   const resetTree = rule.reset.mode === "condition" ? (rule.reset.condition ?? null) : null;
   let resetOutcomeFor: (assetId: string) => CompositeOutcome | null = () => null;
   if (resetTree) {
-    const firingAssets = activeAssets.filter((a) => stateMap.get(a.id)?.state === "firing");
+    const firingAssets = [...activeAssets, ...frozenAssets].filter((a) => stateMap.get(a.id)?.state === "firing");
     if (firingAssets.length > 0) {
       const resetLeaves = collectLeafRefs(resetTree);
       const resetTruths = await resolveLeafTruths(resetLeaves, firingAssets);
@@ -828,11 +911,15 @@ export async function evaluateCompositeRule(
   // analogue of the per-reading path's `seen` set, for the vanished sweep.
   const evaluatedIds = new Set<string>();
 
-  for (const a of activeAssets) {
-    const outcome = compositeOutcomeForAsset(trigger, a.id, leaves, truths);
+  for (const a of frozenAssets.length ? [...activeAssets, ...frozenAssets] : activeAssets) {
+    const frozen = suppressedIds.has(a.id);
+    const outcome = compositeOutcomeForAsset(trigger, a.id, leaves, frozen ? frozenTruths! : truths);
     if (!outcome.hasAnyReading) continue; // no evidence either way — state frozen (parity with the per-reading path)
     evaluatedIds.add(a.id);
     const st = stateMap.get(a.id);
+    // Frozen endpoints were narrowed to firing rows, so they take the firing
+    // branch below and `continue` — the fire half is unreachable for them.
+    if (frozen && st?.state !== "firing") continue;
     // `readingAt` is the tree's own poll anchor (the newest leaf reading), which
     // is what a poll-counted hold or clear-sustain counts observations against.
     const reading: Reading = { assetId: a.id, hostname: a.hostname, tags: a.tags, dimKey: "", dimLabel: "", value: null, readingAt: outcome.readingAt ?? null };
@@ -903,6 +990,19 @@ export async function evaluateCompositeRule(
     }
   }
 
+  // In-window endpoints (rule 22(k)): reset pending rows (the debounce restarts
+  // after the window). Firing rows stay frozen — same contract as the
+  // per-reading path.
+  const compositeSuppressedIds = states
+    .filter((st) => st.dimensionKey === "" && st.state === "pending" && st.assetId && suppressedIds.has(st.assetId))
+    .map((st) => st.id);
+  if (compositeSuppressedIds.length) {
+    await prisma.notificationRuleState.updateMany({
+      where: { id: { in: compositeSuppressedIds } },
+      data: { state: "clear", conditionMetSince: null },
+    });
+  }
+
   // GROUPED ALERTS (rule 22(e) (polaris 75)): land this composite's contributions
   // before the sweeps below, for the same reason the threshold path does —
   // a state row must never be left `firing` with no notification behind it.
@@ -920,7 +1020,7 @@ export async function evaluateCompositeRule(
     states.filter((s) => s.dimensionKey === ""),
     new Set(Array.from(evaluatedIds, (id) => `${id}|`)),
     new Set(scopeAssets.map((a) => a.id)),
-    new Set<string>(),
+    suppressedIds,
     evaluatedIds,
   );
 

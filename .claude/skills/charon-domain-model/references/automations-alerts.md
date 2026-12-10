@@ -283,3 +283,94 @@ alert first-send hold and update cadence scans).
   `Event` table (`notifications/eventTail.ts → runEventTail()`; listed in `platform.md`). The
   public base URL for ack / open links comes from `CHARON_PUBLIC_URL` (`utils/publicUrl.ts`);
   the links are omitted when it is unset.
+
+## Maintenance — schedules, windows, holds (business rule 22(k))
+
+Ported from polaris (polaris rule 80), scoped to endpoints. Maintenance affects **alerting
+only**: it never changes `Endpoint.status`, tags, posture, reconcile, Fortinet writes or host
+enforcement.
+
+- **MaintenanceSchedule** — a named recurrence (`schedule`, the `utils/maintenanceRecurrence.ts`
+  shape: ad-hoc, daily, weekly, monthly…) over a target set: explicit `assetIds` (Endpoint ids)
+  unioned with optional `criteria` (`{ version: 1, match, rules }` over hostname, os, osVersion,
+  assetType, tag, domain, managedBy, boundUser, agentVersion, subnet — **never `status`**).
+  Revoked endpoints are never targeted. `createdBy` drives the write-level ownership check.
+  A spent ad-hoc schedule deletes itself.
+- **AssetMaintenanceWindow** — one realized window per (endpoint, schedule-or-hold). An open
+  row (`endedAt` null) IS "in maintenance"; there is no flag on `Endpoint`. Exactly one of
+  `scheduleId` / `holdKind` names the holder; a row whose holder is gone closes `deleted`.
+  `scheduleName` is snapshotted so history survives the schedule. `endReason` is one of
+  schedule / operator / disabled / deleted / criteria / revoked / released / expired. Rows
+  older than 400 days are pruned by the reconcile.
+- **MaintenanceHold** — a system-taken, self-expiring window for an agent operation that stops
+  the agent on purpose (`agent-upgrade` 20 min, `agent-reinstall` 30 min, `agent-uninstall`
+  20 min). Unique per (endpoint, kind): re-running extends, never stacks. Released when the
+  agent reattaches (upgrade / reinstall), when the operation fails or finishes, or by expiry
+  (the self-heal for a lost release).
+
+```prisma
+model MaintenanceSchedule {
+  id        String   @id @default(uuid())
+  name      String
+  enabled   Boolean  @default(true)
+  criteria  Json? // { version: 1, match: "all", rules: [...] }; null = explicit endpoints only
+  assetIds  String[] @default([]) // explicit Endpoint ids, unioned with criteria matches
+  schedule  Json // recurrence shape (see maintenanceRecurrence.ts)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  windows AssetMaintenanceWindow[]
+
+  @@index([enabled])
+  @@map("maintenance_schedules")
+}
+
+model AssetMaintenanceWindow {
+  id           String    @id @default(uuid())
+  assetId      String // Endpoint.id
+  scheduleId   String? // SetNull on schedule delete — history survives
+  // The MaintenanceHold kind holding this window open; null = schedule-driven.
+  // Both are null on a window whose holder is gone, which is what the reconcile
+  // closes as "deleted" — so a hold row MUST carry this or the next 30s tick
+  // tears the hold down as an orphan.
+  holdKind     String?
+  scheduleName String // snapshot for labels after delete
+  startedAt    DateTime  @default(now())
+  endedAt      DateTime? // null = window currently open
+  // "schedule" | "operator" | "disabled" | "deleted" | "criteria" |
+  // "revoked" (the endpoint was revoked mid-window) | "released" (a hold's
+  // operation finished) | "expired" (a hold outlived its cap)
+  endReason    String?
+
+  asset    Endpoint             @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  schedule MaintenanceSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@index([assetId, startedAt])
+  @@index([endedAt])
+  @@map("asset_maintenance_windows")
+}
+
+model MaintenanceHold {
+  id        String   @id @default(uuid())
+  assetId   String // Endpoint.id
+  // "agent-upgrade" | "agent-reinstall" | "agent-uninstall". Part of the
+  // uniqueness so two operations on one endpoint cannot lose each other's
+  // hold, and re-running the same one extends rather than stacks.
+  kind      String
+  label     String // snapshotted onto the window's scheduleName
+  startedAt DateTime @default(now())
+  expiresAt DateTime
+  createdBy String?
+
+  asset Endpoint @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, kind])
+  @@index([expiresAt])
+  @@map("maintenance_holds")
+}
+```
+
+`Endpoint` gains `maintenanceWindows AssetMaintenanceWindow[]` and
+`maintenanceHolds MaintenanceHold[]` (both cascade on endpoint delete). Migration
+`prisma/migrations/20261210000300_maintenance/migration.sql`.

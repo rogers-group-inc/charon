@@ -31,7 +31,10 @@
   serverSettingsData, and the automation keys ported from Polaris (business rule 22):
   **automationManagement** (automations, alert groups, delivery channels — write = create /
   edit / delete), **alerts** (view alerts; write = acknowledge any alert — Polaris's tag
-  write-scope is not carried) and **alertClear** (write = clear / dismiss). Nineteen keys.
+  write-scope is not carried), **alertClear** (write = clear / dismiss) and
+  **maintenanceManagement** (endpoint maintenance schedules and ad-hoc windows, rule 22(k) —
+  write = own schedules over endpoints the caller enrolled; fullwrite = any schedule and
+  criteria-based targeting). Twenty keys.
 - Levels `none < read < write < fullwrite` (`ACCESS_LEVELS`). `normalizePermissions()` drops
   unknown keys and bad values and defaults every key to `none`.
 - **Session snapshot**: the session carries a denormalized `SessionRoleSnapshot` (id, name,

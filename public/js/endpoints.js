@@ -13,6 +13,8 @@
   "use strict";
   var canWrite = false, canInvite = false, canDeploy = false;
   var canEnforce = false, canSeeEnforcement = false;
+  // Rule 22(k): maintenance windows pause alerting on an endpoint.
+  var canMaint = false, canMaintWrite = false;
 
   // What the agent last reported doing with its segmentation policies.
   var ENF_BADGE = { applied: "badge-active", monitoring: "badge-monitor", held: "badge-warning", rolled_back: "badge-conflict", error: "badge-conflict", unsupported: "badge-deprecated" };
@@ -50,6 +52,15 @@
       canDeploy = window.Charon.can("endpoints", "fullwrite");
       canEnforce = window.Charon.can("enforcement", "fullwrite");
       canSeeEnforcement = window.Charon.can("enforcement", "read");
+      canMaint = window.Charon.can("maintenanceManagement", "read") && typeof window.openMaintenanceModal === "function";
+      canMaintWrite = canMaint && window.Charon.can("maintenanceManagement", "write");
+      if (canMaint) {
+        var mb = document.getElementById("maintBtn");
+        mb.style.display = "";
+        mb.addEventListener("click", function () { window.openMaintenanceModal(); });
+      }
+      // The Maintenance modal repaints the table after a write (maintenance-bridge.js).
+      document.addEventListener("charon:endpoints-changed", loadEndpoints);
       if (canSeeEnforcement) document.getElementById("allowBtn").style.display = "";
       wireAllowModal();
       if (!canInvite) document.getElementById("inviteBtn").style.display = "none";
@@ -72,6 +83,12 @@
       if (canEnforce) data.endpoints.forEach(function (e) {
         var t = document.querySelector('[data-enforce="' + e.id + '"]');
         if (t) t.addEventListener("click", function () { toggleEnforcement(e); });
+      });
+      if (canMaintWrite) data.endpoints.forEach(function (e) {
+        var mIn = document.querySelector('[data-maint="' + e.id + '"]');
+        if (mIn) mIn.addEventListener("click", function () { openAdhocMaintenance(e); });
+        var mOut = document.querySelector('[data-maint-end="' + e.id + '"]');
+        if (mOut) mOut.addEventListener("click", function () { endMaintenance(e); });
       });
       if (canWrite) data.endpoints.forEach(function (e) {
         var b = document.querySelector('[data-revoke="' + e.id + '"]');
@@ -139,20 +156,75 @@
     return html;
   }
 
+  // ─── Maintenance (rule 22(k)) ──────────────────────────────────────────────
+  // An endpoint in maintenance has its alerting paused and nothing else.
+
+  function maintCell(e) {
+    if (!e.inMaintenance) return "";
+    var since = e.maintenanceSince ? " since " + formatDateTime(e.maintenanceSince) : "";
+    return ' <span class="badge badge-info" title="Alerting paused' + window.Charon.escapeHtml(since) + '">in maintenance</span>';
+  }
+
+  function maintAction(e) {
+    if (!canMaintWrite || e.status === "revoked") return "";
+    return e.inMaintenance
+      ? '<button class="btn btn-secondary btn-sm" data-maint-end="' + e.id + '">End maintenance</button> '
+      : '<button class="btn btn-secondary btn-sm" data-maint="' + e.id + '">Maintenance</button> ';
+  }
+
+  // "Enter maintenance until…": a one-shot single-endpoint schedule starting
+  // now (polaris's status-pill flow). The end time is picked in SERVER time.
+  function openAdhocMaintenance(e) {
+    var esc = window.Charon.escapeHtml;
+    var name = e.hostname || e.id.slice(0, 8);
+    var until = window.maintLocalIso(new Date(window.maintServerNow().getTime() + 2 * 60 * 60 * 1000));
+    window.openModal("Enter maintenance",
+      '<p class="hint">Alerting about <strong>' + esc(name) + '</strong> pauses from now until the time below: its automations neither fire nor escalate, and a live offline alert is cleared as planned. Tags, posture and enforcement are unaffected.</p>' +
+      '<div class="form-group"><label for="epMaintUntil">Until</label>' +
+      '<input type="datetime-local" id="epMaintUntil" value="' + esc(until) + '">' +
+      '<p class="hint" id="epMaintClock"></p></div>',
+      '<button type="button" class="btn btn-secondary" id="epMaintCancel">Cancel</button>' +
+      '<button type="button" class="btn btn-primary" id="epMaintGo">Enter maintenance</button>');
+    window.maintLoadServerClock().then(function () {
+      var label = window.maintServerClockLabel();
+      var el = document.getElementById("epMaintClock");
+      if (el) el.textContent = "Charon server’s local wall-clock" + (label ? " (" + label + ")" : "") + ".";
+    });
+    document.getElementById("epMaintCancel").addEventListener("click", window.closeModal);
+    document.getElementById("epMaintGo").addEventListener("click", function () {
+      var v = window.maintValidateAdhocEnd(document.getElementById("epMaintUntil").value);
+      if (!v.ok) { window.Charon.toast(v.error, "error"); return; }
+      window.maintCreateAdhoc(e.id, name, v.value).then(function () {
+        window.closeModal();
+        window.Charon.toast(name + " is in maintenance");
+        loadEndpoints();
+      }).catch(err);
+    });
+  }
+
+  function endMaintenance(e) {
+    var name = e.hostname || e.id.slice(0, 8);
+    if (!confirm('End maintenance on "' + name + '" now? Alerting resumes.')) return;
+    window.api.maintenanceSchedules.releaseEndpoint(e.id).then(function () {
+      window.Charon.toast("Maintenance ended on " + name);
+      loadEndpoints();
+    }).catch(err);
+  }
+
   function epRow(e) {
     var esc = window.Charon.escapeHtml;
     var tags = (e.tags || []).map(function (t) { return '<span class="badge badge-monitor">' + esc(t) + "</span>"; }).join(" ") || '<span class="muted">—</span>';
     var revoke = canWrite && e.status !== "revoked" ? '<button class="btn btn-secondary btn-sm" data-revoke="' + e.id + '">Revoke</button>' : "";
     return '<tr id="ep-' + esc(e.id) + '">' +
       "<td>" + esc(e.hostname || e.id.slice(0, 8)) + "<br><span class='muted'>" + esc(e.osPlatform || "") + " " + esc(e.osVersion || "") + "</span></td>" +
-      '<td><span class="badge ' + (STATUS_BADGE[e.status] || "") + '">' + e.status + "</span></td>" +
+      '<td><span class="badge ' + (STATUS_BADGE[e.status] || "") + '">' + e.status + "</span>" + maintCell(e) + "</td>" +
       "<td>" + esc(e.boundUserName || "—") + "</td>" +
       "<td>" + esc(e.currentIp || "—") + "<br><span class='muted'>" + esc(e.currentMac || "") + "</span></td>" +
       '<td><span class="badge ' + (POSTURE_BADGE[e.postureState] || "") + '">' + e.postureState + "</span></td>" +
       "<td>" + tags + "</td>" +
       "<td>" + enforcementCell(e) + "</td>" +
       "<td>" + (e.lastSeenAt ? formatDateTime(e.lastSeenAt) : "—") + "</td>" +
-      "<td>" + revoke + "</td></tr>";
+      "<td>" + maintAction(e) + revoke + "</td></tr>";
   }
 
   // ─── Always-allow networks (host enforcement) ──────────────────────────────

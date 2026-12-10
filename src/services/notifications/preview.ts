@@ -275,7 +275,8 @@ export async function previewRule(rawInput: PreviewRuleInput): Promise<PreviewRe
   let readings: Reading[];
 
   if (!trigger) {
-    // Device-list preview: endpoints that CAN trigger (not revoked) are what
+    // Device-list preview: endpoints that CAN trigger (not revoked, not in a
+    // maintenance window — rule 22(k)) are what
     // the operator is choosing between, so they're what the list and the
     // count report. The revoked remainder is stated rather than hidden — the
     // filter still selects those endpoints, they just can't trigger anything

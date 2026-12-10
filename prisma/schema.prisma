@@ -533,6 +533,10 @@ model Endpoint {
   tags             EndpointTag[]
   enforcementState EnforcementState[]
   loginRequests    AgentLoginRequest[]
+  // Maintenance (rule 22(k)): open window rows = the endpoint is in maintenance
+  // for ALERTING; nothing else about the endpoint changes.
+  maintenanceWindows AssetMaintenanceWindow[]
+  maintenanceHolds   MaintenanceHold[]
 
   @@index([status])
   @@index([bearerPrefix])
@@ -1179,4 +1183,103 @@ model NotificationRuleState {
   @@index([ruleId])
   @@index([notificationId])
   @@map("notification_rule_states")
+}
+
+// ─── Endpoint maintenance (rule 22(k), ported from polaris) ───────────────────
+//
+// Operator-defined maintenance window definition. Targets = the union of the
+// criteria matches (maintenanceScheduleService criteria vocabulary — hostname /
+// subnet-CIDR over currentIp / OS / OS version / endpoint kind / ZTNA tag /
+// domain / device manager / bound user / agent version; `status` rules are
+// rejected) and the explicit endpoint ids (the ad-hoc "enter maintenance
+// until…" path), always minus revoked endpoints. `schedule` is the recurrence
+// JSON validated by src/utils/maintenanceRecurrence.ts (oneshot | recurring
+// daily/weekly/monthly/yearly, optional time-of-day ranges + active date
+// bounds, server-local wall clock). Reconciled by the maintenanceScheduler job
+// every 30 s and inline on every CRUD mutation.
+//
+// Charon divergence from polaris: maintenance silences ALERTING only. It never
+// changes Endpoint.status (no status parking, no maintenanceReturnStatus), tags,
+// posture, reconcile or Fortinet / host enforcement — and Charon has no
+// dependency tree (no suppressChildren) and no path checks (no pathCheckIds).
+model MaintenanceSchedule {
+  id        String   @id @default(uuid())
+  name      String
+  enabled   Boolean  @default(true)
+  criteria  Json? // { version: 1, match: "all", rules: [...] }; null = explicit endpoints only
+  assetIds  String[] @default([]) // explicit Endpoint ids, unioned with criteria matches
+  schedule  Json // recurrence shape (see maintenanceRecurrence.ts)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  windows AssetMaintenanceWindow[]
+
+  @@index([enabled])
+  @@map("maintenance_schedules")
+}
+
+// One realized maintenance window per (endpoint, holder), where a holder is a
+// schedule or a MaintenanceHold: opened when the reconcile puts the endpoint
+// into maintenance for that holder, closed (endedAt + endReason) when the
+// window ends for any reason. Open rows (endedAt IS NULL) are the source of
+// truth for "currently in maintenance" — restart-safe by construction; the
+// notification engine reads them as its suppression gate
+// (notifications/scope.ts → isSuppressedForNotifications). Closed rows are the
+// history the event tail judges an event against (suppressedAtEventTime);
+// scheduleName is snapshotted so labels survive schedule deletion. Pruned at
+// 400 days. `assetId` keeps polaris's name and holds the Endpoint id (rule 22).
+model AssetMaintenanceWindow {
+  id           String    @id @default(uuid())
+  assetId      String // Endpoint.id
+  scheduleId   String? // SetNull on schedule delete — history survives
+  // The MaintenanceHold kind holding this window open; null = schedule-driven.
+  // Both are null on a window whose holder is gone, which is what the reconcile
+  // closes as "deleted" — so a hold row MUST carry this or the next 30s tick
+  // tears the hold down as an orphan.
+  holdKind     String?
+  scheduleName String // snapshot for labels after delete
+  startedAt    DateTime  @default(now())
+  endedAt      DateTime? // null = window currently open
+  // "schedule" | "operator" | "disabled" | "deleted" | "criteria" |
+  // "revoked" (the endpoint was revoked mid-window) | "released" (a hold's
+  // operation finished) | "expired" (a hold outlived its cap)
+  endReason    String?
+
+  asset    Endpoint             @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  schedule MaintenanceSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@index([assetId, startedAt])
+  @@index([endedAt])
+  @@map("asset_maintenance_windows")
+}
+
+// Downtime CHARON ITSELF is causing, as an intent the reconcile turns into a
+// real window (rule 22(k), polaris rule 80). An agent upgrade / reinstall /
+// uninstall pushed from Integrations → Agents or the Endpoints page stops the
+// agent service, which drops the telemetry WebSocket and flips the endpoint
+// offline — an alert about work the operator asked for. A hold puts the
+// endpoint in maintenance for the duration, which suppresses it the same way a
+// schedule does (assetCanTrigger).
+//
+// `expiresAt` is not a nicety: a held endpoint is not alerted on, so a hold
+// whose release never runs must not silence it forever. The reconcile closes
+// an expired hold whether or not anything released it.
+model MaintenanceHold {
+  id        String   @id @default(uuid())
+  assetId   String // Endpoint.id
+  // "agent-upgrade" | "agent-reinstall" | "agent-uninstall". Part of the
+  // uniqueness so two operations on one endpoint cannot lose each other's
+  // hold, and re-running the same one extends rather than stacks.
+  kind      String
+  label     String // snapshotted onto the window's scheduleName
+  startedAt DateTime @default(now())
+  expiresAt DateTime
+  createdBy String?
+
+  asset Endpoint @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, kind])
+  @@index([expiresAt])
+  @@map("maintenance_holds")
 }

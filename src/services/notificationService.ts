@@ -22,9 +22,9 @@ import { prisma } from "../db.js";
 // band runs, a Json column, and that needs Prisma.DbNull at runtime.
 import { Prisma } from "../generated/prisma/client.js";
 import { AppError } from "../utils/errors.js";
-import { logEvent } from "./eventService.js";
+import { logEvent, logEventsBatch } from "./eventService.js";
 import { findRulesMatchingAsset } from "./notificationRuleService.js";
-import { effectiveAckNoteForSeverity, parseSeverityBands, alertOwnerOf, expandResetActions, parseEscalationFired } from "./notificationTypes.js";
+import { effectiveAckNoteForSeverity, parseSeverityBands, alertOwnerOf, expandResetActions, parseEscalationFired, isDownDetectionTrigger, type Trigger } from "./notificationTypes.js";
 import { higherAlertSeverity } from "../utils/alertSeverity.js";
 import { recoveredConditionSuffix } from "../utils/triggerSummary.js";
 
@@ -462,12 +462,17 @@ const SUPPRESSION_SWEEP_CAP = 2000;
 /** `clearedBy` on an alert retired because its endpoint was revoked or deleted. */
 const ENDPOINT_GONE_CLEARED_BY = "system:endpoint-gone";
 
+/** `clearedBy` on a down alert retired because its endpoint entered maintenance (polaris's value). */
+export const MAINTENANCE_CLEARED_BY = "system:maintenance";
+
 /**
  * Retire every ACTIVE alert about an endpoint that has been REVOKED or DELETED.
  *
  * Polaris's sweep retires alerts on devices that went dark behind a down parent
- * or into maintenance (polaris business rule 16). Charon has neither; the one way an
- * endpoint stops being something an alert can be about is revocation (its
+ * or into maintenance (polaris business rule 16). Charon has no dependency tree;
+ * the maintenance half is ported (rule 22(k), clearMaintenanceDownAlerts below).
+ * The one way an endpoint stops being something an alert can be about is
+ * revocation (its
  * bearer is dead, it will never report again) or deletion. Left live, such an
  * alert would sit on the Alerts panel forever: the engine no longer loads the
  * endpoint (assetCanTrigger refuses a revoked one), so no recovery path can
@@ -484,12 +489,13 @@ const ENDPOINT_GONE_CLEARED_BY = "system:endpoint-gone";
  * endpoints among those ids that still exist and are not revoked.
  */
 export async function clearSuppressedAlerts(): Promise<number> {
+  const maintenance = await clearMaintenanceDownAlerts();
   const open = await prisma.notification.findMany({
     where: { cleared: false, assetId: { not: null }, testRun: false },
     select: { id: true, assetId: true, assetHostname: true, rule: { select: { name: true } } },
     take: SUPPRESSION_SWEEP_CAP,
   });
-  if (open.length === 0) return 0;
+  if (open.length === 0) return maintenance;
   const ids = Array.from(new Set(open.map((n) => n.assetId as string)));
   const alive = await prisma.endpoint.findMany({
     where: { id: { in: ids }, status: { not: "revoked" } },
@@ -497,7 +503,7 @@ export async function clearSuppressedAlerts(): Promise<number> {
   });
   const aliveIds = new Set(alive.map((e) => e.id));
   const gone = open.filter((n) => !aliveIds.has(n.assetId as string));
-  if (gone.length === 0) return 0;
+  if (gone.length === 0) return maintenance;
   const goneIds = gone.map((n) => n.id);
   const now = new Date();
   await prisma.$transaction([
@@ -524,7 +530,60 @@ export async function clearSuppressedAlerts(): Promise<number> {
       alerts: gone.slice(0, 100).map((n) => ({ id: n.id, assetId: n.assetId, hostname: n.assetHostname, rule: n.rule?.name ?? null })),
     },
   });
-  return gone.length;
+  return gone.length + maintenance;
+}
+
+/**
+ * The maintenance arm (rule 22(k); polaris rule 16(a)): a window RETIRES only
+ * DOWN alerts on its endpoints — being offline is the planned part of the work,
+ * and the engine will not raise it again while the window holds — and FREEZES
+ * every other live alert (the engine skips in-window endpoints; they may still
+ * recover on fresh evidence). Soft-clear, state row released, no reset actions,
+ * exactly like the revoked sweep.
+ *
+ * In-window endpoints first: on almost every tick there are none, and the sweep
+ * ends on that one indexed read instead of loading open alerts.
+ */
+async function clearMaintenanceDownAlerts(): Promise<number> {
+  const silenced = await prisma.assetMaintenanceWindow.findMany({
+    where: { endedAt: null },
+    select: { assetId: true, asset: { select: { hostname: true } } },
+    distinct: ["assetId"],
+  });
+  if (silenced.length === 0) return 0;
+  const hostById = new Map(silenced.map((w) => [w.assetId, w.asset.hostname ?? w.assetId]));
+  const open = await prisma.notification.findMany({
+    where: { cleared: false, testRun: false, assetId: { in: [...hostById.keys()] } },
+    select: { id: true, assetId: true, rule: { select: { name: true, trigger: true } } },
+    take: SUPPRESSION_SWEEP_CAP,
+  });
+  const down = open.filter((n) => n.rule?.trigger && isDownDetectionTrigger(n.rule.trigger as unknown as Trigger));
+  if (down.length === 0) return 0;
+  const ids = down.map((n) => n.id);
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.notification.updateMany({
+      where: { id: { in: ids }, cleared: false },
+      data: { cleared: true, clearedBy: MAINTENANCE_CLEARED_BY, clearedAt: now },
+    }),
+    prisma.notificationRuleState.updateMany({
+      where: { notificationId: { in: ids } },
+      data: RELEASED_RULE_STATE,
+    }),
+  ]);
+  await logEventsBatch(down.map((n) => {
+    const name = n.rule?.name ?? "alert";
+    return {
+      action: "notification.suppressed",
+      resourceType: "notification",
+      resourceId: n.id,
+      resourceName: name,
+      actor: "system:notification-engine",
+      message: `Cleared: ${name} — ${hostById.get(n.assetId as string)} is in maintenance, so being down is planned`,
+      details: { assetId: n.assetId, reason: "maintenance" },
+    };
+  }));
+  return down.length;
 }
 
 /** How long a wizard "Test delivery" alert stays on the board before it

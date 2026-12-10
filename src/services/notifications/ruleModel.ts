@@ -225,6 +225,10 @@ export interface ScopeAssetRow extends ScopeAsset {
   hostEnforcementMode?: string | null;
   /** hostEnforcementReport.status — what the agent last said its host firewall is doing. */
   hostEnforcementStatus?: string | null;
+  /** Rule 22(k): the endpoint has an open maintenance window (alerting paused). */
+  inMaintenance?: boolean;
+  /** Earliest open maintenance window's start (null when not in maintenance). */
+  maintenanceSince?: Date | null;
 }
 
 /** A single evaluated reading for a (asset, dimension). */

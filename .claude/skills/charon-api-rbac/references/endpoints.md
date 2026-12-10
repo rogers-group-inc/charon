@@ -304,6 +304,15 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `POST   /alerts/acknowledge` — `{ ids (≤ 2000), note?, source?: ack_page | web_push_action }` (default source `ui`) — `alerts` write; a required ack note is enforced
 - `POST   /alerts/clear` — `{ ids (≤ 2000) }` — `alertClear` write; runs reset actions
 
+### Maintenance schedules — per route `maintenanceManagement` (`src/api/routes/maintenanceSchedules.ts`, mounted at `/maintenance-schedules`)
+- `GET    /maintenance-schedules` — every schedule; rows carry `canEdit` for a write caller (own schedules, or all at fullwrite) — read
+- `GET    /maintenance-schedules/occurrences` — `?from=&to=` occurrences of the enabled schedules — read
+- `GET    /maintenance-schedules/server-time` — the server's zone / offset (`serverClockInfo`) for the modal's wall-clock fields — read
+- `GET    /maintenance-schedules/endpoints/:endpointId` — the endpoint's open windows, holds and schedule membership — read
+- `POST   /maintenance-schedules/endpoints/:endpointId/release` — end the endpoint's current maintenance (closes `operator`, suppressed for the occurrence) — write, endpoint must be the caller's unless fullwrite
+- `POST   /maintenance-schedules/preview` — `{ criteria?, assetIds? }` → matching endpoints (≤ 50 listed) — write
+- `POST   /maintenance-schedules` · `PUT /maintenance-schedules/:id` · `DELETE /maintenance-schedules/:id` — write; `assertScheduleInScope`: write = own schedule, explicit endpoint ids the caller enrolled, no criteria (403); fullwrite = any. Reconciles inline; writes `maintenance_schedule.*` Events
+
 ### Notification preference — per route `alerts` read (`src/api/routes/notificationPreference.ts`, mounted at `/me/notification-preference`)
 - `GET    /me/notification-preference` — `{ preference, options }` for the session account
 - `PUT    /me/notification-preference` — `{ preference: email | push | any }`; a bearer with no session account gets 401

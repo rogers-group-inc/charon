@@ -195,3 +195,41 @@ starts it on leadership.
 
 `tests/integration/notificationEngine.test.ts` (ticks through `tests/integration/_engineTick.ts`),
 `tests/unit/notificationDelivery.test.ts`, `tests/unit/notificationEscalationService.test.ts`.
+
+<a id="rule-22k"></a>
+## Rule 22k — Maintenance pauses alerting about an endpoint, and nothing else
+
+### The decision
+
+Polaris rule 80 lets an operator say "this device is being worked on" so planned downtime does
+not page anyone. Charon carries the schedules, realized windows and holds close to verbatim,
+scoped to endpoints, with three deliberate cuts:
+
+- **Alerting only.** Polaris parked a device's status for the window; Charon's
+  `Endpoint.status` drives tags, posture and enforcement, so a window must never touch it —
+  maintenance is read only by the notification engine (scope gate, freeze, event-time gate,
+  down-alert retirement) and the escalation sweep.
+- **No dependents, path checks or status criteria.** Charon has no topology, so
+  `suppressChildren` and path checks are gone; criteria over `status` would let a window
+  select on the very state it is meant to silence, so it is refused.
+- **Holds cover the agent's own operations.** An upgrade, reinstall or uninstall stops the
+  agent on purpose. The hold is taken in the synchronous half (before the runner stops the
+  service), released when the agent reattaches or the operation ends, and expires on its own if
+  that release is lost. A hold is best-effort; failing to take one never blocks the operation.
+
+Down alerts retire because being down is the plan; anything else freezes, because a posture
+or tag fault reported before the window is still a fault — it may recover only on a reading the
+agent sent after the window opened (`lastSeenAt` ≥ window start), never on stale state. An
+Event the agent emitted inside a window is dropped even when the tail reads it after the window
+closed (event-time spans, inclusive, no grace).
+
+Ownership follows rule 22(h)'s "mine": a write-level operator edits only the schedules they
+created over endpoints they enrolled; endpoint filters (criteria) can reach endpoints the
+caller does not own, so saving one needs fullwrite.
+
+### Tests
+
+`tests/unit/maintenanceScheduleService.test.ts`, `tests/unit/agentDeployMaintenanceHold.test.ts`,
+`tests/unit/notificationSuppressionSweep.test.ts`, `tests/unit/assetsMaintenanceEditMode.test.ts`,
+`tests/integration/maintenanceSchedules.test.ts`.
+

@@ -51,11 +51,12 @@
  * Repeats land on the 60s tick, so real spacing is everyMin + up to 60s of
  * jitter. That is fine at a 5-minute floor — don't "fix" the drift.
  *
- * CHARON: Polaris's quiet-time holds (polaris rules 44 / 92), maintenance windows,
- * dependency suppression and path-check pauses are not ported — Charon has
- * none of them. The one pause that survives is an alert about an endpoint
- * that has been revoked or deleted: nobody should be chased about a device
- * that no longer exists (clearSuppressedAlerts retires those alerts).
+ * CHARON: Polaris's quiet-time holds (polaris rules 44 / 92), dependency
+ * suppression and path-check pauses are not ported — Charon has none of them.
+ * Two pauses survive: an alert about an endpoint that has been revoked or
+ * deleted (nobody should be chased about a device that no longer exists;
+ * clearSuppressedAlerts retires those alerts), and an alert about an endpoint
+ * in a maintenance window (rule 22(k)) — frozen, not chased, until it ends.
  *
  * Rendering context = the fire-time Notification.templateCtx snapshot (exact
  * fire-time metric/asset values, survives asset deletion) plus the live
@@ -333,13 +334,14 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
   if (notifs.length === 0) return 0;
 
   // Endpoint gone: an alert about a revoked or deleted endpoint is not chased
-  // (clearSuppressedAlerts retires it on the next evaluation tick). One
-  // bounded read — the candidate set is the live-unhandled set, not the fleet.
+  // (clearSuppressedAlerts retires it on the next evaluation tick). Nor is one
+  // about an endpoint in a maintenance window (rule 22(k)). One bounded read —
+  // the candidate set is the live-unhandled set, not the fleet.
   const notifAssetIds = Array.from(new Set(notifs.map((n) => n.assetId).filter((id): id is string => !!id)));
   const liveEndpointIds = new Set<string>();
   if (notifAssetIds.length > 0) {
     const rows = await prisma.endpoint.findMany({
-      where: { id: { in: notifAssetIds }, status: { not: "revoked" } },
+      where: { id: { in: notifAssetIds }, status: { not: "revoked" }, maintenanceWindows: { none: { endedAt: null } } },
       select: { id: true },
     });
     for (const r of rows) liveEndpointIds.add(r.id);
@@ -363,7 +365,7 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
     // check below used to sit above it with an early `continue` — which a
     // repeat-only automation (no chains at all) would hit, silently disabling
     // the whole feature. Nothing may early-continue between the two passes.
-    if (n.assetId && !liveEndpointIds.has(n.assetId)) continue; // endpoint revoked / deleted
+    if (n.assetId && !liveEndpointIds.has(n.assetId)) continue; // endpoint revoked / deleted / in maintenance
 
     const state = stateOf(n.escalationState);
 

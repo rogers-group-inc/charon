@@ -45,6 +45,7 @@ import serviceObjectsRouter from "./routes/serviceObjects.js";
 import userTimezoneRouter from "./routes/userTimezone.js";
 // Business rule 22 — the notification engine + alerts surface, ported from polaris.
 import notificationRulesRouter from "./routes/notificationRules.js";
+import maintenanceSchedulesRouter from "./routes/maintenanceSchedules.js";
 import alertGroupsRouter from "./routes/alertGroups.js";
 import notificationChannelsRouter from "./routes/notificationChannels.js";
 import notificationsRouter from "./routes/notifications.js";
@@ -136,6 +137,8 @@ router.use("/automations/groups", alertGroupsRouter);
 router.use("/automations", notificationRulesRouter);
 router.use("/delivery-channels", notificationChannelsRouter);
 router.use("/alerts", notificationsRouter);
+// Endpoint maintenance windows (rule 22(k)) — maintenanceManagement per route.
+router.use("/maintenance-schedules", maintenanceSchedulesRouter);
 // The caller's own browser push subscriptions — session-scoped; alerts:read per route.
 router.use("/push-subscriptions", pushSubscriptionsRouter);
 // The Events page Alerts panel's conflicts (enforcement drift / errors,

@@ -46,6 +46,8 @@ export const FUNCTION_KEYS: readonly FunctionKeyDef[] = [
   { key: "automationManagement", label: "Automations", description: "Automations (notification rules), alert groups and their delivery channels. Read-Write = create / edit / delete all three." },
   { key: "alerts", label: "Alert Acknowledgement", description: "Triggered automation alerts. Read-Only views them; Read-Write acknowledges them. Clearing is Alert Clear." },
   { key: "alertClear", label: "Alert Clear", description: "Clear (dismiss) triggered alerts. Acknowledging stays on Alert Acknowledgement Read-Write." },
+  // Rule 22(k): endpoint maintenance windows silence alerting (polaris's key).
+  { key: "maintenanceManagement", label: "Maintenance", description: "Endpoint maintenance schedules and ad-hoc windows that pause alerting. Read-Write = endpoints you enrolled; Full Read-Write = any, and endpoint filters." },
   { key: "apiTokens", label: "API Tokens", description: "Long-lived bearer tokens for external callers." },
   { key: "users", label: "Users", description: "Operator CRUD + role assignment + TOTP / passkey reset. Full Read-Write also edits SSO group mappings." },
   { key: "roles", label: "Roles", description: "Manage this permission matrix itself. Full Read-Write effectively grants admin-equivalent control." },

@@ -311,3 +311,21 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    `stopSchedulers` on leadership, and a tick still running when the next is due is skipped,
    never overlapped. A web-only or standby node never evaluates, delivers or escalates.
    → [narrative-22.md#rule-22i](narrative-22.md#rule-22i)
+
+22k. **Maintenance pauses alerting about an endpoint, and nothing else** (polaris 80) — An
+   endpoint is in maintenance while it has an open `AssetMaintenanceWindow` (`endedAt` null),
+   opened and closed only by `maintenanceScheduleService → reconcileMaintenance()` (the
+   leader-only 30-s `maintenanceScheduler` job, plus inline after every schedule / hold
+   change) from `MaintenanceSchedule`s (explicit endpoints ∪ criteria, never `status`) and
+   self-expiring `MaintenanceHold`s that `agentDeployService` takes around an upgrade,
+   reinstall or uninstall. In a window: nothing new fires (`isSuppressedForNotifications`,
+   and the event tail drops an Event stamped inside a window even after it closed); a live
+   DOWN alert (offline / not online / minutes since seen) is retired with `clearedBy
+   system:maintenance`; every other live alert freezes and may only recover, on evidence the
+   agent reported after the window opened; escalation pauses. A window never changes
+   `Endpoint.status`, tags, posture, reconcile, Fortinet writes or host enforcement. A revoked
+   endpoint is never in maintenance: its windows close `revoked` and its holds are dropped.
+   Write-level `maintenanceManagement` reaches only schedules the caller created over
+   endpoints it enrolled; only fullwrite saves criteria. Every enter / exit writes
+   `maintenance.entered` / `maintenance.exited`.
+   → [narrative-22.md#rule-22k](narrative-22.md#rule-22k)

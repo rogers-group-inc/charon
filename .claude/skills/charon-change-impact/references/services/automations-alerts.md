@@ -347,3 +347,43 @@ the enforcement sync and never flips dry-run to enforce (rule 2); writes `confli
 Nothing is stored about a conflict.
 **When changing this:** a new conflict kind → `ConflictKind`, the slide-in in
 `public/js/events.js`, `countConflicts`.
+
+---
+
+## services/maintenanceScheduleService.ts
+
+**What it owns:** endpoint maintenance (business rule 22(k), ported from polaris rule 80):
+`MaintenanceSchedule` CRUD, the realized `AssetMaintenanceWindow` rows, `MaintenanceHold`
+rows, and `reconcileMaintenance` — the one writer that opens and closes windows.
+**Public API:** `createSchedule`, `updateSchedule`, `deleteSchedule`, `listSchedules`,
+`getSchedule`, `previewTargets`, `listOccurrences`, `normalizeMaintenanceCriteria`,
+`buildCriteriaMatcher`, `MAINTENANCE_CRITERIA_FIELDS`, `assertScheduleInScope`,
+`assertEndpointsOwned`, `scheduleCanEditMap`, `maintenanceStateFor`,
+`getAssetMaintenanceInfo`, `operatorReleaseAsset`, `openMaintenanceHold(s)`,
+`releaseMaintenanceHold`, `releaseAgentHoldsOnReattach`, `MAINTENANCE_HOLD_KINDS`,
+`holdTtlMinutes`, `reconcileMaintenance`.
+**Cross-service deps:** `utils/maintenanceRecurrence.ts` (isInWindow, occurrences),
+`notificationRuleService` (`ENDPOINT_SCOPE_SELECT` / `endpointScopeAsset`, the endpoint vocabulary for criteria), `conflictService →
+ownedEndpointWhere` (write-level ownership), `eventService`. Reads `Endpoint`; writes the three
+maintenance models.
+**Used by:** `src/api/routes/maintenanceSchedules.ts`, `src/jobs/maintenanceScheduler.ts`
+(leader, 30 s), `agentDeployService` (holds around upgrade / reinstall / uninstall),
+`src/api/routes/agentsWs.ts` (release on reattach), `src/api/routes/endpoints.ts`
+(`inMaintenance` / `maintenanceSince` on the list). The engine reads open windows directly:
+`notifications/scope.ts` (`isSuppressedForNotifications`, frozen freshness),
+`notifications/evaluation.ts`, `notifications/eventTail.ts` (event-time spans),
+`notificationService.clearSuppressedAlerts` (down alerts retired, `clearedBy
+system:maintenance`), `notificationEscalationService` (no escalation in a window).
+**Invariants:** rule 22(k) — alerting only, never status / tags / posture / Fortinet / host
+enforcement; revoked endpoints are never eligible and their windows close `revoked`; criteria
+never match on `status`; a write-level caller edits only schedules it created over endpoints it
+enrolled, and only fullwrite may save criteria; reconciles are serialized and coalesced in-process;
+every enter / exit writes `maintenance.entered` / `maintenance.exited` (actor
+`system:maintenance`); a hold is best-effort and never blocks the operation; an operator release
+is suppressed for the rest of that occurrence.
+**When changing this:** `tests/unit/maintenanceScheduleService.test.ts`,
+`tests/unit/agentDeployMaintenanceHold.test.ts`, `tests/unit/notificationSuppressionSweep.test.ts`,
+`tests/unit/assetsMaintenanceEditMode.test.ts`, `tests/integration/maintenanceSchedules.test.ts`;
+a new criteria field → `MAINTENANCE_CRITERIA_FIELDS`, the matcher and the modal's field list in
+`public/js/assets-maintenance.js`; a new hold kind → `MAINTENANCE_HOLD_KINDS` + its TTL.
+

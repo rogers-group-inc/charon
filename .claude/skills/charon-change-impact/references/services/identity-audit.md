@@ -547,8 +547,8 @@ recipients (the owner always; the approvers per message) and Events.
 `src/utils/deviceRegistrationEmail.ts` (the builders), `eventService → logEvent()`.
 **Used by:** `deviceGateService`, `deviceGateSettingsService`.
 **Invariants:** mail never fails a request; while
-`deviceRegistrationMailer → deviceEmailDeliveryAvailable()` is false every notify returns
-early (debug log) and `sendSelfRegisterCode` returns a reason. Links need `CHARON_PUBLIC_URL`;
+`deviceRegistrationMailer → deviceEmailDeliveryAvailable()` is false (no enabled email
+channel) every notify returns early (debug log) and `sendSelfRegisterCode` returns a reason. Links need `CHARON_PUBLIC_URL`;
 without it the email has no button. Approving is a POST, so a mail scanner's prefetch of the
 link approves nothing.
 **When changing this:** wire delivery in the mailer, not here.
@@ -557,14 +557,14 @@ link approves nothing.
 
 ## services/deviceRegistrationMailer.ts
 
-**What it owns:** THE email hook point for rule 20. Charon has no notification engine yet, so
-`deviceEmailDeliveryAvailable()` returns false and `deliverDeviceRegistrationEmail()` returns
-"email delivery is not configured". The file header says how to wire an engine (one message
-per address in the reader's time zone, the first email channel, the `{brand.header}`
-placeholder replaced).
+**What it owns:** the email seam for rule 20. `deliverDeviceRegistrationEmail()` is
+`operationNotifyService → deliverOperationEmail()` with no Cc / Bcc on the default channel
+(one message per address in the reader's time zone, the oldest enabled SMTP / Microsoft 365
+channel, the `{brand.header}` letterhead); `deviceEmailDeliveryAvailable()` is
+`operationNotifyService → emailDeliveryAvailable()` (a Charon addition: polaris just tries).
 **Public API:** `deviceEmailDeliveryAvailable`, `deliverDeviceRegistrationEmail`; types
 `DeviceEmailTarget`, `DeviceEmailRender`.
-**Cross-service deps:** none.
+**Cross-service deps:** `operationNotifyService`.
 **Used by:** `deviceRegistrationNotifyService`, `deviceGateService` (Self-Registration 503),
 `src/api/routes/devices.ts` (`emailAvailable` on `GET /devices/settings`).
 **Invariants:** never throws into a request; a delivery failure is returned as a string.

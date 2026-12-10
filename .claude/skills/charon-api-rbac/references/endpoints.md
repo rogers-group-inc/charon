@@ -63,7 +63,7 @@ so an unregistered browser can reach them; the rest are gated like everything el
 - `POST   /auth/device/enroll` (`deviceEnrollAddressLimiter` 15 min / 20 per IP +
   `deviceEnrollAccountLimiter` 15 min / 5 per account) — redeem a one-time code
 - `POST   /auth/device/email-code` (`selfCodeAddressLimiter` 1 h / 10 + `selfCodeAccountLimiter`
-  1 h / 3) — Self-Registration; 503 while no mail transport is wired
+  1 h / 3) — Self-Registration; 503 while no email channel (SMTP / Microsoft 365) is enabled
 - My browsers (`requireSessionUser`): `GET /auth/devices` (Endpoint column with `endpoints:read`),
   `POST /auth/devices/sign-out-others`, `POST /auth/devices/:deviceId/sign-out`,
   `PATCH|DELETE /auth/devices/:deviceId` — never the browser you are on
@@ -135,7 +135,7 @@ caller's own identity; `requireSessionUser` (an API token is refused) + `agentLo
 - `GET    /endpoints`
 - `GET    /endpoints/:id`                — includes tags
 - `POST   /endpoints/:id/revoke`         — `endpoints write`
-- `PATCH  /endpoints/:id/host-enforcement` — `{ mode: "monitor" | "enforce" }`; **`enforcement` fullwrite** (business rule 17); Event + `refresh-state` to that agent
+- `PATCH  /endpoints/:id/host-enforcement` — `{ mode: "monitor" | "enforce", notify? }`; **`enforcement` fullwrite** (business rule 17); Event + `refresh-state` to that agent. `notify` is a `NotifySpec` (`operationNotifyService → notifySpecSchema`: To / Cc / Bcc + email `channelIds`); the install's policy fills an empty one or refuses 400 before the write (business rule 23); answers `{ id, hostEnforcementMode, changed, notified }`
 - `GET    /endpoints/host-enforcement/always-allow` (`enforcement` read), `PUT` (**`enforcement` fullwrite**) — `{ cidrs[] }`; mounted before `/:id`
 
 ### Agent push deployments — `endpoints read` (`src/api/routes/agentDeploy.ts`, mounted at `/agent-deployments`)
@@ -161,7 +161,7 @@ caller's own identity; `requireSessionUser` (an API token is refused) + `agentLo
 - `POST   /integrations/:id/discover` — 202, queues a run (directory sources only) — `integrations write`
 - `DELETE /integrations/:id/discover` — cancel a run — **`integrations fullwrite`**
 - `POST   /integrations/:id/query` — READ-ONLY API console with the stored credentials (FMG `get`, FortiGate / Graph GET, LDAP search, Azure Resource Manager GET — plus POST to the Resource Graph query endpoint only), audited — **`integrations fullwrite`**
-- `PATCH  /integrations/:id/enforcement` — **`enforcement fullwrite`** (dry_run ⇄ enforce)
+- `PATCH  /integrations/:id/enforcement` — **`enforcement fullwrite`** (dry_run ⇄ enforce); `{ mode, notify? }` as the host switch above (business rule 23); 404 for an unknown integration; a no-op writes nothing; answers `{ ok, mode, changed, notified }`
 - `GET    /integrations/:id/enforcement-state` — `enforcement read`
 
 ### Directory — `directory read` (`src/api/routes/directory.ts`)
@@ -344,6 +344,11 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `GET    /push-subscriptions/key` — `{ enabled, publicKey }` (empty key while Web Push is off)
 - `POST   /push-subscriptions` — save this browser's subscription for the session user (`oldEndpoint` replaces a rotated one)
 - `DELETE /push-subscriptions` — remove this browser's subscription (the caller's own only)
+
+### Enforcement notifications — per route `enforcement` (`src/api/routes/enforcementNotify.ts`, mounted at `/enforcement-notify`; business rule 23)
+- `GET    /enforcement-notify/defaults` — **`enforcement fullwrite`**; what the mode-change dialog opens with: `{ notify, users, catalog, channels, policy }`
+- `GET    /enforcement-notify/policy` — `enforcement read`; `{ policy, canEdit }`, plus the picker catalogue (`users`, `catalog`, `channels`) only when `canEdit` (fullwrite)
+- `PUT    /enforcement-notify/policy` — **`enforcement fullwrite`**; `{ required, recipients? }` → `{ policy }`; one `setting.operation_notify_policy_updated` Event per real change
 
 ### Conflicts — `events read` (`src/api/routes/conflicts.ts`, mounted at `/conflicts`)
 - `GET    /conflicts` — `?mine=1&kind=` — enforcement drift / error rows and duplicate endpoints, capped (`LIST_CAP`); a bearer's "mine" is empty

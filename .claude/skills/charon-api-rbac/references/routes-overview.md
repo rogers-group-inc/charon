@@ -49,6 +49,7 @@ Order inside `router.ts` matters:
 | 21 | `/alerts` | `src/api/routes/notifications.ts` | per route `alerts` read / write; clear `alertClear` write |
 | 22 | `/push-subscriptions` | `src/api/routes/pushSubscriptions.ts` | per route `alerts` read; the caller's own subscriptions |
 | 23 | `/conflicts` | `src/api/routes/conflicts.ts` | `events` read at the mount; retry adds `enforcement` write (rule 22h) |
+| 23a | `/enforcement-notify` | `src/api/routes/enforcementNotify.ts` | none at the mount — per route `enforcement` read / fullwrite (rule 23) |
 | 24 | `/devices` | `src/api/routes/devices.ts` | none at the mount — admin-equivalent session for settings / approvers, the approver list (`requireDeviceApprover`) for the rest (rule 20(c)/(d)) |
 
 The telemetry WebSocket handler lives in `src/api/routes/agentsWs.ts` (bearer in

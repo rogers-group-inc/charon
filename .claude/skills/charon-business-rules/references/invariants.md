@@ -259,9 +259,11 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    approves, rejects, revokes and issues codes (`requireDeviceApprover`; a bearer never),
    approves or rejects any account's browser whatever its own role, and sees the pending dots.
    A save that leaves nobody with an email address is refused (400). Waiting / approved emails
-   go through `deviceRegistrationNotifyService`, which sends nothing while
-   `deviceRegistrationMailer → deviceEmailDeliveryAvailable()` is false (no mail transport
-   yet); mail never fails a request.
+   go through `deviceRegistrationNotifyService` → `deviceRegistrationMailer` →
+   `operationNotifyService → deliverOperationEmail()` (one message per address, in the
+   reader's zone, the oldest enabled SMTP / Microsoft 365 channel, the letterhead); with no
+   such channel `deviceEmailDeliveryAvailable()` is false and nothing is sent; a failed send
+   is a `user.device.email_failed` warning; mail never fails a request.
    (d) **Browser Registration settings (admin-equivalent session only: `users` AND `roles`
    fullwrite, never a bearer)** — the `deviceGate` Setting (`deviceGateSettingsService`, 10 s
    cache, last-good fallback, else gate ON); a `CHARON_DEVICE_*` variable wins and locks its
@@ -378,3 +380,25 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    `stopSchedulers` on leadership, and a tick still running when the next is due is skipped,
    never overlapped. A web-only or standby node never evaluates, delivers or escalates.
    → [narrative-22.md#rule-22i](narrative-22.md#rule-22i)
+
+23. **An install may require every enforcement-mode change to email someone, and name who
+   always hears — and the policy never changes what is written** (polaris 217) — one Setting
+   row, `operationNotifyPolicy` = `{ required, recipients }` (`operationNotifyService →
+   getOperationNotifyPolicy` / `saveOperationNotifyPolicy`, 10 s cache, a read failure is
+   OFF), edited from the Endpoints page (Enforcement notifications) at `enforcement:fullwrite`
+   (`GET` / `PUT /enforcement-notify/policy`; the catalogue only to that level), one
+   `setting.operation_notify_policy_updated` Event per real change. It covers an
+   integration's `EnforcementMode` and an endpoint's `hostEnforcementMode`, both changed
+   through `enforcementModeNotifyService`. In this order: a no-op writes and emails nothing;
+   `prepareModeChangeNotify` runs BEFORE the write — with the policy on, a change with no
+   recipients takes the policy's To, or is refused 400 when it names nobody, and a refusal
+   writes nothing; then the mode is written by the unchanged setter (`setEnforcementMode` /
+   `setHostEnforcementMode`); then the email goes, fire-and-forget, with the policy's To / Cc
+   / Bcc merged by `targetFor` (one line per address, To before Cc before Bcc; never into a
+   send with no readers). A failed send is an `enforcement.mode.email_failed` /
+   `host_enforcement.mode.email_failed` warning and never rolls a change back. The dialogs
+   lock **Email notifications** on from `GET /enforcement-notify/defaults → policy`. Leans on
+   rules 1, 2, 17, 22. Pinned by `tests/unit/operationNotifyService.test.ts`,
+   `tests/unit/enforcementModeNotifyService.test.ts`, `tests/unit/operationNotifyDom.test.ts`,
+   `tests/integration/enforcementNotifyPolicy.test.ts`.
+   → [narrative-23.md#rule-23](narrative-23.md#rule-23)

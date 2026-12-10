@@ -1,6 +1,6 @@
 ---
 name: charon-business-rules
-description: "The numbered Charon business rules — each invariant and the incident that forced it. Load BEFORE changing any behavior around Fortinet writes and the charon-* ownership namespace, outbound SSH / TLS trust-on-first-use pins (SshHostKey, TlsCertPin) and a stored secret following its destination, agent push deployment (install scripts, the enrollment preseed, installer SHA-256), the dry-run / enforce toggle (EnforcementMode), at-rest secrets and their masking, bearer / API-token / invitation-code hashing, CHARON_DATA_KEY, agent trust (leaf-cert pin, dual-pin rotation, bearer revocation), leader election and which schedulers run where, API-token role binding, HA node enrollment, Credentials-tab secrets, process roles and roleConfig() flags, anything that needs root on the Charon host (restart of charon.target, nginx apply, sudoers, polkit, NoNewPrivileges, the charon-*.path host-action units), automations and alerts (the notification engine ported from Polaris: scope, holds, carve-outs, grouped alerts, recipient preference, delivery-channel and api_call header secrets, My / All conflicts, the engine / delivery / escalation jobs), or anything that could put secrets, hostnames or real data into this public repo; whenever code, a commit or a doc cites 'business rule N' / 'rule N' / 'rule Na'; and when asked to add or retire a rule, or which rule number is free next."
+description: "The numbered Charon business rules — each invariant and the incident that forced it. Load BEFORE changing any behavior around Fortinet writes and the charon-* ownership namespace, outbound SSH / TLS trust-on-first-use pins (SshHostKey, TlsCertPin) and a stored secret following its destination, agent push deployment (install scripts, the enrollment preseed, installer SHA-256), the dry-run / enforce toggle (EnforcementMode), at-rest secrets and their masking, bearer / API-token / invitation-code hashing, CHARON_DATA_KEY, agent trust (leaf-cert pin, dual-pin rotation, bearer revocation), leader election and which schedulers run where, API-token role binding, HA node enrollment, Credentials-tab secrets, process roles and roleConfig() flags, anything that needs root on the Charon host (restart of charon.target, nginx apply, sudoers, polkit, NoNewPrivileges, the charon-*.path host-action units), automations and alerts (the notification engine ported from Polaris: scope, holds, carve-outs, grouped alerts, recipient preference, delivery-channel and api_call header secrets, My / All conflicts, the engine / delivery / escalation jobs), the enforcement-change notification policy (require an email for every enforcement-mode change, the always-notify list, the mode-change dialogs' Email notifications box), or anything that could put secrets, hostnames or real data into this public repo; whenever code, a commit or a doc cites 'business rule N' / 'rule N' / 'rule Na'; and when asked to add or retire a rule, or which rule number is free next."
 user-invocable: false
 ---
 
@@ -55,6 +55,7 @@ rule from 8 on has a narrative file.
 | add a fixture, seed, migration, test data, example config | 7 |
 | need root on the Charon host (restart, nginx, any system file or unit), add a sudoers / polkit rule, or loosen a unit's hardening | 18 |
 | change an automation, the notification engine, alert groups, recipients, a delivery channel, the alert / conflict counts, or port another piece of Polaris's alerting | 22, 22a–22i, 3, 5 |
+| change an enforcement-mode switch (integration dry-run / enforce, endpoint monitor / enforce), its dialog, or who is emailed about it | 23, 1, 2, 17 |
 
 ## Add or retire a rule
 
@@ -88,7 +89,8 @@ rule from 8 on has a narrative file.
   [references/narrative-17.md](references/narrative-17.md) (rule 17),
   [references/narrative-18.md](references/narrative-18.md) (rule 18),
   [references/narrative-20.md](references/narrative-20.md) (rule 20),
-  [references/narrative-22.md](references/narrative-22.md) (rule 22 and 22a–22i).
+  [references/narrative-22.md](references/narrative-22.md) (rule 22 and 22a–22i),
+  [references/narrative-23.md](references/narrative-23.md) (rule 23).
 
 ## Index
 
@@ -127,6 +129,7 @@ rule from 8 on has a narrative file.
 | 22g | Delivery secrets are sealed, masked and follow their destination (channel config, api_call headers; polaris 114(h), Charon 3, 11a) | invariants | narrative-22 |
 | 22h | "My conflicts" is a view preference on the account (`User.conflictScope`; badge and dot count by it; a bearer counts all; polaris 141(g)) | invariants | narrative-22 |
 | 22i | The engine, delivery drain and escalation sweep run once, on the leader, never overlapped (Charon 5) | invariants | narrative-22 |
+| 23 | An install may require every enforcement-mode change to email someone, and name who always hears — and the policy never changes what is written (`operationNotifyPolicy`; refusal before the write; polaris 217) | invariants | narrative-23 |
 
 Related: `charon-change-impact` (where each rule is enforced in code),
 `charon-enforcement` (rules 1, 2, 5 in the pipeline), `charon-agent` (rules 4, 13, 14, 15, 16).

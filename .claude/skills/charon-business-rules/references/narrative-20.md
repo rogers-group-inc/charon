@@ -72,13 +72,17 @@ can pin.
   `endpoints:read` and linked to that endpoint.
 - **Approvers are administrators, roles and named accounts.** Charon accounts carry no tags and
   cannot be disabled, so those Polaris branches are gone.
-- **No mail transport yet.** Charon has no notification engine. The waiting / approved /
-  settings-changed builders and recipient lists are ported intact; every send goes through
-  `deviceRegistrationMailer → deliverDeviceRegistrationEmail()`, which reports "not
-  configured" until an engine is wired there. Meanwhile nothing is emailed (the Events still
-  record every action), Self-Registration by emailed code answers 503 and the screen hides it,
-  and the approvers list's "someone has an email address" check still applies so the list is
-  ready when mail arrives.
+- **Mail rides the notification engine's channels, and may be absent.** The waiting /
+  approved / settings-changed builders and recipient lists are ported intact; every send goes
+  through `deviceRegistrationMailer → deliverDeviceRegistrationEmail()`. It was a stub until
+  the notification engine (rule 22) landed; since 2026-12-10 it is polaris's
+  `operationNotifyService → deliverOperationEmail()` — one message per address in that
+  reader's zone, through the oldest enabled SMTP / Microsoft 365 channel, with the brand
+  letterhead. Unlike polaris, `deviceEmailDeliveryAvailable()` asks first whether such a
+  channel exists: an install with no email channel is a supported shape, so the notify
+  service skips quietly (no `user.device.email_failed` per request), Self-Registration by
+  emailed code answers 503 and the screen hides it. The approvers list's "someone has an
+  email address" check applies either way.
 - **No automation wizard preset, no phone app.** Polaris's "User signs in from a new device"
   preset and its phone commits have no Charon surface.
 

@@ -138,8 +138,9 @@ depends on it).
 `integrationConfig → decryptConfig()`), Endpoint.currentIp; `fortigateService → fgGet()` /
 `fgWrite()`; `eventService → logEvent()`; metrics `recordEnforcementApply`,
 `setEnforcementDrift`.
-**Used by:** `src/jobs/enforcementSyncJob.ts` (enforcer role), `src/api/routes/integrations.ts`
-(`PATCH /:id/enforcement` → `setEnforcementMode`).
+**Used by:** `src/jobs/enforcementSyncJob.ts` (enforcer role), `enforcementModeNotifyService →
+changeIntegrationEnforcementMode()` (`PATCH /integrations/:id/enforcement`, with its rule 23
+email).
 **Invariants:** ownership scoping (rule 1), dry-run default (rule 2). FMG enforce is
 intentionally dry-run-only until the policy-package install is completed.
 **When changing this:** keep dry-run and enforce branches symmetric (same
@@ -165,7 +166,8 @@ fan-out when memberships or addresses change, and the agent's enforcement report
 `settingsStore → createSettingStore()`; `eventService → logEvent()`
 (`host_enforcement.mode.changed`, `.always_allow.changed`, `.applied`, `.rolled_back`,
 `.error`, `.held`). Reads EndpointTag, Policy; writes Endpoint, Setting.
-**Used by:** `src/api/routes/endpoints.ts` (the switch, always-allow),
+**Used by:** `enforcementModeNotifyService → changeHostEnforcementMode()` (the switch, with its
+rule 23 email), `src/api/routes/endpoints.ts` (always-allow),
 `src/api/routes/agents.ts` (`POST /enforcement`; an address change on heartbeat),
 `agentStateService → getEndpointState()` (peers, always-allow), `tagReconciler` (membership
 changes).

@@ -57,6 +57,7 @@ src/
 │       ├── notificationPreference.ts # /me/notification-preference: the caller's email / push / any (alerts:read per route; session account only)
 │       ├── pushSubscriptions.ts   # /push-subscriptions: the caller's browser Web Push subscriptions + VAPID key (alerts:read per route)
 │       ├── conflicts.ts           # /conflicts: enforcement drift / error + duplicate endpoints, ?mine=1, /count, /scope, /:id/retry (rule 22(h))
+│       ├── enforcementNotify.ts   # /enforcement-notify: the mode-change dialog defaults + the install's notification policy (rule 23; enforcement read / fullwrite)
 │       └── settings/         # Server Settings tabs ported from polaris; each route declares its own requirePermission
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
@@ -73,7 +74,7 @@ src/
 │   │                         sessionSettingsService, totpService, totpStepService, settingsStore (shared Setting-row cache),
 │   │                         userTimezoneService (per-account display timezone)
 │   ├── browser registration: userDeviceService, deviceGateService, deviceGateSettingsService, deviceApproverService,
-│   │                         deviceRegistrationNotifyService, deviceRegistrationMailer (THE email hook point; no transport yet)
+│   │                         deviceRegistrationNotifyService, deviceRegistrationMailer (the email seam → operationNotifyService)
 │   ├── operator SSO:         samlAuthService, oidcAuthService, ldapAuthService, entraProxyAuthService, passkeyService,
 │   │                         ssoProvisioning (find-or-provision), ssoProbe (SSRF-guarded IdP reachability)
 │   ├── integrations:         httpClient, integrationConfig, integrationService, integrationHealthService,
@@ -116,6 +117,8 @@ src/
 │   │                         notificationPreferenceService, pushSubscriptionService, alertPushRecipientsService,
 │   │                         alertBrandService, automationActionService, automationTestService, actionReferenceService
 │   ├── conflictService       # Alerts-panel conflicts (enforcement drift / error, duplicate endpoints), User.conflictScope (rule 22(h))
+│   ├── operation notify (rule 23): operationNotifyService (NotifySpec, deliverOperationEmail, the operationNotifyPolicy Setting),
+│   │                         enforcementModeNotifyService (a mode change + its email: policy before the write, email after)
 │   └── credentials/          credentialService, credentialProbeService, manufacturerAliasService,
 │                             manufacturerNormalize, probeTarget (see services/server-settings.md)
 ├── jobs/
@@ -165,6 +168,7 @@ src/
 │   ├── deviceGateConfig.ts   # Browser Registration settings shape, defaults, limits, CHARON_DEVICE_* env parsing (throws on a typo)
 │   ├── deviceLabel.ts        # "Firefox on Windows" from a User-Agent (display only)
 │   ├── deviceRegistrationEmail.ts # the rule 20 email builders (subject / html / text), pure
+│   ├── enforcementModeEmail.ts # the rule 23 enforcement-mode change email (subject / html / text), pure
 │   ├── haAdvisories.ts       # HA guidance arithmetic (RTT bands, WAL rate, RPO/RTO, install shape)
 │   ├── assetTypeMatch.ts     # device-type inference rules (pure; AssetTypeDef.matchRules)
 │   ├── deviceFilterCondition.ts # asset-tag auto-assign filter vocabulary + zod schema + guards

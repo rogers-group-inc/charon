@@ -332,6 +332,61 @@ alert stops escalating; one `notification.escalated` Event on the first tier sen
 
 ---
 
+## services/operationNotifyService.ts
+
+**What it owns:** the operation-email sender and the install's enforcement-change notification
+policy (business rule 23; ported from polaris `operationNotifyService`, rules 93 / 217 there):
+the `NotifySpec` (To / Cc / Bcc of accounts, roles, addresses + email `channelIds`), the
+`operationNotifyPolicy` Setting, and `deliverOperationEmail` (per channel, one message per To
+address in the reader's zone, or one message to the To line with a Cc / Bcc).
+**Public API:** `notifySpecSchema`, `prepareNotify`, `prepareModeChangeNotify`,
+`enforceRunNotifyPolicy`, `targetFor`, `resolveNotifyRecipients`, `deliverOperationEmail`,
+`emailDeliveryAvailable`, `listNotifyChannels`, `assertNotifyChannels`,
+`getOperationNotifyPolicy`, `saveOperationNotifyPolicy`, `parseOperationNotifyPolicy`,
+`invalidateOperationNotifyPolicyCache`, `operationNotifyPolicyInputSchema`,
+`recipientsNameAnyone`, `mergeNotifyTargets`, `policyRecipients`, `notifyPickerCatalog`,
+`defaultNotifyFor`, `notifyDialogDefaults`, `NO_NOTIFY`, `POLICY_REFUSAL`,
+`OPERATION_NOTIFY_POLICY_KEY`; types `NotifySpec`, `NotifyTarget`, `PreparedNotify`,
+`OperationNotifyPolicy`.
+**Cross-service deps:** `notificationRecipientService → resolveRecipientUsersByIds()` /
+`resolveUsersByRoles()` / `listRecipientUsers()`, `notificationRuleService →
+listRecipientCatalog()`, `notificationDeliveryService → applyBrandLetterhead()` /
+`sendEmailThroughChannel()`, `notificationChannelService → openChannelConfig()` (sealed
+secrets opened for the send only), `userTimezoneService`, `settingsStore`, `eventService`.
+Reads NotificationChannel, User, Setting; writes Setting.
+**Used by:** `enforcementModeNotifyService`, `deviceRegistrationMailer`,
+`src/api/routes/enforcementNotify.ts`, `src/api/routes/integrations.ts` and
+`src/api/routes/endpoints.ts` (`notifySpecSchema`).
+**Invariants:** rule 23 — a policy read failure is OFF; a refusal (400) only ever happens in
+`enforceRunNotifyPolicy`, before a write; the policy adds recipients only to a send that has
+readers; `deliverOperationEmail` never throws and returns why it did not send.
+**When changing this:** the browser-registration emails (rule 20) ride the same sender — a
+change to channel choice or zones reaches them too. Never return an opened channel config.
+
+---
+
+## services/enforcementModeNotifyService.ts
+
+**What it owns:** an enforcement-mode change with its email (business rule 23):
+`changeIntegrationEnforcementMode` (dry_run ⇄ enforce) and `changeHostEnforcementMode`
+(monitor ⇄ enforce), each in the fixed order no-op check → `prepareModeChangeNotify` (may
+refuse 400) → the unchanged setter → fire-and-forget `sendModeChangeEmail`.
+**Public API:** `changeIntegrationEnforcementMode`, `changeHostEnforcementMode`,
+`sendModeChangeEmail`.
+**Cross-service deps:** `fortinetEnforcementService → setEnforcementMode()`,
+`hostEnforcementService → setHostEnforcementMode()`, `operationNotifyService`,
+`src/utils/enforcementModeEmail.ts`, `eventService → logEvent()`
+(`enforcement.mode.email_failed`, `host_enforcement.mode.email_failed`). Reads Integration,
+Endpoint.
+**Used by:** `src/api/routes/integrations.ts` (`PATCH /:id/enforcement`),
+`src/api/routes/endpoints.ts` (`PATCH /:id/host-enforcement`).
+**Invariants:** rules 1, 2, 17, 23 — the policy never alters the write; a failed send never
+rolls a change back; a no-op writes nothing.
+**When changing this:** never move the email before the write or make the write wait on it;
+keep both surfaces (Fortinet and host) symmetric.
+
+---
+
 ## services/conflictService.ts
 
 **What it owns:** the Events page conflicts — enforcement drift / error rows and duplicate

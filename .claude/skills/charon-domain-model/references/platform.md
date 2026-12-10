@@ -79,6 +79,7 @@ model Event {
 | `backup_history` | backup records, newest last, capped at 50 | `src/services/backupService.ts` | Maintenance tab |
 | `update.train` / `update.skip_backup` | updater channel / skip the pre-update backup | `src/services/updateService.ts` | `updateService.ts` |
 | `branding` | app name / subtitle / logo URL + placement flags | `src/services/brandingService.ts` | `public/js/app.js` sidebar (`GET /server-settings/branding`) |
+| `operationNotifyPolicy` | `{ required, recipients: { to, cc, bcc } \| null }` — business rule 23: every enforcement-mode change must email someone, and who always hears (only a literal `true` is on; a read failure is off) | `src/services/operationNotifyService.ts → saveOperationNotifyPolicy()` (`PUT /enforcement-notify/policy`, `enforcement` fullwrite) | `operationNotifyService → getOperationNotifyPolicy()` (10 s cache; every mode change, the dialogs' defaults) |
 | `rebootConfig` | reboot-reason requirement (persist-only; no consumer yet) | `src/services/rebootSettingsService.ts` | Customization tab |
 | `proxyConfig` | nginx controls (TLS 1.3 only, HSTS, HTTP/3, metrics allow-list, managed mode) | `src/services/proxyConfigService.ts` | `src/services/nginxRenderer.ts`, `src/services/webServerService.ts` |
 | `trustedCertificates` | operator-uploaded trusted CA records (CA certs only, private keys refused) | `src/services/trustedCaService.ts` | `src/services/httpClient.ts` (outbound TLS verify) |

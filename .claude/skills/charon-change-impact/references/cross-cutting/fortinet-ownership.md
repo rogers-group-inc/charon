@@ -10,7 +10,9 @@ destructive; these are the only things standing between a tag change and a produ
 - `src/services/fortigateService.ts → fgWrite()` — the transport, called only from the above.
 - `src/services/fortinetEnforcementService.ts → setEnforcementMode()` — flips
   `Integration.enforcementMode`, behind `PATCH /integrations/:id/enforcement`
-  (`enforcement` fullwrite).
+  (`enforcement` fullwrite), called through `enforcementModeNotifyService →
+  changeIntegrationEnforcementMode()` (business rule 23: the notification policy may refuse
+  BEFORE the write, never alters it; the email goes after).
 
 **Readers:**
 - `src/jobs/enforcementSyncJob.ts` (enforcer role) drains `QUEUES.enforcementSync`.

@@ -17,7 +17,14 @@ Moved verbatim from ARCHITECTURE.md § 6.
 ## Turning enforcement on
 
 `PATCH /integrations/:id/enforcement` (`enforcement` fullwrite) →
-`src/services/fortinetEnforcementService.ts → setEnforcementMode()`. The UI confirms loudly;
+`src/services/enforcementModeNotifyService.ts → changeIntegrationEnforcementMode()` →
+`src/services/fortinetEnforcementService.ts → setEnforcementMode()`. Both directions open the
+mode-change dialog with an **Email notifications** box; the install's notification policy
+(business rule 23, Endpoints → Enforcement notifications) can require an email — a change sent
+with no recipients takes the policy's list or is refused 400 before anything is written — and
+never changes what is written; the email goes after the write and a failed send never rolls it
+back. The host switch (`PATCH /endpoints/:id/host-enforcement`) goes the same way through
+`changeHostEnforcementMode()`. The UI confirms loudly;
 **flipping a production integration to `enforce` requires human review** (rule 2). The drift
 surface on the Integrations page reads EnforcementState `status`
 (`GET /integrations/:id/enforcement-state`) and `refreshDriftCounts()` feeds

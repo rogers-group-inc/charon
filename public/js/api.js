@@ -66,5 +66,53 @@
     del: function (p, body, opts) { return request("DELETE", p, body, opts); },
     me: function () { return request("GET", "/auth/me", null, { noRedirect: true }); },
     logout: function () { return request("POST", "/auth/logout"); },
+
+    // ── Polaris-shaped namespaces (business rule 22) ─────────────────────────
+    // The same names and shapes settings-api.js (polaris's api.js) carries, so
+    // code shared by both client layers — app.js's alert dot and notification
+    // preference, push.js, the Events page's Alerts panel — reads `api.alerts`,
+    // `api.conflicts` and `api.push` whichever layer the page loaded.
+    alerts: {
+      // { acknowledged?, cleared?, limit?, … } → { notifications, total, … }
+      list: function (params) { return request("GET", "/alerts" + _toQuery(params)); },
+      get: function (id) { return request("GET", "/alerts/" + encodeURIComponent(id)); },
+      // `source` is audit provenance only ("ack_page" | "web_push_action").
+      acknowledge: function (ids, note, source) {
+        var body = { ids: ids, note: note };
+        if (source) body.source = source;
+        return request("POST", "/alerts/acknowledge", body);
+      },
+      clear: function (ids) { return request("POST", "/alerts/clear", { ids: ids }); },
+    },
+    conflicts: {
+      // { mine?: 1 } → { conflicts, scope }
+      list: function (params) { return request("GET", "/conflicts" + _toQuery(params)); },
+      // → { count, scope } — counted by the caller's stored scope.
+      count: function () { return request("GET", "/conflicts/count"); },
+      // "mine" | "all"
+      setScope: function (scope) { return request("PUT", "/conflicts/scope", { scope: scope }); },
+      // Re-queue the enforcement sync for one drift / error row (enforcement:write).
+      retry: function (id) { return request("POST", "/conflicts/" + encodeURIComponent(id) + "/retry", {}); },
+    },
+    push: {
+      key: function () { return request("GET", "/push-subscriptions/key"); },
+      subscribe: function (sub) { return request("POST", "/push-subscriptions", sub); },
+      unsubscribe: function (endpoint) { return request("DELETE", "/push-subscriptions", { endpoint: endpoint }); },
+      // How THIS account wants to be alerted: "email" | "push" | "any".
+      preference: function () { return request("GET", "/me/notification-preference"); },
+      setPreference: function (preference) { return request("PUT", "/me/notification-preference", { preference: preference }); },
+    },
   };
+
+  /** { a: 1, b: undefined } → "?a=1" (undefined / null / "" dropped). */
+  function _toQuery(params) {
+    if (!params) return "";
+    var parts = [];
+    Object.keys(params).forEach(function (k) {
+      var v = params[k];
+      if (v === undefined || v === null || v === "") return;
+      parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(String(v)));
+    });
+    return parts.length ? "?" + parts.join("&") : "";
+  }
 })();

@@ -68,6 +68,7 @@
       var body = document.getElementById("epBody");
       if (!data.endpoints.length) { body.innerHTML = '<tr><td colspan="9" class="empty-state">No endpoints enrolled yet. Create an invitation code to enroll an agent.</td></tr>'; return; }
       body.innerHTML = data.endpoints.map(epRow).join("");
+      highlightLinkedEndpoint();
       if (canEnforce) data.endpoints.forEach(function (e) {
         var t = document.querySelector('[data-enforce="' + e.id + '"]');
         if (t) t.addEventListener("click", function () { toggleEnforcement(e); });
@@ -81,6 +82,22 @@
         });
       });
     });
+  }
+
+  // Deep link (alert / conflict cards, alert emails): /endpoints.html?id=<id>
+  // or #endpoint=<id> scrolls to that endpoint's row and marks it once.
+  var linkedDone = false;
+  function highlightLinkedEndpoint() {
+    if (linkedDone) return;
+    var id = new URLSearchParams(location.search).get("id");
+    var m = /(?:^#|&)endpoint=([^&]+)/.exec(location.hash || "");
+    if (!id && m) id = decodeURIComponent(m[1]);
+    if (!id) return;
+    linkedDone = true;
+    var row = document.getElementById("ep-" + id);
+    if (!row) { window.Charon.toast("That endpoint is no longer enrolled.", "warning"); return; }
+    row.classList.add("row-linked");
+    row.scrollIntoView({ block: "center" });
   }
 
   // Turning enforcement ON makes the agent write firewall rules on that host,

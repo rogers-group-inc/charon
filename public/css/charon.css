@@ -76,3 +76,36 @@
 .agent-login-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .agent-login-success { color: var(--color-success); font-weight: 600; margin-bottom: 0.5rem; }
 .agent-login-error { color: var(--color-danger); font-size: 0.85rem; margin: 0.75rem 0 0; }
+
+/* ── Events → Alerts panel (ported from polaris events.html inline styles) ── */
+.alerts-badge {
+  position: absolute; top: -6px; right: -6px;
+  min-width: 18px; height: 18px; padding: 0 4px; border-radius: 99px;
+  background: var(--color-danger); color: #fff;
+  font-size: 0.68rem; font-weight: 700; line-height: 18px; text-align: center;
+}
+.alerts-badge--warning { background: var(--color-warning, #ffc107); color: #000; }
+.alerts-panel-count { color: var(--color-text-tertiary); font-size: 0.78rem; }
+.slideover-meta select.alerts-panel-select { width: auto; font-size: 0.78rem; padding: 2px 6px; }
+.alert-card-body { padding: 0.65rem 0.9rem; font-size: 0.86rem; color: var(--color-text-primary); }
+.alert-card-message { white-space: pre-wrap; word-break: break-word; }
+.alert-card-meta, .alert-card-ack { margin-top: 0.4rem; font-size: 0.78rem; color: var(--color-text-secondary); }
+.alert-card-note {
+  margin-top: 0.3rem; padding: 0.4rem 0.6rem; border-left: 3px solid var(--color-border);
+  white-space: pre-wrap; color: var(--color-text-primary);
+}
+
+/* ── Shared modal options the Automations port needs (verbatim polaris
+   styles.css; Charon's styles.css copy predates them) ── */
+/* The Automations wizard's stepper (Name … Summary) needs a wider row than
+   .modal-wide's usable width; narrower screens still wrap (.stepper keeps
+   flex-wrap). */
+.modal.modal-stepper { max-width: min(94vw, 880px); }
+/* A view-only dialog (openModal options.readOnly → _lockModalReadOnly): fields
+   are disabled by the script; every body button that would change something is
+   hidden here. `data-ro-keep` keeps the ones that only show things. */
+.modal.modal-readonly .modal-body button:not([data-ro-keep]),
+.modal.modal-readonly .modal-body .aw-grip { display: none !important; }
+
+/* Deep-linked endpoint row (/endpoints.html?id=<id>, alert + conflict cards). */
+tr.row-linked > td { background: var(--color-accent-soft, rgba(74, 158, 255, 0.12)); }

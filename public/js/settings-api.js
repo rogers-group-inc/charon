@@ -1001,6 +1001,8 @@ const api = {
   conflicts: {
     list:   (params) => request("GET", "/conflicts" + toQuery(params)),
     count:  ()       => request("GET", "/conflicts/count"),
+    // The caller's "My conflicts" / "All conflicts" view preference ("mine" | "all").
+    setScope: (scope) => request("PUT", "/conflicts/scope", { scope: scope }),
     accept: (id)     => request("POST", `/conflicts/${id}/accept`),
     reject: (id)     => request("POST", `/conflicts/${id}/reject`),
     merge:  (id, body) => request("POST", `/conflicts/${id}/merge`, body),
@@ -1132,6 +1134,8 @@ const api = {
     create:   (body)  => request("POST", "/automations/groups", body),
     update:   (id, b) => request("PUT", `/automations/groups/${id}`, b),
     delete:   (id)    => request("DELETE", `/automations/groups/${id}`),
+    /** A copy with every setting and no automations (one group each). */
+    clone:    (id, name) => request("POST", `/automations/groups/${id}/clone`, { name }),
     /** What deleting it would change — live alerts, members, and which members
      *  would go SILENT because the group was doing the telling. */
     removalImpact: (id) => request("GET", `/automations/groups/${id}/removal-impact`),

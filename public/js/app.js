@@ -462,13 +462,251 @@
   function openUserMenu(anchor) {
     if (typeof showRowMenu !== "function") { location.href = "/account.html"; return; }
     showRowMenu(anchor, [
+      notifPrefMenuItem(anchor),
       timezoneMenuItem(),
       layoutMenuItem(anchor),
       { label: "My account", icon: ICONS.users, onSelect: function () { location.href = "/account.html"; } },
+    ].filter(Boolean).concat([
       { separator: true },
       { label: "Logout", icon: ICONS.logout, danger: true, onSelect: function () { logout(); } },
-    ], { label: "Account menu", align: "end" });
+    ]), { label: "Account menu", align: "end" });
   }
+
+  // ─── Notification preference + push enrollment (polaris app.js) ─────────────
+  // There is no "enable push" switch: enrollment is the CONSEQUENCE of how the
+  // operator says they want to be alerted (Email / Push / both). That answer is
+  // stored on the ACCOUNT (GET/PUT /me/notification-preference), and every
+  // browser they sign in on reconciles its own subscription to it here — so
+  // "I chose push" reaches the phone and the laptop alike.
+  //
+  // Gated on alerts:read, which is what the push routes themselves require.
+  // Works on both client layers: it reads `api.push`, which api.js and
+  // settings-api.js both carry, and push.js is loaded on demand.
+  var NOTIF_PREF_LABELS = { email: "Email", push: "Push", any: "Email and push" };
+  var NOTIF_PREF_ORDER = ["email", "push", "any"];
+  var notifPref = null;      // the account's stored answer; null until read
+  var pushState = null;      // polarisPush.status() — this browser's half
+  var pushBusy = false;
+  var pushOfferHandled = false;
+  var notifWired = false;
+
+  /** Load /js/push.js once, resolving with window.polarisPush (or null). */
+  var pushLoading = null;
+  function loadPushModule() {
+    if (window.polarisPush) return Promise.resolve(window.polarisPush);
+    if (pushLoading) return pushLoading;
+    pushLoading = new Promise(function (resolve) {
+      var s = document.createElement("script");
+      s.src = "/js/push.js";
+      s.onload = function () { resolve(window.polarisPush || null); };
+      s.onerror = function () { resolve(null); };
+      document.head.appendChild(s);
+    });
+    return pushLoading;
+  }
+
+  function pushApi() { return window.api && window.api.push ? window.api.push : null; }
+
+  function wireNotificationPrefs() {
+    if (notifWired || !can("alerts", "read") || !pushApi()) return;
+    notifWired = true;
+    loadPushModule().then(function (pp) {
+      var supported = !!(pp && pp.isSupported());
+      if (supported) pp.registerSW().catch(function () { /* push is optional */ });
+      return Promise.resolve()
+        .then(function () { return pushApi().preference(); })
+        .then(function (r) {
+          notifPref = (r && r.preference) || "email";
+          // Enroll or un-enroll THIS browser to match. Silent by design: it
+          // never prompts (no user activation at boot).
+          return supported ? pp.syncToPreference(notifPref, "desktop") : "";
+        })
+        // A failed read must still leave a row the operator can SET the
+        // preference from.
+        .catch(function () { notifPref = notifPref || "email"; })
+        .then(function () {
+          if (!supported) return;
+          return pp.status().then(function (st) { pushState = st || null; }).catch(function () {})
+            .then(function () { return maybeOfferPushEnrollment(pp); });
+        });
+    });
+  }
+
+  /** The account menu's row: what this account prefers, and the way into the
+   *  three choices. Null below alerts:read or before the preference resolved —
+   *  a row naming the wrong current setting would be worse than none yet. */
+  function notifPrefMenuItem(anchor) {
+    if (!can("alerts", "read") || !notifPref) return null;
+    return {
+      label: "Notifications: " + (NOTIF_PREF_LABELS[notifPref] || notifPref),
+      icon: ICONS.bell,
+      onSelect: function () { openNotifPrefMenu(anchor); },
+    };
+  }
+
+  function openNotifPrefMenu(anchor) {
+    // Only the server having no Web Push channel makes the push options
+    // pointless; an unsupported BROWSER does not — the preference belongs to
+    // the account, and the operator's phone may receive what this laptop can't.
+    var pushOffered = !pushState || pushState.enabledOnServer !== false;
+    showRowMenu(anchor, NOTIF_PREF_ORDER.map(function (pref) {
+      var blocked = pref !== "email" && !pushOffered;
+      return {
+        label: NOTIF_PREF_LABELS[pref] + (pref === notifPref ? "  ✓" : ""),
+        disabled: blocked,
+        title: blocked ? "Web Push isn't configured on this server — an admin sets it up on Automations → Delivery." : undefined,
+        onSelect: function () { chooseNotifPref(pref); },
+      };
+    }), { label: "Notification preference", align: "end" });
+  }
+
+  /**
+   * Apply a chosen preference: enroll this browser first (while the click's
+   * activation is still live), then persist. NEVER await before enable() —
+   * awaiting burns the click's transient user activation and Safari then
+   * refuses the permission prompt. The preference is SAVED even when this
+   * browser refuses: it is an account-wide answer.
+   */
+  function chooseNotifPref(pref) {
+    if (pushBusy || pref === notifPref) return;
+    pushBusy = true;
+    var pp = window.polarisPush;
+    var wantPush = pref === "push" || pref === "any";
+    var needPrompt = wantPush && pp && pp.isSupported() && pushState && pushState.permission !== "granted";
+    var enroll = needPrompt
+      ? pp.enable({ surface: "desktop" }).then(function () { return null; },
+          function (err) { return (err && err.message) || "This browser refused push notifications."; })
+      : Promise.resolve(null);
+    enroll.then(function (enrollErr) {
+      return pushApi().setPreference(pref).then(function () {
+        notifPref = pref;
+        // Switching to Email must un-enroll this browser.
+        return (pp && pp.isSupported() ? pp.syncToPreference(pref, "desktop") : Promise.resolve("")).then(function () {
+          if (enrollErr) toast("Preference saved: " + NOTIF_PREF_LABELS[pref] + ". " + enrollErr, "error");
+          else toast("Notifications: " + NOTIF_PREF_LABELS[pref], "success");
+        });
+      });
+    }).catch(function (err) {
+      toast((err && err.message) || "Couldn't save your notification preference", "error");
+    }).then(function () {
+      pushBusy = false;
+      if (!pp || !pp.isSupported()) return;
+      return pp.status().then(function (st) { pushState = st || null; }).catch(function () {});
+    });
+  }
+
+  /**
+   * Ask a browser that has never been asked whether it should receive push —
+   * once per account per browser (polarisPush records it). The reconcile above
+   * enrolls silently when permission is already granted; a first-time browser
+   * sits at "default", and only a click may prompt.
+   */
+  function maybeOfferPushEnrollment(pp) {
+    pp = pp || window.polarisPush;
+    if (pushOfferHandled || !pp || !pp.shouldOfferEnrollment) return;
+    pushOfferHandled = true;
+    var username = currentUser && currentUser.username;
+    return pp.shouldOfferEnrollment(notifPref, { username: username, status: pushState })
+      .then(function (offer) { if (offer) openPushOfferDialog(pp, username); })
+      .catch(function () { /* an offer nobody asked for is never worth an error */ });
+  }
+
+  /** The offer, in its own overlay (like the timezone picker) so it works on
+   *  both client layers. Recorded as made the moment it opens: however it is
+   *  dismissed, it is not asked again here. */
+  function openPushOfferDialog(pp, username) {
+    var overlay = document.getElementById("push-offer-modal");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "push-offer-modal";
+      overlay.className = "modal-overlay";
+      document.body.appendChild(overlay);
+    }
+    overlay.innerHTML =
+      '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="push-offer-title" tabindex="-1">' +
+        '<div class="modal-header"><h3 id="push-offer-title">Push notifications</h3>' +
+          '<button class="btn-icon modal-close" aria-label="Close dialog">&times;</button></div>' +
+        '<div class="modal-body">' +
+          '<p style="font-size:0.9rem;color:var(--color-text-primary);margin:0 0 0.75rem">Your account is set to be notified by ' +
+            escapeHtml((NOTIF_PREF_LABELS[notifPref] || notifPref).toLowerCase()) +
+            ", but this browser has never been enrolled. Turn push notifications on here?</p>" +
+          '<p style="font-size:0.85rem;color:var(--color-text-secondary);margin:0">Your browser will ask for permission. You can turn push on or off at any time from the Notifications row in your account menu.</p>' +
+        "</div>" +
+        '<div class="modal-footer"><button class="btn btn-secondary" id="push-offer-dismiss">Not now</button>' +
+          '<button class="btn btn-primary" id="push-offer-enable">Enable</button></div>' +
+      "</div>";
+    var close = function () { overlay.classList.remove("open"); };
+    overlay.querySelector(".modal-close").addEventListener("click", close);
+    overlay.querySelector("#push-offer-dismiss").addEventListener("click", close);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    overlay.querySelector("#push-offer-enable").addEventListener("click", function () {
+      // FIRST statement: the permission prompt needs the click's activation.
+      var enrolling = pp.enable({ surface: "desktop" });
+      close();
+      enrolling.then(function () {
+        toast("Push notifications are on for this browser", "success");
+      }, function (err) {
+        toast((err && err.message) || "This browser refused push notifications.", "error");
+      }).then(function () {
+        return pp.status().then(function (st) { pushState = st || null; }).catch(function () {});
+      });
+    });
+    pp.recordOfferMade(username);
+    requestAnimationFrame(function () { overlay.classList.add("open"); });
+  }
+
+  // ─── Events nav dot (polaris refreshConflictDot) ────────────────────────────
+  // One dot on the Events item, polled every 30 s, summing what the Events
+  // page's Alerts panel shows. RED when a conflict needs attention (counted by
+  // the account's My / All scope) or a live unacknowledged alert is serious /
+  // critical; YELLOW when the only signal is live unacknowledged alerts of a
+  // lower severity. Red takes precedence. Exposed as window.refreshConflictDot
+  // so the Alerts panel refreshes it after an operator action.
+  function alertSignalCounts() {
+    var a = window.api;
+    var wantAlerts = can("alerts", "read") && a && a.alerts;
+    var wantConflicts = can("events", "read") && a && a.conflicts;
+    return Promise.all([
+      wantConflicts ? a.conflicts.count().catch(function () { return { count: 0 }; }) : Promise.resolve({ count: 0 }),
+      wantAlerts ? a.alerts.list({ acknowledged: "false", limit: 1 }).catch(function () { return { total: 0 }; }) : Promise.resolve({ total: 0 }),
+      wantAlerts ? a.alerts.list({ acknowledged: "false", severity: "serious,critical", limit: 1 }).catch(function () { return { total: 0 }; }) : Promise.resolve({ total: 0 }),
+    ]).then(function (r) {
+      return {
+        conflicts: (r[0] && r[0].count) || 0,
+        conflictScope: r[0] && r[0].scope,
+        alerts: (r[1] && r[1].total) || 0,
+        seriousAlerts: (r[2] && r[2].total) || 0,
+      };
+    });
+  }
+
+  function refreshConflictDot() {
+    var dot = document.getElementById("nav-conflict-dot");
+    if (!dot) return Promise.resolve();
+    return alertSignalCounts().then(function (c) {
+      var danger = c.conflicts + c.seriousAlerts;
+      var total = c.conflicts + c.alerts;
+      dot.style.display = total > 0 ? "inline-block" : "none";
+      dot.classList.toggle("nav-conflict-dot--warning", danger === 0 && total > 0);
+      dot.title = total > 0
+        ? [c.conflicts ? c.conflicts + " conflict" + (c.conflicts === 1 ? "" : "s") : "",
+           c.alerts ? c.alerts + " unacknowledged alert" + (c.alerts === 1 ? "" : "s") : ""].filter(Boolean).join(", ")
+        : "";
+      lastSignals = c;
+      return c;
+    }).catch(function () { /* the dot stays as it was */ });
+  }
+  var lastSignals = null;
+  var signalTimer = null;
+  function startAlertSignals() {
+    if (signalTimer || !document.getElementById("sidebar")) return;
+    refreshConflictDot();
+    // A background tab skips its turn; the visibility change catches it up.
+    signalTimer = setInterval(function () { if (!document.hidden) refreshConflictDot(); }, 30000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshConflictDot(); });
+  }
+  window.refreshConflictDot = refreshConflictDot;
+  window.charonAlertSignalCounts = alertSignalCounts;
 
   // The layout row. No permission gate and no async state: a display
   // preference held in this browser, labelled with the layout in force.
@@ -615,6 +853,8 @@
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>',
+    zap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
   };
 
   // href, label, icon, permKey — a key, or an array of keys any one of which
@@ -626,6 +866,8 @@
     ["/groups.html", "Groups", "box", "groups"],
     ["/integrations.html", "Integrations", "plug", "integrations"],
     ["/events.html", "Events", "activity", "events"],
+    // Automations, delivery channels and alert groups (business rule 22).
+    ["/automations.html", "Automations", "zap", "automationManagement"],
     // Accounts / roles need users:read; the Authentication modal needs authentication:read.
     ["/users.html", "Users", "users", ["users", "authentication"]],
   ];
@@ -687,7 +929,12 @@
       return Array.isArray(n[3]) ? n[3].some(function (k) { return can(k, "read"); }) : can(n[3], "read");
     }).map(function (n) {
       var active = current === n[0] ? " active" : "";
-      return '<li><a href="' + n[0] + '" class="' + active.trim() + '">' + ICONS[n[2]] + "<span>" + n[1] + "</span></a></li>";
+      // The single sidebar alert dot lives on Events — the page whose Alerts
+      // panel holds live alerts and conflicts (refreshConflictDot).
+      var dot = n[0] === "/events.html"
+        ? '<span class="nav-conflict-dot" id="nav-conflict-dot" style="display:none" role="img" aria-label="Needs attention"></span>'
+        : "";
+      return '<li><a href="' + n[0] + '" class="' + active.trim() + '">' + ICONS[n[2]] + "<span>" + n[1] + "</span>" + dot + "</a></li>";
     }).join("");
 
     // Any key that unlocks a Server Settings tab (SETTINGS_TAB_PERMS in
@@ -712,6 +959,18 @@
     // Placed after the markup lands: its position is measured against the
     // rendered art, and every render hands it a brand-new, unseated track.
     seatThemeBands();
+
+    // A re-render rebuilds the dot hidden; repaint it from the last reading
+    // rather than waiting out the poll.
+    if (lastSignals) {
+      var d = document.getElementById("nav-conflict-dot");
+      var dangerN = lastSignals.conflicts + lastSignals.seriousAlerts;
+      var totalN = lastSignals.conflicts + lastSignals.alerts;
+      if (d && totalN > 0) {
+        d.style.display = "inline-block";
+        d.classList.toggle("nav-conflict-dot--warning", dangerN === 0);
+      }
+    }
 
     var v = document.getElementById("sidebar-version");
     if (v && currentUser && currentUser._version) v.textContent = "v" + currentUser._version;
@@ -797,6 +1056,12 @@
         renderNav();
         renderUserBadge();
         if (!idleTimer) armIdleTimer();
+        // The Events dot and this browser's push enrollment (both best-effort,
+        // both only on pages that draw the sidebar).
+        if (document.getElementById("sidebar")) {
+          startAlertSignals();
+          wireNotificationPrefs();
+        }
         // Best-effort version stamp for the sidebar.
         fetch("/api/v1/server-settings/identification", { credentials: "same-origin" })
           .then(function (r) { return r.ok ? r.json() : null; })

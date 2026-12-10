@@ -28,7 +28,10 @@
   high blast radius — Full Read-Write only), directory, credentials, events, apiTokens, users,
   roles, **authentication** (sign-in configuration: providers, passkeys, password policy,
   session timeout, Local Login Access, the agent sign-in mode), serverSettingsSystem,
-  serverSettingsData. Sixteen keys.
+  serverSettingsData, and the automation keys ported from Polaris (business rule 22):
+  **automationManagement** (automations, alert groups, delivery channels — write = create /
+  edit / delete), **alerts** (view alerts; write = acknowledge any alert — Polaris's tag
+  write-scope is not carried) and **alertClear** (write = clear / dismiss). Nineteen keys.
 - Levels `none < read < write < fullwrite` (`ACCESS_LEVELS`). `normalizePermissions()` drops
   unknown keys and bad values and defaults every key to `none`.
 - **Session snapshot**: the session carries a denormalized `SessionRoleSnapshot` (id, name,
@@ -136,7 +139,11 @@ Per-IP auth limiters, attached in `src/api/routes/auth.ts`: `totpCodeLimiter` (1
 TOTP confirm / disable), `passwordChangeLimiter` (15 min / 10, self and forced change),
 `passkeyCeremonyLimiter` (15 min / 60), `ssoEntryLimiter` (5 min / 120, SSO kick-offs),
 `ssoCallbackLimiter` (5 min / 300, IdP callbacks and login-page probes — an office behind one
-NAT signs in together), `entraProxyLoginLimiter` (5 min / 60, App Proxy connectors share IPs). CodeQL's
+NAT signs in together), `entraProxyLoginLimiter` (5 min / 60, App Proxy connectors share IPs). Browser registration (rule 20,
+attached in `src/api/routes/authDevices.ts`): `deviceEnrollAddressLimiter` (15 min / 20 per IP) +
+`deviceEnrollAccountLimiter` (15 min / 5 per account) on code redemption, `selfCodeAddressLimiter`
+(1 h / 10) + `selfCodeAccountLimiter` (1 h / 3) on the emailed code, `deviceRequestLimiter`
+(15 min / 20) on request / self-approve. CodeQL's
 `js/missing-rate-limiting` flags any handler that does file-system, process or credential work
 without a limiter in front of it — give a new expensive or credential-checking route one.
 `tests/unit/rateLimits.test.ts` → "limiter attachment" asserts the attachments a port or route

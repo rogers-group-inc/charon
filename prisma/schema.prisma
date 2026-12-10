@@ -194,7 +194,29 @@ model User {
   // userThemeService.
   themePreference Json? @map("theme_preference")
 
-  passkeys UserPasskey[]
+  // Which delivery method this account wants its alerts on (polaris, rule
+  // 22(f)): "email" (the default), "push", or "any" (both). Stored on the USER,
+  // not per browser, so a sign-in on a new device enrolls (or unsubscribes)
+  // itself to match. It only ever removes recipients, and only from a notify
+  // action that opted in (respectUserPreference) inside an action group that
+  // offers both methods. Validation: notificationPreferenceService.
+  notificationPreference String @default("email") @map("notification_preference")
+
+  // Whose conflicts this account reviews (polaris rule 141(g), Charon rule
+  // 22(h)): "all", or "mine" — only conflicts naming an endpoint or policy
+  // this account put there (it issued the endpoint's invitation code, push-
+  // deployed its agent, or authored the policy). Chosen with the Events Alerts
+  // panel's My conflicts / All conflicts selector; it also decides the count
+  // behind that page's Alerts badge and the sidebar Events dot. A view
+  // preference only. Validation: conflictService.normalizeConflictScope().
+  conflictScope String @default("all") @map("conflict_scope")
+
+  passkeys          UserPasskey[]
+  pushSubscriptions PushSubscription[]
+  // Business rule 20: the browsers this account signed in from, and the
+  // one-time enrollment codes issued for it.
+  devices               UserDevice[]
+  deviceEnrollmentCodes DeviceEnrollmentCode[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -222,6 +244,85 @@ model UserPasskey {
 
   @@index([userId])
   @@map("user_passkeys")
+}
+
+// A browser a user has signed in from (business rule 20, ported from polaris
+// rule 212). Recognised by a long-lived HttpOnly cookie (`__Host-charon_device`
+// over HTTPS, `charon_device` otherwise) holding a random token; only the
+// token's SHA-384 is stored (rule 3). One browser signed into two accounts is
+// two rows. Registered on the first authenticated request after sign-in
+// (`middleware/deviceRegistration.ts`), never in a login handler: the SAML
+// callback is a cross-site POST that carries no Lax cookie. A session names
+// its browser in `sess.deviceId`. Rows are never deleted: revoked is final and
+// kept for the audit trail.
+model UserDevice {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String    @map("token_hash")
+  /// Guessed from the User-Agent at registration ("Chrome on Windows").
+  label         String
+  /// Operator- or owner-set name; shown in place of `label` when set.
+  name          String?
+  userAgent     String?   @map("user_agent")
+  /// "pending" | "active" | "revoked" (rule 20(b)). With the gate off every
+  /// browser is registered "active" at sign-in; with it on a browser starts
+  /// "pending" (a request) or "active" (a code, auto-registration, an
+  /// approval), and only "active" sees data. "revoked" is final.
+  status        String    @default("active")
+  authProvider  String?   @map("auth_provider")
+  firstSeenAt   DateTime  @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  lastIp        String?   @map("last_ip")
+  /// The express-session id that last attached to this row, so the parallel
+  /// first requests of one sign-in land on the SAME row.
+  lastSessionId String?   @map("last_session_id")
+  /// Rule 20(b) renewal: `[{ hash, acceptUntil }]`, newest first, at most 3 —
+  /// replaced tokens still accepted for the grace period.
+  previousTokenHashes Json      @default("[]") @map("previous_token_hashes")
+  /// The shown thumbprint (`a3f9-1c22`, rule 20(a)): the first eight hex digits
+  /// of the FIRST token hash, fixed at creation (renewal replaces the token).
+  thumbprint          String    @map("thumbprint")
+  /// When the current token was minted.
+  tokenIssuedAt       DateTime  @default(now()) @map("token_issued_at")
+  /// First request that presented the CURRENT token; null = the browser may
+  /// never have received it (a lost renewal response).
+  currentTokenSeenAt  DateTime? @map("current_token_seen_at")
+  /// Idle expiry: slides forward while the browser is in use (rule 20(d)).
+  expiresAt           DateTime  @map("expires_at")
+  /// A username, "code:<issuer>" (enrollment code), or "auto".
+  approvedBy          String?   @map("approved_by")
+  approvedAt          DateTime? @map("approved_at")
+  revokedBy           String?   @map("revoked_by")
+  revokedAt           DateTime? @map("revoked_at")
+  /// "revoked" | "rejected" | "removed" | "expired" | "replaced".
+  revokeKind          String?   @map("revoke_kind")
+
+  @@unique([userId, tokenHash])
+  @@index([lastSessionId])
+  @@index([status])
+  @@map("user_devices")
+}
+
+// A one-time browser enrollment code (rule 20(b)): issued for one named
+// account (by an approver, by the host CLI, or emailed to the account itself
+// under Self-Registration); it registers the browser it is typed into as an
+// ACTIVE browser of that account. Works once; expires after the configured
+// minutes. Only the SHA-384 of the normalised code is stored.
+model DeviceEnrollmentCode {
+  id           String    @id @default(uuid())
+  userId       String    @map("user_id")
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash     String    @unique @map("code_hash")
+  /// Username of the issuer, "cli" for the host command, "self" for Self-Registration.
+  createdBy    String    @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  expiresAt    DateTime  @map("expires_at")
+  usedAt       DateTime? @map("used_at")
+  usedDeviceId String?   @map("used_device_id")
+
+  @@index([userId])
+  @@map("device_enrollment_codes")
 }
 
 /// Maps one IdP group (scoped by provider) → a Charon Role for SSO-provisioned
@@ -941,4 +1042,235 @@ model ManufacturerAlias {
 
   @@index([canonical])
   @@map("manufacturer_aliases")
+}
+
+// ─── Automations: notification rules, alerts, delivery (ported from polaris) ──
+//
+// The notification engine and its alerts surface, ported from polaris (business
+// rule 22). Kept column-for-column with polaris so the engine code ports
+// verbatim; the one naming carry-over to know is `assetId` / `assetHostname`,
+// which in Charon hold the ENDPOINT the alert is about (Endpoint.id /
+// Endpoint.hostname) — no FK, an alert outlives the endpoint it names. Columns
+// for features Charon does not have (dependency-down blame, quiet time,
+// priority-tag severity, path-check groups) are not carried.
+
+/// An automation: a trigger (endpoint state / metric, an Event pattern, a
+/// change, or an AND / OR composite of state + metric leaves) over a scope of
+/// endpoints, with the actions it runs when it fires, resets and escalates.
+model NotificationRule {
+  id               String   @id @default(uuid())
+  name             String
+  description      String?  @db.Text
+  enabled          Boolean  @default(true)
+  severity         String   @default("warning") // notice | informational | warning | serious | critical
+  trigger          Json // discriminated union — see notificationTypes/triggers.ts
+  scope            Json     @default("{}") // { allAssets?, assetTypes?, tags?, assetIds?, subnetCidrs?, condition? } over endpoints
+  clearBehavior    String   @default("manual") // LEGACY (shape v1): manual | auto | timed — `reset` supersedes
+  clearAfterSec    Int?
+  cooldownSec      Int? // suppress re-fire window
+  messageTemplate  String?  @db.Text
+  requireAckNote   Boolean  @default(false)
+  channels         String[] @default(["in_app"]) // LEGACY (shape v1)
+  targets          Json     @default("[]") // LEGACY (shape v1): DeliveryTarget[] — `actions` supersedes
+  emailComposition Json?
+  escalation       Json?
+  reset            Json? // v2: how the alert ends (auto / timed / manual + sustain)
+  actions          Json? // v2: unified action list (notify / api_call / event)
+  severityBands    Json? // numeric triggers only: value-driven severity tiers
+  bandNotify       Json?
+  resetActions     Json?
+  repeat           Json? // re-send while unhandled
+  groupByAsset     Boolean  @default(false) // one alert per endpoint across its dimensions (rule 22(e))
+  alertGroupId     String?
+  alertGroup       AlertGroup? @relation(fields: [alertGroupId], references: [id], onDelete: SetNull)
+  createdBy        String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  notifications Notification[]
+  states        NotificationRuleState[]
+
+  @@index([enabled])
+  @@map("notification_rules")
+}
+
+/// A triggered alert. Written by the engine (notificationEngine) and read /
+/// acknowledged / cleared through notificationService. `assetId` is the
+/// Endpoint id (null for an alert about no endpoint — an integration Event,
+/// a whole-group alert).
+model Notification {
+  id     String            @id @default(uuid())
+  ruleId String?
+  rule   NotificationRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+
+  assetId       String? // Endpoint.id
+  assetHostname String? // Endpoint.hostname at fire time (followed on rename)
+  severity      String   @default("warning")
+  message       String   @db.Text
+  regionTags    String[] @default([]) // carried for shape parity; Charon has no regions
+  triggeredAt   DateTime @default(now())
+
+  acknowledged    Boolean   @default(false)
+  acknowledgedBy  String?
+  acknowledgedAt  DateTime?
+  acknowledgeNote String?   @db.Text
+  acknowledgedVia Json? // { source, ... } provenance of the acknowledgement
+
+  cleared   Boolean   @default(false)
+  clearedBy String? // username, or "system:auto-resolve" / "system:timed"
+  clearedAt DateTime?
+
+  templateCtx     Json? // the fire-time template context snapshot
+  escalationState Json?
+  escalationFired Json?
+  escalationTier  Int?
+  escalatedAt     DateTime?
+
+  testRun Boolean @default(false) // a wizard test delivery, not a real alert
+
+  dimension String? // the component the alert is about (dimension key)
+  metric    String? // the trigger metric / field the alert measured
+
+  groupKey       String? // grouped alerts (rule 22(e)): one live alert per key
+  members        Json?
+  dimensionCount Int?
+
+  alertGroupId String?
+  alertGroup   AlertGroup? @relation(fields: [alertGroupId], references: [id], onDelete: SetNull)
+
+  firstSendDueAt DateTime? // grouped alert first-send hold
+  firstSentAt    DateTime?
+
+  sendIntervalSec Int? // grouped alert update cadence
+  pendingChanges  Json?
+  nextUpdateDueAt DateTime?
+
+  deliveries NotificationDelivery[]
+
+  @@index([assetId])
+  @@index([cleared, acknowledged])
+  @@index([triggeredAt])
+  @@index([alertGroupId])
+  @@map("notifications")
+}
+
+/// A named set of automations whose alerts fold into one alert (per endpoint,
+/// per automation, or per endpoint + automation), with the group owning
+/// delivery. Polaris business rule 75, Charon rule 22(e).
+model AlertGroup {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  description String? @db.Text
+  enabled     Boolean @default(true)
+
+  scope Json?
+
+  foldBy String @default("device") // device | automation | deviceAutomation
+
+  minFailingPercent Int?
+
+  messageTemplate  String? @db.Text
+  requireAckNote   Boolean @default(false)
+  emailComposition Json?
+  actions          Json?
+  resetActions     Json?
+  escalation       Json?
+  repeat           Json?
+
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rules         NotificationRule[]
+  notifications Notification[]
+
+  @@index([enabled])
+  @@map("alert_groups")
+}
+
+/// A delivery channel (SMTP / Microsoft 365 / Pushbullet / Slack / Teams / Web
+/// Push). Secret config fields are crypto.ts envelopes at rest and masked at
+/// the API (rule 3).
+model NotificationChannel {
+  id        String   @id @default(uuid())
+  name      String
+  type      String // smtp | oauth_m365 | pushbullet | slack | teams | web_push
+  enabled   Boolean  @default(true)
+  config    Json     @default("{}") // type-specific; secrets sealed + masked
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deliveries NotificationDelivery[]
+
+  @@index([type])
+  @@map("notification_channels")
+}
+
+/// One outbound send of one alert to one target, drained by the delivery job
+/// (≤ 3 attempts).
+model NotificationDelivery {
+  id             String               @id @default(uuid())
+  notificationId String
+  notification   Notification         @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  channelId      String?
+  channel        NotificationChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  transport      String // email | webhook | web_push | pushbullet | api_call
+  target         String               @db.Text // email address / push endpoint; "" for fixed-destination channels
+  meta           Json?
+  status         String               @default("pending") // pending | sent | failed
+  attempts       Int                  @default(0)
+  lastAttemptAt  DateTime?
+  error          String?              @db.Text
+  createdAt      DateTime             @default(now())
+
+  @@index([status])
+  @@index([notificationId])
+  @@index([channelId])
+  @@map("notification_deliveries")
+}
+
+/// A browser's Web Push subscription for one operator (the Web Push channel).
+model PushSubscription {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String   @unique @db.Text
+  p256dh     String   @db.Text
+  auth       String
+  userAgent  String?
+  surface    String   @default("desktop")
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+/// The engine's per-(rule, endpoint, dimension) firing state machine
+/// (clear → pending → firing). Written only on a transition.
+model NotificationRuleState {
+  id     String           @id @default(uuid())
+  ruleId String
+  rule   NotificationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  assetId           String    @default("") // Endpoint.id ("" for a rule with no endpoint)
+  dimensionKey      String    @default("")
+  state             String    @default("clear") // clear | pending | firing
+  conditionMetSince DateTime?
+  recoveredSince    DateTime?
+  firedAt           DateTime?
+  lastValue         Float?
+  notificationId    String? // the active alert, for auto-resolve
+  firingSeverity    String?
+  bandMetSince      Json?
+  metRun            Int       @default(0)
+  clearRun          Int       @default(0)
+  lastReadingAt     DateTime?
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([ruleId, assetId, dimensionKey])
+  @@index([ruleId])
+  @@index([notificationId])
+  @@map("notification_rule_states")
 }

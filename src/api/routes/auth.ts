@@ -45,6 +45,8 @@ import { isLocked } from "../../utils/loginLockout.js";
 import { getPasskeySettings, passkeySecondFactorEnabled, userHasPasskey } from "../../services/passkeyService.js";
 import { normalizeUserTimezone, serverTimeZone } from "../../services/userTimezoneService.js";
 import { getServerDefaultTheme, resolveTheme } from "../../services/userThemeService.js";
+import { isDeviceApprover } from "../../services/deviceApproverService.js";
+import { deviceGateConfig } from "../../services/deviceGateSettingsService.js";
 
 // Capped: a failed login's Event carries whatever was typed, unauthenticated.
 const LoginSchema = z.object({
@@ -249,6 +251,9 @@ router.get("/me", async (req, res, next) => {
       // request so a page repaints once, not after a second round trip.
       theme: resolvedTheme.theme,
       themeSource: resolvedTheme.source,
+      // Rule 20(c): on the browser approver list? Drives the pending dots and
+      // the Approve / Reject / Issue code controls. False while the gate is off.
+      deviceApprover: (await deviceGateConfig()).enabled && (await isDeviceApprover(req.session.userId)),
     });
   } catch (err) {
     next(err);

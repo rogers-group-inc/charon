@@ -20,6 +20,14 @@
       <div class="page-header">
         <h2>Events</h2>
         <div class="page-header-actions">
+          <!-- Live automation alerts and computed conflicts (enforcement drift /
+               errors, duplicate endpoints) in one slide-over. Hidden until
+               events.js knows the account may read either. -->
+          <button class="btn btn-secondary" id="btn-alerts" title="Live alerts, acknowledged alerts and conflicts" style="position:relative;display:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:-2px"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+            Alerts
+            <span id="alerts-badge" class="alerts-badge" style="display:none"></span>
+          </button>
           <button class="btn btn-secondary" id="btn-columns">Columns ▾</button>
           <button class="btn btn-secondary" id="btn-refresh">Refresh</button>
         </div>
@@ -44,6 +52,45 @@
       </div>
     </main>
   </div>
+
+  <!-- Alerts panel: live alerts, acknowledged alerts and conflicts. The view
+       selector is the only way between them; opening the panel picks the first
+       view that has something in it (conflicts, then alerts). -->
+  <div class="slideover-overlay" id="alerts-overlay">
+    <div class="slideover" id="alerts-panel" role="dialog" aria-modal="true" aria-labelledby="alerts-panel-title">
+      <div class="slideover-header">
+        <div class="slideover-header-top">
+          <h3 id="alerts-panel-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+            Alerts
+          </h3>
+          <button class="btn-icon" id="alerts-panel-close" aria-label="Close alerts" style="font-size:1.2rem;line-height:1">&times;</button>
+        </div>
+        <div class="slideover-meta">
+          <span id="alerts-panel-count" class="alerts-panel-count"></span>
+          <span style="flex:1"></span>
+          <!-- Which conflicts: shown only on the Conflicts view. "My conflicts"
+               keeps the ones naming an endpoint carrying one of your tags; kept
+               on the account, and the badge and the sidebar Events dot count by it. -->
+          <select id="alerts-conflict-scope" class="alerts-panel-select" aria-label="Whose conflicts" style="display:none">
+            <option value="all">All conflicts</option>
+            <option value="mine">My conflicts</option>
+          </select>
+          <!-- Each option's text gains its count, e.g. "Alerts (2)" — events.js
+               keeps the bare label in data-label. -->
+          <select id="alerts-panel-filter" class="alerts-panel-select" aria-label="Alerts view">
+            <option value="alerts" data-label="Alerts" id="alerts-filter-alerts">Alerts</option>
+            <option value="acknowledged" data-label="Acknowledged" id="alerts-filter-acknowledged">Acknowledged</option>
+            <option value="conflicts" data-label="Conflicts" id="alerts-filter-conflicts">Conflicts</option>
+          </select>
+        </div>
+      </div>
+      <div class="slideover-body" id="alerts-panel-body">
+        <div class="empty-state" style="padding:2rem">Loading alerts…</div>
+      </div>
+    </div>
+  </div>
+
   <script src="/js/api.js"></script>
   <script src="/js/brand-logo.js"></script>
   <script src="/js/theme-core.js"></script>
@@ -51,6 +98,7 @@
   <span id="polaris-nav-ready" hidden></span>
   <script src="/js/row-menu.js"></script>
   <script src="/js/table-sf.js"></script>
+  <script src="/js/alert-members-modal.js"></script>
   <script src="/js/events.js"></script>
 </body>
 </html>

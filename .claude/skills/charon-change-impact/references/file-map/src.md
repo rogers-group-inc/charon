@@ -18,13 +18,17 @@ src/
 │   │   ├── csrf.ts           # synchronizer token; agent paths, exactly /ha/enroll, session-less bearers exempt
 │   │   ├── permissions.ts    # dynamic-role matrix: FUNCTION_KEYS, requirePermission, session / API-token role snapshot, escalation guards
 │   │   ├── sessionRevalidate.ts # once a minute per session: user row still exists / role still the same
+│   │   ├── deviceRegistration.ts # rule 20: registerSessionDevice / resolveSessionDevice — tie a session to its browser cookie (bearers skipped)
+│   │   ├── deviceGate.ts     # rule 20(b): requireRegisteredDevice (403 device_not_registered), DEVICE_GATE_ALLOWED, deviceGatePasses (page gate)
 │   │   ├── entraProxyHeaders.ts # strip App Proxy identity headers from untrusted sources
-│   │   ├── rateLimits.ts     # login, enroll, agent-login, admin-action, TOTP-code, password-change, passkey, SSO limiters + makeRateLimiter
+│   │   ├── rateLimits.ts     # login, enroll, agent-login, admin-action, TOTP-code, password-change, passkey, SSO, browser-registration limiters + makeRateLimiter
 │   │   └── errorHandler.ts   # AppError → JSON
 │   └── routes/
 │       ├── auth.ts           # login steps (password / totp / password-change), logout, me, own password + TOTP, password policy, session settings, agent mode
 │       ├── authSso.ts        # SAML / OIDC / App Proxy flows + SAML / OIDC / LDAP / App Proxy settings (mounted at /auth)
 │       ├── authPasskeys.ts   # passkey sign-in, second factor, self-service, passkey policy (mounted at /auth)
+│       ├── authDevices.ts    # rule 20: the registration screen (/auth/device*) + My browsers (/auth/devices*) (mounted at /auth)
+│       ├── devices.ts        # /devices: Browser Registration settings + approver list (admin session), approve / reject / revoke, enrollment codes (approver list)
 │       ├── userTimezone.ts   # /me/timezone: the caller's own display zone (GET / PUT, POST /detected); requireAuth only
 │       ├── userTheme.ts      # /me/theme: the caller's own theme (GET / PUT; business rule 21); requireAuth only
 │       ├── users.ts          # operator accounts (Users page)
@@ -46,6 +50,15 @@ src/
 │       ├── agentDeploy.ts    # /agent-deployments: list (endpoints read); deploy / retry / upgrade / uninstall / delete (endpoints FULLWRITE)
 │       ├── agentBinary.ts    # PUBLIC GET /agents/binary/:file — manifest installers only, rate-limited (Windows pinned download)
 │       ├── events.ts         # audit log
+│       │   ── automations / alerts (business rule 22, ported from polaris) ──
+│       ├── notificationRules.ts   # /automations: schema, scope-options, recipient-users, dimension-values, preview, message-example, test-delivery, CRUD (automationManagement)
+│       ├── alertGroups.ts         # /automations/groups: alert-group CRUD, joinable, clone, removal-impact (automationManagement)
+│       ├── notificationChannels.ts # /delivery-channels: channel CRUD, test, generate-vapid, web-push on/off + self-test (automationManagement)
+│       ├── notifications.ts       # /alerts: list, counts, get, acknowledge (alerts:write), clear (alertClear:write)
+│       ├── notificationPreference.ts # /me/notification-preference: the caller's email / push / any (alerts:read per route; session account only)
+│       ├── pushSubscriptions.ts   # /push-subscriptions: the caller's browser Web Push subscriptions + VAPID key (alerts:read per route)
+│       ├── conflicts.ts           # /conflicts: enforcement drift / error + duplicate endpoints, ?mine=1, /count, /scope, /:id/retry (rule 22(h))
+│       ├── enforcementNotify.ts   # /enforcement-notify: the mode-change dialog defaults + the install's notification policy (rule 23; enforcement read / fullwrite)
 │       └── settings/         # Server Settings tabs ported from polaris; each route declares its own requirePermission
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
@@ -62,6 +75,8 @@ src/
 │   │                         sessionSettingsService, totpService, totpStepService, settingsStore (shared Setting-row cache),
 │   │                         userTimezoneService (per-account display timezone),
 │   │                         userThemeService (per-account theme + the install default; business rule 21)
+│   ├── browser registration: userDeviceService, deviceGateService, deviceGateSettingsService, deviceApproverService,
+│   │                         deviceRegistrationNotifyService, deviceRegistrationMailer (the email seam → operationNotifyService)
 │   ├── operator SSO:         samlAuthService, oidcAuthService, ldapAuthService, entraProxyAuthService, passkeyService,
 │   │                         ssoProvisioning (find-or-provision), ssoProbe (SSRF-guarded IdP reachability)
 │   ├── integrations:         httpClient, integrationConfig, integrationService, integrationHealthService,
@@ -92,6 +107,20 @@ src/
 │   ├── settings (maint):     backupScheduleService, capacityAdvisorService, pgTuningService, dbSizeService,
 │   │                         platformLifecycleService, sampleRetentionService, agentEventLogService
 │   ├── settings (ha):        haService, haEnrollmentService
+│   ├── automations (rule 22, ported from polaris — see services/automations-alerts.md):
+│   │                         notificationTypes (+ notificationTypes/: scopeConditions, triggers, actions, ruleSchema,
+│   │                         specificity, actionWalk, alertGroups, dimensions, builderVocabulary, metricMeta — the rule
+│   │                         vocabulary, pure), notificationEngine (+ notifications/: ruleModel, assetDetail, scope, readings,
+│   │                         evaluation, severityBands, alertLifecycle, alertActions, eventTail, preview, templating),
+│   │                         notificationService, notificationRuleService, alertGroupService, notificationDimensionService,
+│   │                         notificationCadenceService, notificationEscalationService, alertRenameService
+│   ├── delivery (rule 22):   notificationChannelService, notificationDeliveryService (+ notificationChannels/: emailChannel,
+│   │                         webhookChannel, pushbulletChannel, webPushChannel, apiCallChannel), notificationRecipientService,
+│   │                         notificationPreferenceService, pushSubscriptionService, alertPushRecipientsService,
+│   │                         alertBrandService, automationActionService, automationTestService, actionReferenceService
+│   ├── conflictService       # Alerts-panel conflicts (enforcement drift / error, duplicate endpoints), User.conflictScope (rule 22(h))
+│   ├── operation notify (rule 23): operationNotifyService (NotifySpec, deliverOperationEmail, the operationNotifyPolicy Setting),
+│   │                         enforcementModeNotifyService (a mode change + its email: policy before the write, email after)
 │   └── credentials/          credentialService, credentialProbeService, manufacturerAliasService,
 │                             manufacturerNormalize, probeTarget (see services/server-settings.md)
 ├── jobs/
@@ -101,8 +130,13 @@ src/
 │   ├── tagReconcileJob.ts         # enqueueReconcile(); worker consumer
 │   ├── enforcementSyncJob.ts      # enforcer consumer for tag-change deltas
 │   ├── retentionPrune.ts          # leader-scheduled (6 h) audit-log + VerificationSession pruning to Setting sampleRetention
+│   ├── expireIdleBrowsers.ts      # leader-scheduled hourly (first run +5 min): registered browsers idle past the lifetime → revoked "expired" (rule 20(d))
 │   ├── ouiRefresh.ts              # leader-scheduled weekly IEEE OUI database refresh (fetches on first run if missing/stale)
 │   ├── scheduledBackup.ts         # leader-scheduled automatic backups (5-min tick, default off), prune + off-host copy
+│   ├── _defineJob.ts              # defineJob(): first-run delay + interval + overlap skip; inert until start() (rule 22(i))
+│   ├── evaluateNotificationRules.ts # leader 60-s tick: clearSuppressedAlerts → evaluateAllNotificationRules → clearExpiredTestAlerts
+│   ├── deliverNotifications.ts    # leader 15-s tick: drain pending NotificationDelivery rows (≤ 3 attempts)
+│   ├── escalateNotifications.ts   # leader 60-s tick: escalation tiers + repeats of unhandled alerts
 │   └── endpointSilenceJob.ts      # leader 60-s tick: online endpoints silent for 2 heartbeat intervals → offline (fleet-dark guard)
 ├── utils/
 │   ├── role.ts               # CHARON_ROLE → roleConfig() flags
@@ -131,6 +165,12 @@ src/
 │   ├── imageRegistry.ts      # read a published image's build facts from its OCI registry (Docker update check)
 │   ├── ipAllowlist.ts        # IP / CIDR validation + matching (API token trusted hosts, API-docs scope)
 │   ├── ipScope.ts            # source-IP scope matching (Local Login Access)
+│   ├── addressMatcher.ts     # entrySpan / buildAddressMatcher: CIDR / address / IPv4-range list → fast matcher (Auto-Registration)
+│   ├── deviceCookie.ts       # the browser cookie: __Host-charon_device over HTTPS, charon_device otherwise (rule 20(b))
+│   ├── deviceGateConfig.ts   # Browser Registration settings shape, defaults, limits, CHARON_DEVICE_* env parsing (throws on a typo)
+│   ├── deviceLabel.ts        # "Firefox on Windows" from a User-Agent (display only)
+│   ├── deviceRegistrationEmail.ts # the rule 20 email builders (subject / html / text), pure
+│   ├── enforcementModeEmail.ts # the rule 23 enforcement-mode change email (subject / html / text), pure
 │   ├── haAdvisories.ts       # HA guidance arithmetic (RTT bands, WAL rate, RPO/RTO, install shape)
 │   ├── assetTypeMatch.ts     # device-type inference rules (pure; AssetTypeDef.matchRules)
 │   ├── deviceFilterCondition.ts # asset-tag auto-assign filter vocabulary + zod schema + guards
@@ -160,7 +200,25 @@ src/
 │   ├── agentServerUrl.ts     # the script-safe agent server URL allowlist (polaris)
 │   ├── agentUnit.ts          # the Linux agent systemd unit as pure text (root + CAP_NET_ADMIN, Restart=always)
 │   ├── agentSilence.ts       # silence window + cutoff with the listening-since / fleet-dark guards (polaris)
-│   ├── cidr.ts               # urlHost / bareHost / isIpv6Address (moved from services/credentials/)
+│   ├── cidr.ts               # urlHost / bareHost / isIpv6Address (moved from services/credentials/); ipInCidr / parseIpv4Range / ipInIpv4Range (rule 22 scope)
+│   │   ── ported from polaris: the notification engine (rule 22) ──
+│   ├── notificationTemplate.ts # alert template tokens + context ({asset.*} = the endpoint), message rendering
+│   ├── alertEmailTemplate.ts # the alert email HTML / text (letterhead, facts, footer)
+│   ├── alertSeverity.ts      # severity ordering + labels for alerts
+│   ├── alertSubject.ts       # alert email / push subject line
+│   ├── severityStyle.ts      # severity → colour tokens (email, webhook cards)
+│   ├── triggerSummary.ts     # one-line operator wording of a trigger (Charon vocabulary)
+│   ├── actionHeaderMask.ts   # api_call headers: seal at rest (crypto.ts), mask in responses, restore on same URL (rule 22(g))
+│   ├── assetOpenLink.ts      # the "open endpoint" deep link (/endpoints.html#endpoint=<id>) when a public URL is known
+│   ├── publicUrl.ts          # publicBaseUrl(): CHARON_PUBLIC_URL or null (links omitted, never broken)
+│   ├── sampleAlertDevice.ts  # the sample endpoint a wizard test delivery / message example renders
+│   ├── imageSize.ts          # PNG / JPEG dimensions for the email letterhead logo
+│   ├── fetchOr502.ts         # outbound fetch whose network failure becomes AppError 502
+│   ├── queryParams.ts        # query-string list / boolean parsing for list routes
+│   ├── tagNormalize.ts       # tag-name normalization for scope + recipient matching
+│   ├── ttlCache.ts           # small TTL memo (recipient index, rule caches)
+│   ├── jsonEqual.ts          # structural JSON equality (alert-group change detection)
+│   ├── chunk.ts / object.ts / regex.ts / timeout.ts # array chunking, own-key helpers, regex escaping, withTimeout
 │   ├── trimTrailing.ts       # regex-free trailing trim (moved from services/credentials/)
 │   ├── text.ts               # truncate()
 │   └── sleep.ts              # promise sleep
@@ -169,7 +227,8 @@ src/
 │   ├── setupServer.ts        # first-run wizard server
 │   └── setupRoutes.ts        # wizard API (unauthenticated, first-run only)
 ├── cli/
-│   └── seed.ts               # seedDatabase(): built-in roles (incl. protected no-access Restricted, rule 19) + optional first admin (dev + container)
+│   ├── seed.ts               # seedDatabase(): built-in roles (incl. protected no-access Restricted, rule 19) + optional first admin (dev + container)
+│   └── deviceEnrollCode.ts   # npm run device:enroll-code -- <username>: host break-glass enrollment code (rule 20(b))
 ├── types/
 │   └── express-session.d.ts  # session field typings
 └── generated/                # Prisma client (gitignored, regenerated by postinstall)

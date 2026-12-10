@@ -51,6 +51,11 @@
       canEnforce = window.Charon.can("enforcement", "fullwrite");
       canSeeEnforcement = window.Charon.can("enforcement", "read");
       if (canSeeEnforcement) document.getElementById("allowBtn").style.display = "";
+      if (canSeeEnforcement) {
+        var notifyBtn = document.getElementById("enfNotifyBtn");
+        notifyBtn.style.display = "";
+        notifyBtn.addEventListener("click", function () { window.CharonOperationNotify.openPolicyModal(); });
+      }
       wireAllowModal();
       if (!canInvite) document.getElementById("inviteBtn").style.display = "none";
       if (canDeploy) document.getElementById("deployBtn").style.display = "";
@@ -68,6 +73,7 @@
       var body = document.getElementById("epBody");
       if (!data.endpoints.length) { body.innerHTML = '<tr><td colspan="9" class="empty-state">No endpoints enrolled yet. Create an invitation code to enroll an agent.</td></tr>'; return; }
       body.innerHTML = data.endpoints.map(epRow).join("");
+      highlightLinkedEndpoint();
       if (canEnforce) data.endpoints.forEach(function (e) {
         var t = document.querySelector('[data-enforce="' + e.id + '"]');
         if (t) t.addEventListener("click", function () { toggleEnforcement(e); });
@@ -83,6 +89,22 @@
     });
   }
 
+  // Deep link (alert / conflict cards, alert emails): /endpoints.html?id=<id>
+  // or #endpoint=<id> scrolls to that endpoint's row and marks it once.
+  var linkedDone = false;
+  function highlightLinkedEndpoint() {
+    if (linkedDone) return;
+    var id = new URLSearchParams(location.search).get("id");
+    var m = /(?:^#|&)endpoint=([^&]+)/.exec(location.hash || "");
+    if (!id && m) id = decodeURIComponent(m[1]);
+    if (!id) return;
+    linkedDone = true;
+    var row = document.getElementById("ep-" + id);
+    if (!row) { window.Charon.toast("That endpoint is no longer enrolled.", "warning"); return; }
+    row.classList.add("row-linked");
+    row.scrollIntoView({ block: "center" });
+  }
+
   // Turning enforcement ON makes the agent write firewall rules on that host,
   // so it is confirmed in words; turning it off removes them.
   function toggleEnforcement(e) {
@@ -93,12 +115,19 @@
         "Its agent will apply the segmentation policies that target it: services named in an allow policy become reachable only from the allowed tags. " +
         "Traffic from your always-allow networks is never blocked. The agent only restricts, in its own firewall table, and rolls back if it loses contact with Charon."
       : 'Turn host firewall enforcement off for "' + name + '"?\n\nIts agent removes its rules and goes back to monitoring.';
-    if (!confirm(msg)) return;
-    window.api.patch("/endpoints/" + e.id + "/host-enforcement", { mode: on ? "enforce" : "monitor" })
-      .then(function () {
-        window.Charon.toast(on ? "Enforcement turned on for " + name : "Enforcement turned off for " + name);
-        loadEndpoints();
-      }).catch(err);
+    // The dialog carries "Email notifications" (business rule 23; locked on
+    // while the install's policy requires an email).
+    window.CharonOperationNotify.confirmModeChange({
+      title: on ? "Turn host firewall enforcement on" : "Turn host firewall enforcement off",
+      message: msg, confirmLabel: on ? "Turn enforcement on" : "Turn enforcement off", danger: on,
+    }).then(function (choice) {
+      if (!choice) return;
+      return window.api.patch("/endpoints/" + e.id + "/host-enforcement", { mode: on ? "enforce" : "monitor", notify: choice.notify })
+        .then(function () {
+          window.Charon.toast(on ? "Enforcement turned on for " + name : "Enforcement turned off for " + name);
+          loadEndpoints();
+        });
+    }).catch(err);
   }
 
   function enforcementCell(e) {

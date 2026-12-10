@@ -425,12 +425,16 @@ router.post("/:id/query", requirePermission("integrations", "fullwrite"), async 
 // ─── Enforcement (high blast radius — separate "enforcement" key) ────────────
 // Flipping to LIVE Fortinet writes requires fullwrite on the enforcement key
 // AND human review. Default is dry_run.
+// `notify` (business rule 23): who is emailed about the change; with the
+// install's policy on, none is filled from the policy or refused 400 BEFORE
+// the mode is written.
 router.patch("/:id/enforcement", requirePermission("enforcement", "fullwrite"), async (req, res, next) => {
   try {
-    const { setEnforcementMode } = await import("../../services/fortinetEnforcementService.js");
-    const { mode } = z.object({ mode: z.enum(["dry_run", "enforce"]) }).parse(req.body);
-    await setEnforcementMode(String(req.params.id), mode, req.session.username);
-    res.json({ ok: true, mode });
+    const { changeIntegrationEnforcementMode } = await import("../../services/enforcementModeNotifyService.js");
+    const { notifySpecSchema } = await import("../../services/operationNotifyService.js");
+    const { mode, notify } = z.object({ mode: z.enum(["dry_run", "enforce"]), notify: notifySpecSchema.nullable().optional() }).parse(req.body);
+    const r = await changeIntegrationEnforcementMode(String(req.params.id), mode, notify, req.session.username ?? req.apiToken?.name);
+    res.json({ ok: true, mode: r.mode, changed: r.changed, notified: r.notified });
   } catch (err) { next(err); }
 });
 

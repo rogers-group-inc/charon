@@ -552,6 +552,13 @@ const api = {
     revokePasskeys:(id)     => request("DELETE", `/users/${id}/passkeys`),
     // Clears the "new SSO account — review its role" flag.
     dismissRoleReview: (id) => request("DELETE", `/users/${id}/role-review`),
+    // Business rule 20 — the account's browsers (user-devices.js carries its
+    // own client so it also runs on Charon-layer pages; these are for ports).
+    devices:           (id)        => request("GET", `/users/${id}/devices`),
+    signOutDevice:     (id, devId) => request("POST", `/users/${id}/devices/${encodeURIComponent(devId)}/sign-out`, {}),
+    removeDevice:      (id, devId) => request("DELETE", `/users/${id}/devices/${encodeURIComponent(devId)}`),
+    renameDevice:      (id, devId, name) => request("PATCH", `/users/${id}/devices/${encodeURIComponent(devId)}`, { name: name }),
+    signOutAllDevices: (id)        => request("POST", `/users/${id}/devices/sign-out-all`, {}),
   },
   roles: {
     list:      ()        => request("GET", "/roles"),
@@ -1001,6 +1008,8 @@ const api = {
   conflicts: {
     list:   (params) => request("GET", "/conflicts" + toQuery(params)),
     count:  ()       => request("GET", "/conflicts/count"),
+    // The caller's "My conflicts" / "All conflicts" view preference ("mine" | "all").
+    setScope: (scope) => request("PUT", "/conflicts/scope", { scope: scope }),
     accept: (id)     => request("POST", `/conflicts/${id}/accept`),
     reject: (id)     => request("POST", `/conflicts/${id}/reject`),
     merge:  (id, body) => request("POST", `/conflicts/${id}/merge`, body),
@@ -1132,6 +1141,8 @@ const api = {
     create:   (body)  => request("POST", "/automations/groups", body),
     update:   (id, b) => request("PUT", `/automations/groups/${id}`, b),
     delete:   (id)    => request("DELETE", `/automations/groups/${id}`),
+    /** A copy with every setting and no automations (one group each). */
+    clone:    (id, name) => request("POST", `/automations/groups/${id}/clone`, { name }),
     /** What deleting it would change — live alerts, members, and which members
      *  would go SILENT because the group was doing the telling. */
     removalImpact: (id) => request("GET", `/automations/groups/${id}/removal-impact`),
@@ -1545,6 +1556,37 @@ const api = {
     passkeyRegister: (body) => request("POST", "/auth/passkeys/register", body),
     renamePasskey: (id, name) => request("PATCH", "/auth/passkeys/" + encodeURIComponent(id), { name: name }),
     deletePasskey: (id) => request("DELETE", "/auth/passkeys/" + encodeURIComponent(id)),
+
+    // My browsers (business rule 20).
+    devices: () => request("GET", "/auth/devices"),
+    signOutDevice: (id) => request("POST", "/auth/devices/" + encodeURIComponent(id) + "/sign-out", {}),
+    removeDevice: (id) => request("DELETE", "/auth/devices/" + encodeURIComponent(id)),
+    renameDevice: (id, name) => request("PATCH", "/auth/devices/" + encodeURIComponent(id), { name: name }),
+    signOutOtherDevices: () => request("POST", "/auth/devices/sign-out-others", {}),
+    // The registration screen (/device.html) — allowlisted past the gate.
+    deviceStatus: () => request("GET", "/auth/device"),
+    requestDevice: (label) => request("POST", "/auth/device/request", { label: label }),
+    selfApproveDevice: (label) => request("POST", "/auth/device/self-approve", { label: label }),
+    enrollDevice: (code) => request("POST", "/auth/device/enroll", { code: code }),
+    emailDeviceCode: () => request("POST", "/auth/device/email-code", {}),
+  },
+  // Business rule 20: approving browsers (the approver list) and the Browser
+  // Registration tab (admin-equivalent accounts only).
+  devices: {
+    pendingCount: () => request("GET", "/devices/pending-count"),
+    list: (status) => request("GET", "/devices" + (status ? "?status=" + encodeURIComponent(status) : "")),
+    get: (id) => request("GET", "/devices/" + encodeURIComponent(id)),
+    // At the owner's browser limit, name the one to de-register.
+    approve: (id, replaceDeviceId) => request("POST", "/devices/" + encodeURIComponent(id) + "/approve",
+      replaceDeviceId ? { replaceDeviceId: replaceDeviceId } : {}),
+    reject: (id) => request("POST", "/devices/" + encodeURIComponent(id) + "/reject", {}),
+    revoke: (id) => request("POST", "/devices/" + encodeURIComponent(id) + "/revoke", {}),
+    issueEnrollmentCode: (userId) => request("POST", "/devices/enrollment-codes", { userId: userId }),
+    approvers: () => request("GET", "/devices/approvers"),
+    previewApprovers: (body) => request("POST", "/devices/approvers/preview", body),
+    saveApprovers: (body) => request("PUT", "/devices/approvers", body),
+    settings: () => request("GET", "/devices/settings"),
+    saveSettings: (body) => request("PUT", "/devices/settings", body),
   },
 };
 

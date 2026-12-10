@@ -6,7 +6,8 @@ Vanilla, no build. `api.js` (CSRF-threaded fetch, 401→login), `app.js`
 (`Charon.init()` → fetch `/auth/me` → render permission-gated sidebar → page
 load; toast; theme), `table-sf.js` + `styles.css` (verbatim from polaris) +
 `charon.css` (overlay), `theme-init.js` (polaris theme system, below). Pages: login, index (dashboard), endpoints, tags,
-groups, integrations, server-settings (tabbed), events, users, account, signed-out, setup.
+groups, integrations, server-settings (tabbed), events, users, account, agent-login, device-approve,
+signed-out, setup, and device (the browser-registration screen, no app shell).
 
 ## Nav and permission gating
 
@@ -22,6 +23,8 @@ when `can(permKey, "read")` — `permKey` may be an array, any one of which suff
   dialog (`public/js/theme-picker.js`, fetched on first use by `app.js → openThemesDialog`),
   which reads and writes `/me/theme`. It is per ACCOUNT, not per browser.
 - **My account**.
+- **My browsers**. The browsers this account signed in from (business rule 20): app.js loads
+  `user-devices.js` on first use and calls `CharonDevices.openMine()` (`/auth/devices`).
 - **Logout**.
 
 Unlike polaris, the password, two-factor and passkey setup rows are not in the menu. They live on
@@ -58,6 +61,24 @@ comment); the sidebar, login and favicon pick it up, swapping on a theme-family 
 (`onThemeChange` swaps the `<img>` only — never `renderNav`, which would snap the band).
 An uploaded logo also becomes the favicon. `tests/unit/brandLogo.test.ts` covers the resolver
 and fails if `ART` names a missing file.
+
+## Registered-browser gate, client half (business rule 20)
+
+With the gate on, the server answers every data request from a browser that is not a
+registered browser of the signed-in account with one refusal, 403
+`{code:"device_not_registered"}`. `app.js` (top of the file, `window.CharonDeviceGate`) wraps
+`window.fetch` once, so both client layers and every raw fetch are covered: on that refusal
+it clears sessionStorage, Cache Storage and every localStorage key except
+`DEVICE_GATE_KEEP_KEYS` (`charon-theme`, `charon-branding`, `charon-layout`), then
+`location.replace("/device.html")`. `Charon.init()` sends the same refusal from `/auth/me` to
+the gate instead of the login page. `device.js` keeps its own copy of the keep list (it loads
+no app.js); `tests/unit/deviceGateClient.test.ts` runs the real block and holds the two lists
+equal. A new appearance-only localStorage key belongs in both lists, or the gate wipes it.
+
+The Users nav item carries `#nav-device-dot` (yellow) while browsers wait for approval:
+`refreshDeviceDot()` polls `/devices/pending-count` every 30 s, only for an approver
+(`/auth/me → deviceApprover`); `window.refreshDeviceDot` lets the Browsers slide-over
+refresh it after an approval.
 
 ## Theme system (polaris's, ported whole)
 
@@ -114,8 +135,8 @@ must never link `page-transitions.css` (logging in would crossfade).
 
 ## `window.Charon`
 
-`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `isRestrictedRole`, `logout`,
-`setBranding`, `isLightTheme`, `advanceTheme`, `openThemesDialog` — exported by `public/js/app.js`.
+`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `isRestrictedRole`, `isDeviceApprover`,
+`logout`, `setBranding`, `isLightTheme`, `advanceTheme`, `openThemesDialog` — exported by `public/js/app.js`.
 Page scripts call `Charon.init()` first and build after it resolves; an unauthenticated
 `/auth/me` redirects to `/login.html`.
 
@@ -143,3 +164,20 @@ copies of the stylesheet are gone. The one page the agent leans on is
 ordinary sign-in. See `charon-agent`. Form-input note that page relies on: use `type="text"`
 (with `inputmode`) rather than `type="url"` / `type="email"` — the polaris stylesheet styles
 only text, password, number and datetime-local inputs.
+
+## Alerts in the shell (business rule 22)
+
+- **Nav**: `Automations` (`/automations.html`, icon `zap`) is gated on `automationManagement`
+  in `app.js`'s nav table.
+- **Events nav dot** (`app.js → refreshConflictDot()`, also `window.refreshConflictDot`):
+  polled every 30 s; sums live conflicts (`GET /conflicts/count`, by the account's
+  `conflictScope` — rule 22h) and live unacknowledged alerts (two `GET /alerts?acknowledged=false&limit=1` totals, one
+  filtered to serious / critical); red when any conflict or serious / critical alert is live,
+  amber otherwise, hidden at zero. Each half is fetched only
+  when its key (`events:read` / `alerts:read`) is readable.
+- **Account menu → notification preference** (Email / Push / Email and push): stored on the
+  account (`/me/notification-preference`, rule 22f). Push enrollment is the consequence of the
+  choice — `push.js` is loaded on demand, registers `sw.js` and syncs this browser's
+  subscription (`/push-subscriptions`). Shown at `alerts:read`.
+- **Read-only modals**: `settings-ui.js → openModal({ readOnly: true })` locks a modal for
+  viewing (`.modal-readonly`; buttons marked `data-ro-keep` stay).

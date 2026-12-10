@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Charon — Approve a browser</title>
+  <script src="/js/theme-init.js"></script>
+  <script src="/js/display-time.js"></script>
+  <link rel="expect" href="#polaris-nav-ready" blocking="render">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/page-transitions.css">
+  <link rel="stylesheet" href="/css/charon.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main">
+      <div class="page-header">
+        <h2>Approve a browser</h2>
+      </div>
+      <!-- The page a browser-waiting email's "Review request" button opens
+           (business rule 20). The URL names the browser and nothing else
+           (?id=<id>); the API decides whether the reader is an approver.
+           Loading is a GET; approving is a POST behind a button. -->
+      <div class="settings-cards-flow">
+        <div class="settings-card da-card" id="da-card">
+          <!-- Rendered by device-approve.js; the static copy is the pre-fetch state. -->
+          <h4 class="da-title" id="da-title">Loading request…</h4>
+          <p class="da-lead" id="da-lead"></p>
+          <div id="da-body"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/brand-logo.js"></script>
+  <script src="/js/app.js"></script>
+  <span id="polaris-nav-ready" hidden></span>
+  <script src="/js/row-menu.js"></script>
+  <script src="/js/device-approve.js"></script>
+</body>
+</html>

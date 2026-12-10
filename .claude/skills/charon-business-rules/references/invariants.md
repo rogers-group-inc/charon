@@ -234,6 +234,75 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    the session cannot read. Signing in a device (`/agent-login`) is unaffected. Ported from
    Polaris rule 214. Leans on rule 10.
    → [narrative-19.md#rule-19](narrative-19.md#rule-19)
+20. **A browser is its own cookie, and with the gate on only a registered browser of the
+   account sees anything** — every authenticated session request passes
+   `middleware/deviceRegistration → registerSessionDevice` (mounted on the API router right
+   after `revalidateSessionUser`, skipped for API tokens and agent bearers), never the login
+   handler, because a SAML / OIDC callback is a cross-site request that carries no Lax cookie.
+   `userDeviceService → attachSessionDevice()` resolves the session's browser under a per-user
+   advisory lock — by `lastSessionId`, then by the device cookie (a 43-char base64url token;
+   only its SHA-384 `tokenHash` is stored, rule 3, unique per user), else a new `UserDevice`
+   row. A new row logs `auth.device.new` at **warning**, or **info** with
+   `firstDeviceForAccount` for an account's first browser. Sign out ends a browser's sessions
+   and keeps the row; Remove also revokes it (kind `removed`; a row is never deleted). The
+   browser you are on is never signed out or removed from a list.
+   (a) A browser is shown by its **thumbprint** (`UserDevice.thumbprint`, the first eight hex
+   digits of its FIRST token hash, stored at creation so renewal never changes it) and, only to
+   a caller with `endpoints:read`, the Endpoint its last address belongs to
+   (`resolveDeviceEndpoints` / `pickDeviceEndpoint`: exactly one non-revoked Endpoint whose
+   `currentIp` is that address, else nothing).
+   (b) **With the gate on a signed-in browser sees nothing unless it is an ACTIVE, unexpired
+   browser of that account** — `middleware/deviceGate → requireRegisteredDevice`, mounted
+   right after `registerSessionDevice` and before every mount, and `deviceGatePasses` in
+   app.ts's protected-page gate (→ `/device.html`), refuse everything but
+   `DEVICE_GATE_ALLOWED` (sign-in on every mode, sign-out, `/auth/device*`, `GET /branding`)
+   with ONE body, `403 {code:"device_not_registered"}`, whatever the reason. A request with
+   no session (API token, agent bearer, the agent WebSocket) is never gated. Off by default
+   (`CHARON_DEVICE_GATE`). The token is 32 random bytes in an HttpOnly Lax cookie —
+   `__Host-charon_device` (Secure) when Express sees HTTPS, else `charon_device` — so the gate
+   works behind any TLS-terminating proxy and NEVER hard-requires `req.secure`; over plain
+   HTTP it logs a one-time warning. `deviceGateService`: pending requests (≤ pending max),
+   approve / reject / revoke (rule 10's guard on revoke and enrollment codes only, never on
+   approve / reject; revoke ends the browser's sessions), one-time enrollment codes (SHA-384,
+   one account, 15 min, used once, rate-limited), and renewal at half-life with the old hash
+   accepted for the grace period (≤ 3 kept) so a race or a lost response never locks a browser
+   out. Host break-glass: `npm run device:enroll-code -- <username>` (Event actor `cli`). On
+   that 403 `public/js/app.js` (`window.CharonDeviceGate`, wrapping `window.fetch`) clears
+   browser storage and goes to `/device.html`.
+   (c) **Who approves is a list** — the `deviceApprovers` Setting (`deviceApproverService`):
+   administrators (deselectable), roles and named accounts; no function key. Everyone on it
+   approves, rejects, revokes and issues codes (`requireDeviceApprover`; a bearer never),
+   approves or rejects any account's browser whatever its own role, and sees the pending dots.
+   A save that leaves nobody with an email address is refused (400). Waiting / approved emails
+   go through `deviceRegistrationNotifyService` → `deviceRegistrationMailer` →
+   `operationNotifyService → deliverOperationEmail()` (one message per address, in the
+   reader's zone, the oldest enabled SMTP / Microsoft 365 channel, the letterhead); with no
+   such channel `deviceEmailDeliveryAvailable()` is false and nothing is sent; a failed send
+   is a `user.device.email_failed` warning; mail never fails a request.
+   (d) **Browser Registration settings (admin-equivalent session only: `users` AND `roles`
+   fullwrite, never a bearer)** — the `deviceGate` Setting (`deviceGateSettingsService`, 10 s
+   cache, last-good fallback, else gate ON); a `CHARON_DEVICE_*` variable wins and locks its
+   field, and the tab stores only the default for it (boot clears a stale stored value), so
+   removing the line returns the field to its default (gate off). A reported change (gate off,
+   Self-Registration on, Auto-Registration on or wider, lifetime or limit up, self-approval
+   widened) writes a warning Event and is offered to the approvers by email; turning the gate
+   on needs the actor's browser and one approver's registered (else 409
+   `gate_enable_refused`). Idle expiry (default 30 days; hourly leader job
+   `expireIdleBrowsers`, kind `expired`); at most `maxActive` (default 5) per person;
+   Self-Registration by an emailed code only while mail delivery exists (else 503);
+   Auto-Registration from the private ranges or Custom typed CIDRs / ranges (≤ 200; never one
+   covering every address, never an Entra App Proxy session or source; plain HTTP allowed).
+   User-facing text says "browser".
+   (e) **An approver never approves their own browser unless `selfApproval` covers them** —
+   `"off"` (default), `"admins"` or `"approvers"`; tab-only. At `"off"` approving one's own
+   browser and issuing oneself a code are 403. A self-approval writes
+   `user.device.self_approved` at warning. Leans on rules 3, 7, 10.
+   Pinned by `tests/unit/deviceGate.test.ts`, `deviceGateRouteSweep.test.ts`,
+   `deviceGateConfig.test.ts`, `deviceGateSettingsService.test.ts`,
+   `deviceApproverService.test.ts`, `userDeviceService.test.ts`,
+   `deviceRegistrationMiddleware.test.ts`, `deviceRegistrationNotify.test.ts`,
+   `tests/integration/deviceGate.test.ts`.
+   → [narrative-20.md#rule-20](narrative-20.md#rule-20)
 21. **An account's theme is the account's, and the install picks the default** —
    `User.themePreference` (JSONB, null = never chosen) holds one of three sets: Default
    (`default-dark` / `default-light`, no band), Erdtree (`morning` / `noon` / `nightfall`, the
@@ -247,3 +316,117 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    step is saved unaudited; every other change writes an Event. A bare saved `charon-theme`
    never names a plain id. Leans on rule 7.
    → [narrative-21.md#rule-21](narrative-21.md#rule-21)
+22. **Automations and alerts are Polaris's engine, read off Charon's endpoints** — The
+   notification engine (`notificationEngine → evaluateAllNotificationRules()`, the
+   `notifications/` and `notificationTypes/` modules) is a port of Polaris's, kept as close to
+   verbatim as Charon's data allows, so a fix in either can be carried to the other. The
+   subject of every rule is an `Endpoint`: `Notification.assetId` / `assetHostname` and
+   `NotificationRuleState.assetId` keep Polaris's column names and hold the endpoint's id and
+   hostname. Triggers read only what Charon has — current-state endpoint metrics and fields,
+   Charon `Event`s and the change-type actions in `CHANGE_TYPE_ACTIONS`; Polaris's telemetry,
+   dependency, maintenance, quiet-time, script and reboot paths are not carried. Code citing a
+   bare Polaris number says "polaris rule N"; Charon's sub-clauses below are cited in code as
+   22(a)…22(i). Leans on rules 3, 5, 7, 10.
+   → [narrative-22.md#rule-22](narrative-22.md#rule-22)
+
+22a. **An automation alerts only about an endpoint that can still trigger** (polaris 37) —
+   `notifications/scope.ts → isSuppressedForNotifications()` is the one gate: a revoked
+   endpoint is out of every scope, never fires, and `notificationService →
+   clearSuppressedAlerts()` clears its live alerts ahead of each engine tick. Charon has no
+   maintenance or silence state, so revocation is the only suppression.
+   → [narrative-22.md#rule-22a](narrative-22.md#rule-22a)
+
+22b. **The more specific automation wins on the same trigger** (polaris 18) — Two enabled
+   automations on the same `triggerSignature` both covering an endpoint: the one with the
+   narrower scope (`notificationTypes/specificity.ts → scopeRank()`) owns it, and the broader
+   one is carved out for that endpoint (`buildShadowIndex` / `isAssetShadowed`, also applied in
+   `notificationRuleService → findRulesMatchingAsset()` and the wizard preview). Different
+   triggers never shadow each other.
+   → [narrative-22.md#rule-22b](narrative-22.md#rule-22b)
+
+22c. **A hold counts readings, and a reading is one engine tick** (polaris 19, 66) — Charon
+   keeps no time series: every `asset_metric` / `asset_state` reading is the endpoint's current
+   value, resolved once per `evaluateNotificationRules` tick (`notifications/readings.ts`,
+   `readingAt` = the tick). A hold of N polls (`triggerHoldPolls`, `advanceRun`) is N
+   consecutive ticks meeting the condition; severity bands share the trigger's hold and a band
+   is left on the hold it was entered on (`bandDescent`).
+   → [narrative-22.md#rule-22c](narrative-22.md#rule-22c)
+
+22d. **The record of a sent alert email never raises or resets an automation** (polaris 106)
+   — Each email delivery that leaves writes one `notification.email_sent` Event on its endpoint
+   (`notificationDeliveryService → emailSentEventsFor()`), and the event tail
+   (`notifications/eventTail.ts → runEventTail()`) skips it as a trigger and as a reset via
+   `notificationTypes/scopeConditions.ts → eventFeedsAutomations()` /
+   `ALERT_EMAIL_SENT_ACTION`. Without the guard an "any event" automation would mail itself
+   forever.
+   → [narrative-22.md#rule-22d](narrative-22.md#rule-22d)
+
+22e. **A grouped alert is one live alert per group key; a disabled group governs nothing**
+   (polaris 75, 75(b), 193) — Members of an `AlertGroup` fold into one `Notification` per
+   `groupKey`; the partial unique index `notifications_group_key_live` (uncleared rows) makes a
+   second live alert for the key impossible. The alert ends only when its last member does,
+   and a member resetting sends no update (`hasNewFault`). A disabled group governs nothing:
+   its members alert ungrouped and its still-live folded alerts are retired
+   (`notifications/alertLifecycle.ts → retireDisabledGroupAlerts()`). `minFailingPercent`
+   gates OPENING a multi-endpoint fold (`failingPercentMet`).
+   → [narrative-22.md#rule-22e](narrative-22.md#rule-22e)
+
+22f. **How a person is reached is theirs, not the automation's** (polaris 39) —
+   `User.notificationPreference` (email / push / any; `notificationPreferenceService`) is set
+   only by the account itself (`/me/notification-preference`, the caller's own row; `alerts:read`). A notify
+   action with `respectUserPreference` only REMOVES a recipient from the transport they did not
+   choose, and only when that action offers both an email and a push channel
+   (`notificationRecipientService → preferenceWithholds()`); it never adds one. A preference
+   routes, it never silences: a recipient whose chosen transport cannot reach them (no push
+   subscription, no email address) still gets the other.
+   → [narrative-22.md#rule-22f](narrative-22.md#rule-22f)
+
+22g. **Delivery secrets are sealed, masked and follow their destination** (polaris 114(h);
+   Charon 3, 11a) — Every secret field of a `NotificationChannel.config` (SMTP / OAuth
+   passwords and client secrets, webhook URLs carrying a token, Pushbullet tokens, the VAPID
+   private key) is a `crypto.ts` envelope at rest, masked in every response, and restored on a
+   masked echo only while the destination is unchanged (`notificationChannelService`,
+   `secretDestination`). An `api_call` action's `headers` are sealed on the rule, the group and
+   the delivery row's `meta` (`utils/actionHeaderMask.ts → sealActionHeaders()` /
+   `openActionHeaders()`), masked on read, and opened only at send.
+   → [narrative-22.md#rule-22g](narrative-22.md#rule-22g)
+
+22h. **"My conflicts" is a view preference on the account** (polaris 141(g)) —
+   `User.conflictScope` (`all` default, or `mine`) is read and written only by its owner
+   (`conflictService → getConflictScope()` / `setConflictScope()`). "Mine" = an endpoint whose
+   enrollment code or agent deployment the caller created (`ownedEndpointWhere`), a duplicate
+   group with one such endpoint, or a `charon-<name>` policy object whose `Policy.createdBy` is
+   the caller. The Events page badge and the sidebar dot count by the same scope; an API token
+   (no session account) always counts all. Scope narrows a view; it never grants — the mount
+   still needs `events:read`, a retry `enforcement:write`, and a retry never leaves dry-run.
+   → [narrative-22.md#rule-22h](narrative-22.md#rule-22h)
+
+22i. **The engine, delivery drain and escalation sweep run once, on the leader** (Charon 5) —
+   `evaluateNotificationRulesJob` (60 s), `deliverNotificationsJob` (15 s) and
+   `escalateNotificationsJob` (60 s) are built with `jobs/_defineJob.ts → defineJob()`: inert
+   until `start()`, started and stopped only in `app.ts` `startSchedulers` /
+   `stopSchedulers` on leadership, and a tick still running when the next is due is skipped,
+   never overlapped. A web-only or standby node never evaluates, delivers or escalates.
+   → [narrative-22.md#rule-22i](narrative-22.md#rule-22i)
+
+23. **An install may require every enforcement-mode change to email someone, and name who
+   always hears — and the policy never changes what is written** (polaris 217) — one Setting
+   row, `operationNotifyPolicy` = `{ required, recipients }` (`operationNotifyService →
+   getOperationNotifyPolicy` / `saveOperationNotifyPolicy`, 10 s cache, a read failure is
+   OFF), edited from the Endpoints page (Enforcement notifications) at `enforcement:fullwrite`
+   (`GET` / `PUT /enforcement-notify/policy`; the catalogue only to that level), one
+   `setting.operation_notify_policy_updated` Event per real change. It covers an
+   integration's `EnforcementMode` and an endpoint's `hostEnforcementMode`, both changed
+   through `enforcementModeNotifyService`. In this order: a no-op writes and emails nothing;
+   `prepareModeChangeNotify` runs BEFORE the write — with the policy on, a change with no
+   recipients takes the policy's To, or is refused 400 when it names nobody, and a refusal
+   writes nothing; then the mode is written by the unchanged setter (`setEnforcementMode` /
+   `setHostEnforcementMode`); then the email goes, fire-and-forget, with the policy's To / Cc
+   / Bcc merged by `targetFor` (one line per address, To before Cc before Bcc; never into a
+   send with no readers). A failed send is an `enforcement.mode.email_failed` /
+   `host_enforcement.mode.email_failed` warning and never rolls a change back. The dialogs
+   lock **Email notifications** on from `GET /enforcement-notify/defaults → policy`. Leans on
+   rules 1, 2, 17, 22. Pinned by `tests/unit/operationNotifyService.test.ts`,
+   `tests/unit/enforcementModeNotifyService.test.ts`, `tests/unit/operationNotifyDom.test.ts`,
+   `tests/integration/enforcementNotifyPolicy.test.ts`.
+   → [narrative-23.md#rule-23](narrative-23.md#rule-23)

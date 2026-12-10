@@ -78,7 +78,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   // Authentication modal); the users table then says why it is empty.
   var usersCard = document.getElementById("users-card");
   if (permAtLeast("users", "read")) {
-    loadUsers();
+    loadUsers().then(openDevicesFromLink);
   } else if (usersCard) {
     usersCard.innerHTML = '<div class="empty-state" style="padding:1.5rem">Your role cannot view operator accounts.</div>';
   }
@@ -148,7 +148,7 @@ async function loadUsers() {
   try {
     _usersRaw = await api.users.list();
     if (_usersRaw.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No users found.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No users found.</td></tr>';
       return;
     }
     // Decorate each row with a stable `totpEnabledSort` string so TableSF
@@ -160,7 +160,7 @@ async function loadUsers() {
     });
     renderUsersBody();
   } catch (err) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Error: ' + escapeHtml(err.message) + '</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Error: ' + escapeHtml(err.message) + '</td></tr>';
   }
 }
 
@@ -185,7 +185,7 @@ function renderUsersBody() {
   var tbody = document.getElementById("users-tbody");
   var rows = _usersSF ? _usersSF.apply(_usersRaw) : _usersRaw;
   if (!rows || rows.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No users match the current filters.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No users match the current filters.</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map(function (u) {
@@ -240,14 +240,70 @@ function renderUsersBody() {
       '<strong>' + escapeHtml(u.username) + '</strong></button>';
     return '<tr data-row-menu-row>' +
       '<td style="text-align:center">' + onlineDot + '</td>' +
-      '<td>' + nameCell + displayName + regionsLabel + '</td>' +
+      '<td>' + nameCell + _pendingDeviceDotHtml(u) + displayName + regionsLabel + '</td>' +
       '<td>' + authBadge + '</td>' +
       '<td>' + roleBadge + '</td>' +
       '<td>' + totpCell + '</td>' +
+      '<td>' + _devicesCellHtml(u) + '</td>' +
       '<td>' + lastLogin + '</td>' +
       '<td>' + formatDate(u.createdAt) + '</td>' +
       '</tr>';
   }).join("");
+}
+
+/** The Browsers slide-over for one account (business rule 20, user-devices.js). */
+function openUserDevices(u) {
+  if (!window.CharonDevices) return;
+  CharonDevices.openForUser(
+    { id: u.id, username: u.username, authProviderLabel: isIdpManaged(u) ? idpProviderLabel(u.authProvider) : "Local" },
+    {
+      canWrite: permAtLeast("users", "write"),
+      // Approve / Reject and the enrollment code belong to the approver list,
+      // not a role key.
+      canApprove: typeof currentDeviceApprover !== "undefined" && currentDeviceApprover === true,
+      isSelf: currentUsername === u.username,
+      onChange: function () {
+        loadUsers();
+        if (typeof window.refreshDeviceDot === "function") window.refreshDeviceDot();
+      },
+    }
+  );
+}
+
+/**
+ * `/users.html?devices=<userId>` opens that account's Browsers slide-over —
+ * the approval page's "Open <user>'s browsers" link.
+ */
+function openDevicesFromLink() {
+  var id = null;
+  try { id = new URL(window.location.href).searchParams.get("devices"); } catch (_) { id = null; }
+  if (!id || !Array.isArray(_usersRaw)) return;
+  var u = _usersRaw.find(function (x) { return x.id === id; });
+  if (u) openUserDevices(u);
+}
+
+/** The Browsers column (business rule 20): "4 · 2 signed in", or "None yet". */
+function _devicesCellHtml(u) {
+  var total = u.deviceCount || 0;
+  if (!total) return '<span style="color:var(--color-text-tertiary)">None yet</span>';
+  var live = u.signedInDeviceCount || 0;
+  var pending = u.pendingDeviceCount || 0;
+  return escapeHtml(String(total)) + ' <span style="color:var(--color-text-tertiary)">· ' +
+    (pending ? escapeHtml(String(pending)) + ' pending' : escapeHtml(String(live)) + ' signed in') + '</span>';
+}
+
+/**
+ * A flashing warning-colour dot beside the username while one of the
+ * account's browsers waits for approval (the server sends pendingDeviceCount
+ * only to an approver, and only with the gate on). Approval is the row menu's
+ * Browsers slide-over.
+ */
+function _pendingDeviceDotHtml(u) {
+  var n = u.pendingDeviceCount || 0;
+  if (!n) return "";
+  var label = n === 1 ? "1 browser waiting for approval" : n + " browsers waiting for approval";
+  return '<span class="alert-strobe-dot" style="--strobe-color:var(--color-warning)" role="img"' +
+    ' aria-label="' + escapeHtml(label) + '" title="' + escapeHtml(label) + '"></span>';
 }
 
 /**
@@ -285,6 +341,16 @@ function _userMenuItems(u) {
       // can only widen the way in.
       items.push({ label: "Revoke passkeys", title: "Remove every passkey on this account (e.g. lost device)", onSelect: function () { confirmPasskeyRevoke(u.id, u.username, u.passkeyCount); } });
     }
+  }
+  // Business rule 20: the browsers this account signed in from. Every auth
+  // mode — browsers are Charon's own, not the IdP's. Read-only callers get
+  // the list; its verbs say what they need.
+  if (window.CharonDevices) {
+    items.push({
+      label: "Browsers",
+      title: "Browsers this account has signed in from; sign one out or remove it",
+      onSelect: function () { openUserDevices(u); },
+    });
   }
   if (canWrite && !isSelf) {
     items.push({ separator: true });
@@ -512,11 +578,29 @@ async function initAuthSettingsButton() {
 
   btn.style.display = "";
   btn.addEventListener("click", openAuthSettingsModal);
+
+  // `/users.html?settings=browser-registration` opens the modal on that tab —
+  // the link in the "browser registration settings changed" email (rule 20).
+  var tab = null;
+  try { tab = new URL(window.location.href).searchParams.get("settings"); } catch (_) { tab = null; }
+  if (tab === "browser-registration" && CharonDeviceRegistrationSettings.canSee()) {
+    _authActiveTab = tab;
+    openAuthSettingsModal();
+  }
 }
 
 var _authActiveTab = "saml";
 
+/** The Test button tests a sign-in provider; the two settings tabs have none. */
+function _authTabHasTest(tab) {
+  return tab !== "settings" && tab !== "browser-registration";
+}
+
 async function openAuthSettingsModal() {
+  // Browser Registration (rule 20): admin-equivalent accounts only, so nobody
+  // else asks. null = could not load; the tab says so.
+  var showBrowserReg = CharonDeviceRegistrationSettings.canSee();
+  if (_authActiveTab === "browser-registration" && !showBrowserReg) _authActiveTab = "saml";
   // Each read falls back to the shipped default so one failed request leaves
   // a usable tab rather than an empty one.
   var results = await Promise.all([
@@ -530,6 +614,8 @@ async function openAuthSettingsModal() {
     api.auth.sessionSettings().catch(function () { return { autoLogoutMinutes: 0, skipLoginPage: false }; }),
     api.auth.agentMode().catch(function () { return { mode: "local" }; }),
     api.auth.agentUserBinding().catch(function () { return { mode: "login" }; }),
+    showBrowserReg ? api.devices.settings().catch(function () { return null; }) : null,
+    showBrowserReg ? api.devices.approvers().catch(function () { return null; }) : null,
   ]);
   var saml = results[0], oidc = results[1], ldap = results[2], entraProxy = results[3];
   var policy = results[4].policy;
@@ -538,6 +624,8 @@ async function openAuthSettingsModal() {
   var session = results[7];
   var agentMode = results[8].mode || "local";
   var agentBinding = results[9].mode === "os-user" ? "os-user" : "login";
+  var browserReg = results[10];
+  var approvers = results[11];
   var canWriteAuth = permAtLeast("authentication", "write");
 
   var body =
@@ -547,12 +635,17 @@ async function openAuthSettingsModal() {
       '<button class="settings-tab' + (_authActiveTab === "ldap" ? ' active' : '') + '" data-tab="ldap">LDAP</button>' +
       '<button class="settings-tab' + (_authActiveTab === "entra-proxy" ? ' active' : '') + '" data-tab="entra-proxy">App Proxy</button>' +
       '<button class="settings-tab' + (_authActiveTab === "settings" ? ' active' : '') + '" data-tab="settings">Settings</button>' +
+      (showBrowserReg ? '<button class="settings-tab' + (_authActiveTab === "browser-registration" ? ' active' : '') + '" data-tab="browser-registration">Browser Registration</button>' : '') +
     '</div>' +
     '<div class="settings-tab-panel' + (_authActiveTab === "saml" ? ' active' : '') + '" id="tab-saml">' + buildSamlTab(saml) + '</div>' +
     '<div class="settings-tab-panel' + (_authActiveTab === "oidc" ? ' active' : '') + '" id="tab-oidc">' + buildOidcTab(oidc) + '</div>' +
     '<div class="settings-tab-panel' + (_authActiveTab === "ldap" ? ' active' : '') + '" id="tab-ldap">' + buildLdapTab(ldap) + '</div>' +
     '<div class="settings-tab-panel' + (_authActiveTab === "entra-proxy" ? ' active' : '') + '" id="tab-entra-proxy">' + buildEntraProxyTab(entraProxy) + '</div>' +
-    '<div class="settings-tab-panel' + (_authActiveTab === "settings" ? ' active' : '') + '" id="tab-settings">' + buildSettingsTab(session, policy, loginAccess, passkeys, agentMode, agentBinding) + '</div>';
+    '<div class="settings-tab-panel' + (_authActiveTab === "settings" ? ' active' : '') + '" id="tab-settings">' + buildSettingsTab(session, policy, loginAccess, passkeys, agentMode, agentBinding) + '</div>' +
+    (showBrowserReg
+      ? '<div class="settings-tab-panel' + (_authActiveTab === "browser-registration" ? ' active' : '') + '" id="tab-browser-registration">' +
+        CharonDeviceRegistrationSettings.tabHtml(browserReg, approvers) + '</div>'
+      : '');
 
   // Read-only viewers (authentication:read) get Close only — Test saves first.
   var footer = canWriteAuth
@@ -573,11 +666,21 @@ async function openAuthSettingsModal() {
       tab.classList.add("active");
       document.getElementById("tab-" + target).classList.add("active");
       var testBtn = document.getElementById("btn-test-auth");
-      if (testBtn) testBtn.style.display = (target === "settings") ? "none" : "";
+      if (testBtn) testBtn.style.display = _authTabHasTest(target) ? "" : "none";
     });
   });
   var testBtnInit = document.getElementById("btn-test-auth");
-  if (testBtnInit) testBtnInit.style.display = (_authActiveTab === "settings") ? "none" : "";
+  if (testBtnInit) testBtnInit.style.display = _authTabHasTest(_authActiveTab) ? "" : "none";
+
+  // Save is held while the approver list would email nobody (rule 20).
+  if (showBrowserReg) {
+    CharonDeviceRegistrationSettings.wire(function (ok) {
+      var save = document.getElementById("btn-save-auth");
+      if (!save) return;
+      save.disabled = !ok;
+      save.title = ok ? "" : "Choose at least one person with an email address on the Browser Registration tab";
+    });
+  }
 
   // The trusted-networks list only means anything under the "custom" scope.
   wireLoginAccessScope();
@@ -726,6 +829,20 @@ async function openAuthSettingsModal() {
     }
     btn.disabled = true;
     var failed = [];
+    var total = sections.length;
+    // Browser Registration first: turning the gate on can be refused, and then
+    // the operator stays in the modal with nothing else written yet.
+    if (showBrowserReg) {
+      total++;
+      try {
+        if ((await CharonDeviceRegistrationSettings.save()) === "cancelled") {
+          btn.disabled = CharonDeviceRegistrationSettings.blocked();
+          return;
+        }
+      } catch (err) {
+        failed.push("Browser Registration: " + err.message);
+      }
+    }
     for (var i = 0; i < sections.length; i++) {
       try {
         await sections[i][1]();
@@ -733,14 +850,14 @@ async function openAuthSettingsModal() {
         failed.push(sections[i][0] + ": " + err.message);
       }
     }
-    btn.disabled = false;
+    btn.disabled = showBrowserReg && CharonDeviceRegistrationSettings.blocked();
     if (!failed.length) {
       closeModal();
       showToast("Authentication settings saved");
       return;
     }
-    var saved = sections.length - failed.length;
-    showToast((saved ? saved + " of " + sections.length + " sections saved. " : "Nothing saved. ") + "Not saved — " + failed.join(" · "), "error");
+    var saved = total - failed.length;
+    showToast((saved ? saved + " of " + total + " sections saved. " : "Nothing saved. ") + "Not saved — " + failed.join(" · "), "error");
   });
 }
 

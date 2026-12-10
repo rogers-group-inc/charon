@@ -40,7 +40,12 @@ export const FUNCTION_KEYS: readonly FunctionKeyDef[] = [
   { key: "enforcement", label: "Enforcement", description: "Per-integration enforce toggle (dry-run → live Fortinet writes). High blast radius — Full Read-Write only." },
   { key: "directory", label: "Directory", description: "Discovered users / groups / OUs (read-only mirror of AD/Entra/Intune)." },
   { key: "credentials", label: "Credentials", description: "Stored connection credentials (LDAP, REST API) used by integrations." },
-  { key: "events", label: "Events / Audit Log", description: "Audit log of tag/policy changes, enrollments, logins + retention settings." },
+  { key: "events", label: "Events / Audit Log", description: "Audit log of tag/policy changes, enrollments, logins + retention settings, and the Alerts panel's conflicts list." },
+  // Business rule 22 — the notification engine ported from polaris, with
+  // polaris's own three keys (automationManagement / alerts / alertClear).
+  { key: "automationManagement", label: "Automations", description: "Automations (notification rules), alert groups and their delivery channels. Read-Write = create / edit / delete all three." },
+  { key: "alerts", label: "Alert Acknowledgement", description: "Triggered automation alerts. Read-Only views them; Read-Write acknowledges them. Clearing is Alert Clear." },
+  { key: "alertClear", label: "Alert Clear", description: "Clear (dismiss) triggered alerts. Acknowledging stays on Alert Acknowledgement Read-Write." },
   { key: "apiTokens", label: "API Tokens", description: "Long-lived bearer tokens for external callers." },
   { key: "users", label: "Users", description: "Operator CRUD + role assignment + TOTP / passkey reset. Full Read-Write also edits SSO group mappings." },
   { key: "roles", label: "Roles", description: "Manage this permission matrix itself. Full Read-Write effectively grants admin-equivalent control." },

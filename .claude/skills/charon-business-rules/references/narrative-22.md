@@ -1,0 +1,197 @@
+<a id="rule-22"></a>
+## Rule 22 — Automations and alerts are Polaris's engine, read off Charon's endpoints
+
+### What happened
+
+2026-12-10. Charon recorded every audit-worthy act as an `Event`, but nothing watched those
+events or the fleet on an operator's behalf: an endpoint going silent, a Fortinet object
+drifting, an integration test failing were visible only to someone who opened the Events page
+at the right moment. Polaris, Charon's sibling, already had a mature automation engine
+(scoped rules, severity bands, holds, grouped alerts, escalation, email / Slack / Teams /
+Pushbullet / Web Push / api_call delivery, an acknowledgement page) hardened by roughly two
+hundred business rules. The owner asked for it to be ported "essentially identical", together
+with the Alerts surface (the Automations page, the Events page Alerts slide-in, the sidebar
+dot, the alert acknowledgement page) and a conflicts view suited to Charon.
+
+### Why it happened
+
+Writing a second engine would have meant re-learning every incident Polaris's rules record —
+alerts that never ended, emails that triggered themselves, a broad rule shouting over a
+specific one, a preference that silenced a person. Porting keeps those lessons; it also means
+the two engines must stay recognisably the same code so a fix can travel between them.
+
+### The decision
+
+- **Port, do not rewrite.** The engine, rule schema, wizard and delivery code keep Polaris's
+  structure, names and comments. Polaris's own rule numbers stay in the comments, prefixed
+  "polaris rule N", so they never read as a Charon rule; Charon's clauses are 22a–22i (cited
+  in code as 22(a)…22(i)).
+- **The asset is the endpoint.** `assetId` / `assetHostname` columns keep their names and hold
+  `Endpoint.id` / hostname; scope keys keep Polaris's names (`assetTypes` = the endpoint's
+  `deviceFacts.kind`, `tags` = ZTNA tags, `subnetCidrs` over `currentIp`).
+- **Only what Charon has.** Triggers: `asset_metric` (minutes since seen, enforcement drift /
+  error counts, tag count, posture age — current-state readings), `asset_state` (status,
+  posture, host-enforcement mode / status, enforcement sync, user bound, tag), `event`,
+  `change` (`CHANGE_TYPE_ACTIONS`) and `composite`. Dropped: host metrics and every telemetry
+  series, dependency-down, maintenance, quiet time, script / reboot actions, the address book
+  and region / contact recipients, priority-tag severity, capacity alert hold, charts in
+  email, component dimensions, the mobile app, and Polaris's one-shot migrations.
+- **Events the engine needs were added**: `endpoint.posture.changed` (postureService),
+  `endpoint.hostname_changed` now also renames live alerts (`alertRenameService`),
+  `enforcement.error` carries `details.endpointId`, `conflict.retry`, and the
+  `notification.*` family.
+- **Three function keys** (`automationManagement`, `alerts`, `alertClear`; Administrator
+  fullwrite, Operator write, Read-Only read). An acknowledgement needs `alerts:write` and
+  reaches every alert — Polaris's write-scope by tags is not carried, because Charon roles
+  carry no tags.
+- **Conflicts are computed, never stored**: enforcement drift / error rows and duplicate
+  endpoints (same hostname, case-insensitive, not revoked), with a My / All view (22h).
+
+Known gaps, carried for a later change: integrations have no `?id=` deep link from a conflict;
+a retry replays the stored desired operation, which may be stale; policy-object conflicts are
+not retryable. Human review is required for the crypto (channel secrets, api_call headers),
+the conflict retry, the posture event and the heartbeat rename follow.
+
+### Tests
+
+`tests/unit/notificationEngine.test.ts`, `tests/integration/notificationEngine.test.ts`,
+`tests/unit/notificationChangeTypes.test.ts`, `tests/unit/postureChangeEvent.test.ts`,
+`tests/integration/alertRenameFollow.test.ts`.
+
+<a id="rule-22a"></a>
+## Rule 22a — An automation alerts only about an endpoint that can still trigger
+
+### The decision
+
+Polaris rule 37 makes "is this device being polled?" the one alerting gate. Charon has no
+polling, maintenance or silence; the only state in which an endpoint can no longer produce a
+fresh reading or event of its own is `revoked`. `isSuppressedForNotifications()` therefore
+reads `status === "revoked"`, and `clearSuppressedAlerts()` runs at the start of every tick so
+a revoked endpoint's live alerts end rather than escalate forever.
+
+### Tests
+
+`tests/unit/notificationSuppressionSweep.test.ts`, `tests/unit/notificationEngine.test.ts`.
+
+<a id="rule-22b"></a>
+## Rule 22b — The more specific automation wins on the same trigger
+
+### The decision
+
+Carried verbatim from polaris rule 18: a fleet-wide "endpoint offline" rule and a
+"Linux servers offline" rule must not both mail about the same server. Specificity is
+`scopeRank()` over the `SCOPE_RANK` ladder (all endpoints < device kind < OS < device manager
+< domain < tag < subnet < bound user < hostname); only automations with
+the same `triggerSignature` shadow each other.
+
+### Tests
+
+`tests/unit/notificationCarveOut.test.ts`, `tests/unit/notificationSpecificity.test.ts`,
+`tests/unit/specificity.test.ts`, `tests/unit/rulesMatchingAssetCarveOut.test.ts`.
+
+<a id="rule-22c"></a>
+## Rule 22c — A hold counts readings, and a reading is one engine tick
+
+### The decision
+
+Polaris counts holds in polls (rules 19, 66) because it samples devices. Charon keeps no
+series, so "for 3 polls" had to mean something: it means three consecutive engine ticks
+(60 s each) on which the current-state value met the condition. Severity bands keep Polaris's
+shared hold and its descent rule (19(a)).
+
+### Tests
+
+`tests/unit/notificationSeverityBands.test.ts`, `tests/unit/notificationCadence.test.ts`,
+`tests/unit/metricSeverityTiers.test.ts`.
+
+<a id="rule-22d"></a>
+## Rule 22d — The record of a sent alert email never raises or resets an automation
+
+### The decision
+
+Carried from polaris rule 106. Every sent email is filed as a `notification.email_sent` Event
+on the endpoint (To / Cc named, Bcc counted), and that action is excluded from the event tail,
+so an "any event on this endpoint" automation cannot feed on its own mail.
+
+### Tests
+
+`tests/unit/notificationDeliveryService.test.ts`, `tests/unit/notificationEngine.test.ts`.
+
+<a id="rule-22e"></a>
+## Rule 22e — A grouped alert is one live alert per group key; a disabled group governs nothing
+
+### The decision
+
+Carried from polaris rules 75, 75(b) and 193. The partial unique index
+`notifications_group_key_live` (migration `20261210000000_notifications`) is the database's
+guarantee of one live alert per group key, so two engine ticks racing cannot open two. A
+disabled group's folded alerts are retired and its members alert alone; `minFailingPercent`
+only gates opening.
+
+### Tests
+
+`tests/unit/alertGrouping.test.ts`, `tests/unit/alertGroups.test.ts`,
+`tests/integration/alertGroupEngine.test.ts`, `tests/integration/alertGroupDisabled.test.ts`,
+`tests/integration/alertGroupClone.test.ts`.
+
+<a id="rule-22f"></a>
+## Rule 22f — How a person is reached is theirs, not the automation's
+
+### The decision
+
+Carried from polaris rule 39. The preference lives on the account (`User.notificationPreference`),
+is set from the account menu, and touches only the caller's own row (the routes need just
+`alerts:read`, the same key push enrollment needs). An automation can only opt in to
+honouring it; it routes between transports and never silences a recipient.
+
+### Tests
+
+`tests/unit/notificationPreference.test.ts`, `tests/unit/notificationPreferenceService.test.ts`,
+`tests/unit/notificationRecipientService.test.ts`, `tests/unit/pushEmailFallback.test.ts`.
+
+<a id="rule-22g"></a>
+## Rule 22g — Delivery secrets are sealed, masked and follow their destination
+
+### The decision
+
+Polaris seals channel secrets and api_call headers in a Prisma extension (polaris 114(h)).
+Charon seals explicitly with `crypto.ts`, as for every other secret (rule 3): the channel
+service seals its config's secret fields, and `actionHeaderMask` seals api_call headers on
+the rule, the group and the delivery row. A masked value echoed back is restored only while
+the destination (SMTP host, webhook / api URL) is unchanged (rule 11a).
+
+### Tests
+
+`tests/unit/notificationChannelService.test.ts`, `tests/unit/actionHeaderMask.test.ts`,
+`tests/unit/apiCallChannel.test.ts`.
+
+<a id="rule-22h"></a>
+## Rule 22h — "My conflicts" is a view preference on the account
+
+### The decision
+
+Polaris 141(g) scopes "my conflicts" by the caller's tags. Charon roles carry no tags, so
+ownership is what the caller created: the enrollment code or push deployment that brought an
+endpoint in, or the policy behind a `charon-<name>` object. The choice is stored on the account
+so the Events badge, the sidebar dot and the slide-in agree; an API token has no account and
+counts everything.
+
+### Tests
+
+`tests/unit/conflictService.test.ts`, `tests/integration/conflictService.test.ts`,
+`tests/unit/eventsAlertsPanelDom.test.ts`.
+
+<a id="rule-22i"></a>
+## Rule 22i — The engine, delivery drain and escalation sweep run once, on the leader
+
+### The decision
+
+Rule 5 applied to the three new jobs. Two nodes evaluating would open duplicate alerts and send
+every email twice; an overlapping tick would do the same on one node. `defineJob()` gives each
+job a first-run delay, an interval and an in-flight skip, and does nothing until `app.ts`
+starts it on leadership.
+
+### Tests
+
+`tests/integration/notificationEngine.test.ts` (ticks through `tests/integration/_engineTick.ts`),
+`tests/unit/notificationDelivery.test.ts`, `tests/unit/notificationEscalationService.test.ts`.

@@ -14,12 +14,18 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 - `POST   /auth/login/password-change` — forced change, only after every factor; `passwordChangeLimiter`
 - `POST   /auth/logout`
 - `GET    /auth/me`             — 401 when signed out; else user, authProvider, role + colour,
-  permissions, totpEnabled, autoLogoutMinutes, timezone, detectedTimezone, serverTimezone
-  (drives `Charon.init()`)
+  permissions, totpEnabled, autoLogoutMinutes, timezone, detectedTimezone, serverTimezone,
+  theme + themeSource (business rule 21: the account's own theme, else the server default, else
+  null; `themeSource` is `user` / `server` / `none`) (drives `Charon.init()`)
 - `/me/timezone` (`userTimezone.ts`, behind `requireAuth`, NO function-key gate; it needs a session):
   `GET` returns `{timezone, serverTimezone, options}`; `PUT {timezone}` (Zod-strict IANA name or
   `"auto"`, audited `user.timezone.changed`); `POST /detected {timezone}` (the browser's zone on
   boot; best-effort, always 200 when authenticated)
+- `/me/theme` (`userTheme.ts`, behind `requireAuth`, NO function-key gate; it needs a session;
+  business rule 21): `GET` returns `{theme, source, own, serverDefault}`; `PUT {theme}` (checked
+  by `userThemeService → normalizeThemePreference()`, 400 on anything else, `"auto"` refused;
+  `null` hands the account back to the server default). Audited `user.theme.changed`, except a
+  band step (erdtree → erdtree), which is saved silently
 - `GET    /auth/password-policy` — PUBLIC: policy, rule labels, limits (wizard + forced change need it)
 - Self-service, `requireSessionUser` (a session, never an API token):
   `PUT /auth/password` (`passwordChangeLimiter`; revokes other sessions, rotates this one),
@@ -241,6 +247,9 @@ declares its own `requirePermission`. "sys" = `serverSettingsSystem`, "data" =
   `PUT /branding`, `POST /branding/logo` (multipart, magic-byte checked, no SVG),
   `DELETE /branding/logo` — sys write
 - `GET|PUT /server-settings/reboot` (sys read / write)
+- `GET /server-settings/default-theme` — no permission key (as in polaris; `/me/theme` echoes it
+  anyway); `PUT /default-theme {theme}` — sys write; `null` clears it; audited
+  `server.default_theme.changed` (business rule 21)
 
 **Credentials** (`credentials.ts`)
 - root mount `/credentials`: `GET /`, `GET /usage`, `GET /:id`, `GET /:id/usage` (credentials

@@ -1286,6 +1286,9 @@ const api = {
     // Whether every reboot must say why (business rule 115(d)).
     rebootGet:            ()      => request("GET",  "/server-settings/reboot"),
     rebootPut:            (body)  => request("PUT",  "/server-settings/reboot", body),
+    // The theme an account that never chose one paints with (business rule 21).
+    defaultThemeGet:      ()      => request("GET",  "/server-settings/default-theme"),
+    defaultThemePut:      (theme) => request("PUT",  "/server-settings/default-theme", { theme: theme }),
     // Local login source-IP restriction (login form + password endpoints).
     // The GET also reports the caller's IP as Polaris resolves it, which is
     // what reveals a trust-proxy misconfiguration before the scope is trusted.

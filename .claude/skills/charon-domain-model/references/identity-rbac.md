@@ -16,6 +16,11 @@
   `totpStepService → claimTotpStep()`). `timezone` is the display zone (an IANA name or
   `"auto"` = the browser's own; read through `userTimezoneService.normalizeUserTimezone`), and
   `detectedTimezone` is the zone the browser last reported (not a choice, not audited).
+  `themePreference` is the theme the account chose in the Themes dialog (business rule 21):
+  `{ set: "default", variant }`, `{ set: "erdtree", hour }` or `{ set: "custom", base, colors }`
+  (five `#rrggbb` grounds, optional `text`); NULL = never chosen, so the `ui.defaultTheme`
+  Setting applies. Every read and write goes through
+  `userThemeService → normalizeThemePreference()`.
   `authProvider` is
   `local | saml | oidc | ldap | entra-proxy`; `azureOid` holds the Entra object id (SAML
   objectidentifier claim, else NameID) and is shared by SAML and App Proxy. The account action
@@ -93,6 +98,17 @@ model User {
   // The zone this account's browser last reported — how a server-side render
   // with no browser resolves "auto" (userTimezoneService.resolveTimeZone).
   detectedTimezone String? @map("detected_timezone")
+
+  // The theme this account chose in the account menu's Themes dialog
+  // (business rule 21, polaris rule 216): { set: "default", variant:
+  // "dark"|"light" }, { set: "erdtree", hour: "morning"|"noon"|"nightfall" } or
+  // { set: "custom", base: "dark"|"light", colors: { five #rrggbb, optional
+  // text } }. On the USER, not per browser, so every browser the account signs
+  // in on paints the same theme. NULL = never chosen: the server default (the
+  // `ui.defaultTheme` setting) applies, and with none set the browser's own
+  // time-of-day theme does. Validation is normalizeThemePreference() in
+  // userThemeService.
+  themePreference Json? @map("theme_preference")
 
   passkeys UserPasskey[]
 

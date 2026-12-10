@@ -52,7 +52,7 @@ commit (`/charon-docs-sync`).
 |---|---|---|
 | Identification (`identification`) | `server-settings-identification.js` | `serverSettingsSystem` |
 | Credentials (`credentials`) | `server-settings-credentials.js` | `credentials` |
-| Customization (`customization`) | `server-settings-customization.js` | `serverSettingsSystem` |
+| Customization (`customization`) | `server-settings-customization.js` (branding, logo, the Default Theme card of business rule 21 — its Save needs `serverSettingsSystem` write, reboots) | `serverSettingsSystem` |
 | Web Server (`certificates`) | `server-settings-webserver.js` (+ `pinned-tls-certs.js`, mounted: the Pinned server identities card, `window.CharonPinnedTlsCerts`) | `serverSettingsSystem` |
 | Maintenance (`maintenance`) | `server-settings-maintenance.js` (the agent cards moved to Integrations → Agents) | `serverSettingsData` |
 | Retention (`retention`) | `server-settings-maintenance.js` | `serverSettingsData` |
@@ -69,12 +69,15 @@ only `credentials` or `apiTokens` read gets no sidebar link (the nav checks the 
 - **Shared modules, never re-derived**: `public/js/api.js` (`window.api.{get,post,put,patch,del}`,
   CSRF-threaded, 401 → login), `public/js/app.js` (`window.Charon.{init,toast,escapeHtml,
   csrfHeaders,can,user,isRestrictedRole}`), `public/js/table-sf.js` (`TableSF`, `setupColumnLayout`),
-  `public/js/theme-init.js` (loaded first in `<head>`).
-- **Themes are polaris's** (`morning` / `noon` / `nightfall`, stepped by the sidebar band —
-  frontend-shell.md → Theme system). Branch on `Charon.isLightTheme()`, never on a theme id;
-  `dark` / `light` are retired.
+  `public/js/theme-init.js` (loaded first in `<head>`), `public/js/theme-core.js` (the theme
+  catalogue and the account's theme).
+- **Themes are polaris's** — per account (business rule 21): Default (plain `default-dark` /
+  `default-light`), Erdtree (`morning` / `noon` / `nightfall`, stepped by the sidebar band) or
+  Custom (a base + five grounds + text, inline on `<html>`), chosen in the Themes dialog, with an
+  install default on Customization (frontend-shell.md → Theme system). Branch on
+  `Charon.isLightTheme()`, never on a theme id; the old `dark` / `light` ids are retired.
 - **Script order** on an app page: `theme-init.js` → `display-time.js` (both head) → `api.js` → `brand-logo.js` →
-  `app.js` → the `#polaris-nav-ready` marker → `row-menu.js` (every app page: the user badge's
+  `theme-core.js` → `app.js` → the `#polaris-nav-ready` marker → `row-menu.js` (every app page: the user badge's
   account menu; `tests/unit/accountMenuWiring.test.ts`) → `table-sf.js` when used → the page script. The
   head also carries the render-blocking `#polaris-nav-ready` expect link and
   `page-transitions.css` (frontend-shell.md → Page-change crossfade).

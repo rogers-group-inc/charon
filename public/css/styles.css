@@ -270,6 +270,12 @@
      than the panels' 70% by choice — a menu is small and short-lived, so it can
      show more of what it covers without costing legibility. */
   --menu-glass-bg: color-mix(in srgb, var(--color-surface) 30%, transparent);
+  /* The ONE floating material over a map or graph canvas — the Device Map
+     topology modal's legend, Mouse controls panel and every menu opened in
+     it. 30% let bright OSM tiles (and a busy graph) through as a milky wash,
+     and a solid legend beside a glass menu read as two materials; the
+     panels' 70% keeps the menus' look over a busy ground. */
+  --map-glass-bg: color-mix(in srgb, var(--color-surface) 70%, transparent);
   /* Slight, not heavy: enough to smear text under the panel illegible while
      leaving shapes and colour behind it recognisable. saturate() compensates
      for the wash-out a large blur radius causes. */
@@ -309,7 +315,7 @@
    Keep the neutral values here rather than duplicating them per theme.
    `:is(...)` and not a comma split: `[data-theme="light"] .badge-x` rewritten
    as two comma-separated selectors would drop the descendant on the second. */
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) {
   --color-bg-primary: #f3f4f8;
   --color-bg-secondary: #e8e9f0;
   --color-bg-tertiary: #edeef4;
@@ -361,7 +367,7 @@
 /* The five headings that used to hardcode #fff and needed rescuing here now
    paint var(--color-text-primary) directly, so this block is gone. Pure white
    was wrong in the dark family too — nightfall's text is #e4e7f6, not #fff. */
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .btn-primary {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .btn-primary {
   color: #fff;
 }
 /* Noon's primary buttons are GOLDEN rather than the terracotta accent — the
@@ -380,44 +386,44 @@
   background: #8e7c33;
   border-color: #8e7c33;
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-available  { background: rgba(46,125,50,0.10); border-color: rgba(46,125,50,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-active     { background: rgba(46,125,50,0.10); border-color: rgba(46,125,50,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-reserved   { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-deprecated { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-conflict   { background: rgba(198,40,40,0.10); color: var(--color-danger); border-color: rgba(198,40,40,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-released   { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-expired    { background: rgba(245,127,23,0.10); border-color: rgba(245,127,23,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-v4         { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-v6         { background: rgba(245,127,23,0.10); border-color: rgba(245,127,23,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-vlan       { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-admin      { background: rgba(198,40,40,0.10); border-color: rgba(198,40,40,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-network-admin { background: rgba(230,126,0,0.10); color: #e67e00; border-color: rgba(230,126,0,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-assets-admin { background: rgba(0,151,167,0.10); color: #00838f; border-color: rgba(0,151,167,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-readonly { background: rgba(117,117,117,0.10); color: #616161; border-color: rgba(117,117,117,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-available  { background: rgba(46,125,50,0.10); border-color: rgba(46,125,50,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-active     { background: rgba(46,125,50,0.10); border-color: rgba(46,125,50,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-reserved   { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-deprecated { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-conflict   { background: rgba(198,40,40,0.10); color: var(--color-danger); border-color: rgba(198,40,40,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-released   { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-expired    { background: rgba(245,127,23,0.10); border-color: rgba(245,127,23,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-v4         { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-v6         { background: rgba(245,127,23,0.10); border-color: rgba(245,127,23,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-vlan       { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-admin      { background: rgba(198,40,40,0.10); border-color: rgba(198,40,40,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-network-admin { background: rgba(230,126,0,0.10); color: #e67e00; border-color: rgba(230,126,0,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-assets-admin { background: rgba(0,151,167,0.10); color: #00838f; border-color: rgba(0,151,167,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-readonly { background: rgba(117,117,117,0.10); color: #616161; border-color: rgba(117,117,117,0.30); }
 /* .badge-maintenance's daylight override lives with the monitor-state block
    below, for the same reason as its base rule — see the note there. */
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-decommissioned { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-passive         { background: rgba(69,90,100,0.10); color: #455a64; border-color: rgba(96,125,139,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-disabled       { background: rgba(211,47,47,0.10); color: #c62828; border-color: rgba(211,47,47,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-storage        { background: rgba(156,39,176,0.10); color: #7b1fa2; border-color: rgba(156,39,176,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-quarantined    { background: rgba(183,28,28,0.12); color: #b71c1c; border-color: rgba(183,28,28,0.35); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-level-info    { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-level-error   { background: rgba(198,40,40,0.10); border-color: rgba(198,40,40,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-decommissioned { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-passive         { background: rgba(69,90,100,0.10); color: #455a64; border-color: rgba(96,125,139,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-disabled       { background: rgba(211,47,47,0.10); color: #c62828; border-color: rgba(211,47,47,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-storage        { background: rgba(156,39,176,0.10); color: #7b1fa2; border-color: rgba(156,39,176,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-quarantined    { background: rgba(183,28,28,0.12); color: #b71c1c; border-color: rgba(183,28,28,0.35); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-level-info    { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-level-error   { background: rgba(198,40,40,0.10); border-color: rgba(198,40,40,0.30); }
 /* The severity badges (notice … critical, and level-warning) take their daylight
    colours from the --color-sev-* tokens — no per-theme override here. */
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .integration-type-badge { background: rgba(230,81,0,0.10); color: #e65100; border-color: rgba(230,81,0,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .modal-overlay { background: rgba(0,0,0,.2); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .slideover-overlay { background: rgba(0,0,0,.14); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .sidebar-nav a:hover { background: rgba(2,136,209,0.08); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .sidebar-nav a.active { background: rgba(2,136,209,0.12); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .sidebar-bottom-link:hover { background: rgba(2,136,209,0.08); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .sidebar-bottom-link.active { background: rgba(2,136,209,0.12); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .sidebar-bottom-link-logout:hover { background: rgba(198,40,40,0.08); color: var(--color-danger); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) tbody tr:hover { background: rgba(2,136,209,0.04); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .ip-table tbody tr:hover { background: rgba(2,136,209,0.04); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) tr.row-panel-active,
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) tr.row-panel-active:hover { background: rgba(2,136,209,0.08) !important; box-shadow: inset 3px 0 0 #0288d1; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) input:focus, :is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) select:focus, :is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) textarea:focus {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .integration-type-badge { background: rgba(230,81,0,0.10); color: #e65100; border-color: rgba(230,81,0,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .modal-overlay { background: rgba(0,0,0,.2); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .slideover-overlay { background: rgba(0,0,0,.14); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .sidebar-nav a:hover { background: rgba(2,136,209,0.08); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .sidebar-nav a.active { background: rgba(2,136,209,0.12); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .sidebar-bottom-link:hover { background: rgba(2,136,209,0.08); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .sidebar-bottom-link.active { background: rgba(2,136,209,0.12); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .sidebar-bottom-link-logout:hover { background: rgba(198,40,40,0.08); color: var(--color-danger); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) tbody tr:hover { background: rgba(2,136,209,0.04); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .ip-table tbody tr:hover { background: rgba(2,136,209,0.04); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) tr.row-panel-active,
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) tr.row-panel-active:hover { background: rgba(2,136,209,0.08) !important; box-shadow: inset 3px 0 0 #0288d1; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) input:focus, :is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) select:focus, :is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) textarea:focus {
   box-shadow: 0 0 0 2px rgba(2,136,209,0.20);
 }
 
@@ -432,7 +438,7 @@
    engraved sun face, the red-rust of late afternoon, the moon face, dawn gold,
    in that order and a quarter of the strip apart. Every theme's palette was
    drawn from one of those positions, so each theme OWNS its place along the
-   strip (THEME_BAND_POS in app.js) and a click travels the band to bring that
+   strip (THEME_BAND_POS in theme-core.js) and a click travels the band to bring that
    place to the centre of the window.
 
    Only a slice is in the rail: a ~1450px strip in a ~204px window, so the day
@@ -444,7 +450,7 @@
 
    Four things not to break:
    - The band travels, the window does not, and it only ever travels ONE way.
-     See _advanceThemeBands() in app.js, which keeps adding forward distance so
+     See travel() in theme-core.js, which keeps adding forward distance so
      the wrap nightfall round to morning carries on through the day instead of
      rewinding through the afternoon.
    - The track holds the art THREE times. It is anchored one strip width left
@@ -522,6 +528,57 @@
    slice of artwork that was not being painted at all. Measure what is on
    screen before filtering this. */
 .theme-band:hover { background: var(--color-bg-elevated); }
+/* The banner that replaces the band on the Default and Custom sets (business
+   rule 216): the theme's name, the band's 32px height so the rail does not
+   move when the set changes, and a click that opens the Themes dialog. */
+.theme-banner {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-control);
+}
+.theme-banner:hover { background: var(--color-bg-elevated); }
+/* The Themes dialog (theme-picker.js): three set cards, then the chosen set's
+   own controls. */
+.theme-picker-intro { margin: 0 0 12px; font-size: 0.8rem; }
+.theme-set-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.theme-set-card {
+  display: block;
+  min-height: 84px;
+  padding: 12px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+}
+.theme-set-card:hover { background: var(--color-bg-elevated); }
+.theme-set-card.is-selected { border: 2px solid var(--color-accent); background: var(--color-surface); padding: 11px; }
+.theme-set-card-label { display: block; font-weight: 600; font-size: 0.9rem; }
+.theme-set-card-desc { display: block; margin-top: 4px; font-size: 0.75rem; line-height: 1.4; color: var(--color-text-secondary); }
+.theme-pick-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.theme-ground-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.theme-ground-row input[type="color"] { width: 40px; height: 32px; padding: 2px; flex: none; cursor: pointer; }
+.theme-ground-text { flex: 1; min-width: 0; margin: 0; cursor: pointer; }
+.theme-ground-label { display: block; font-size: 0.85rem; color: var(--color-text-primary); }
+.theme-ground-text .hint { margin: 0; }
+.theme-ground-hex { font-size: 0.75rem; }
+/* The custom theme's text colour row: an Automatic switch under the picker,
+   and a warning when a chosen colour is hard to read on the Panels colour. */
+.theme-text-auto { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 8px 50px; font-size: 0.82rem; color: var(--color-text-secondary); cursor: pointer; }
+.theme-text-auto input { margin: 0; }
+.theme-text-warn { margin: 0 0 8px 50px; color: var(--color-warning); }
 /* The Dash wallboard's band (dash.html): no sidebar, so the band is a ribbon
    cut across the bottom-left corner at 45°. Its centre sits 64px in from both
    edges, so the visible diagonal is 128·√2 ≈ 181px — the 184px width puts the
@@ -866,7 +923,7 @@ html[data-theme-fading][data-theme="morning"] .theme-band-track { transition-dur
 /* ─── Reset ────────────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { font-size: 14px; color-scheme: dark; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) { color-scheme: light; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) { color-scheme: light; }
 body {
   font-family: var(--font-sans);
   color: var(--color-text-primary);
@@ -1187,6 +1244,49 @@ code {
   --night-glow-h: 60vh;
 }
 
+/* ─── Default Dark / Default Light (business rule 216) ────────────────────────
+   The plain pair the account menu's Themes dialog offers beside the
+   time-of-day set: neutral grays with no hue in them, no page glow, and no
+   band (the sidebar shows the theme's name instead). Default Dark stands on
+   the :root dark base, Default Light on the daylight base (it is in every
+   `:is(...)` daylight list), and each overrides only its grounds, text and
+   edges. A CUSTOM theme is one of these two with its five grounds replaced
+   inline on <html> by theme-core.js — every derived token (the glass mixes,
+   the rail, the chips) is declared on :root against var(), so it follows.
+   Neither is in THEMES, so the band never steps onto them. */
+[data-theme="default-dark"] {
+  --color-bg-secondary: #121212;
+  --color-bg-tertiary: #181818;
+  --color-bg-primary: #1e1e1e;
+  --color-surface: #272727;
+  --color-bg-elevated: #303030;
+  --color-border: #383838;
+  --color-border-light: #2c2c2c;
+  --color-text-primary: #e6e6e6;
+  --color-text-secondary: #a3a3a3;
+  --color-text-tertiary: #8a8a8a;
+  --page-glow-strength: 0%;
+}
+[data-theme="default-light"] {
+  --color-bg-secondary: #ebebeb;
+  --color-bg-tertiary: #f4f4f4;
+  --color-bg-primary: #ffffff;
+  --color-surface: #ffffff;
+  --color-bg-elevated: #f0f0f0;
+  --color-border: #d6d6d6;
+  --color-border-light: #e4e4e4;
+  --color-text-primary: #1f1f1f;
+  --color-text-secondary: #575757;
+  --color-text-tertiary: #6e6e6e;
+  /* The daylight base tints its small shadows warm for the parchment
+     themes; on a neutral gray they read as a brown smudge. */
+  --shadow-pill: 0 1px 2px rgba(0,0,0,.18);
+  --shadow-tab-idle: 0 1px 3px rgba(0,0,0,.12);
+  --shadow-text: 0 1px 2px rgba(0,0,0,.18);
+  --shadow-title: 0 2px 5px rgba(0,0,0,.18), 0 1px 2px rgba(0,0,0,.12);
+  --page-glow-strength: 0%;
+}
+
 /* ─── Layout ───────────────────────────────────────────────────────────────── */
 /* How wide the shell may grow — the account menu's Layout row sets
    data-layout on <html> (app.js, per browser). 16:9 is the default and what
@@ -1250,6 +1350,11 @@ code {
   flex-direction: column;
   z-index: 100;
   overflow-y: auto;
+  /* overflow-y: auto quietly turns the x axis to auto as well, so one long
+     unbroken word in a status panel (a capacity warning naming a Windows
+     path) gave the rail a horizontal scroll bar. The rail never scrolls
+     sideways; the panels wrap instead (.pg-tuning-text). */
+  overflow-x: hidden;
 }
 .sidebar-brand {
   padding: 0 1.25rem 1.25rem;
@@ -1584,11 +1689,11 @@ code {
 .integration-failed-name {
   color: var(--color-text-primary);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .integration-failed-status {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .integration-failed-status {
   border-color: rgba(198,40,40,0.40);
   background: rgba(198,40,40,0.07);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .integration-failed-status:hover {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .integration-failed-status:hover {
   background: rgba(198,40,40,0.12);
 }
 
@@ -1606,7 +1711,7 @@ code {
   flex-shrink: 0;
   color: var(--color-warning);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .signing-failure-alert {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .signing-failure-alert {
   border-color: rgba(230,145,0,0.40);
   background: rgba(230,145,0,0.07);
 }
@@ -1632,11 +1737,11 @@ code {
   flex-shrink: 0;
   color: var(--color-warning);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .fmg-proxy-advice {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .fmg-proxy-advice {
   border-color: rgba(230,145,0,0.40);
   background: rgba(230,145,0,0.07);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .fmg-proxy-advice:hover {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .fmg-proxy-advice:hover {
   background: rgba(230,145,0,0.12);
 }
 
@@ -1665,14 +1770,14 @@ code {
 .platform-advisory-watch:hover { background: rgba(79,195,247,0.12); }
 .platform-advisory-watch .platform-advisory-header,
 .platform-advisory-watch .platform-advisory-icon { color: var(--color-accent); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-red { border-color: rgba(198,40,40,0.40); background: rgba(198,40,40,0.07); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-red:hover { background: rgba(198,40,40,0.12); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-amber { border-color: rgba(230,145,0,0.40); background: rgba(230,145,0,0.07); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-amber:hover { background: rgba(230,145,0,0.12); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-watch { border-color: rgba(2,136,209,0.30); background: rgba(2,136,209,0.06); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-watch:hover { background: rgba(2,136,209,0.12); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-watch .platform-advisory-header,
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .platform-advisory-watch .platform-advisory-icon { color: #0288d1; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-red { border-color: rgba(198,40,40,0.40); background: rgba(198,40,40,0.07); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-red:hover { background: rgba(198,40,40,0.12); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-amber { border-color: rgba(230,145,0,0.40); background: rgba(230,145,0,0.07); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-amber:hover { background: rgba(230,145,0,0.12); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-watch { border-color: rgba(2,136,209,0.30); background: rgba(2,136,209,0.06); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-watch:hover { background: rgba(2,136,209,0.12); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-watch .platform-advisory-header,
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .platform-advisory-watch .platform-advisory-icon { color: #0288d1; }
 
 /* ─── In-app update progress (admin-only sidebar panel while an update applies) ── */
 .update-status {
@@ -1706,6 +1811,8 @@ code {
   color: var(--color-text-secondary);
   margin: 0 0 6px;
   line-height: 1.4;
+  /* A path or URL with no spaces breaks anywhere rather than widening the rail. */
+  overflow-wrap: anywhere;
 }
 .pg-tuning-row {
   display: flex;
@@ -1729,8 +1836,8 @@ code {
   display: flex;
   justify-content: flex-end;
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .pg-tuning-header { color: var(--color-warning); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .pg-tuning-values { color: var(--color-warning); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .pg-tuning-header { color: var(--color-warning); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .pg-tuning-values { color: var(--color-warning); }
 
 /* ─── Capacity Critical Alert (sidebar, non-dismissible) ───────────────────── */
 .capacity-critical-alert {
@@ -1744,7 +1851,7 @@ code {
 }
 .capacity-critical-alert .pg-tuning-header { color: var(--color-danger); }
 .capacity-critical-alert .pg-tuning-text { color: var(--color-text-primary); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .capacity-critical-alert {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .capacity-critical-alert {
   border-color: rgba(198,40,40,0.40);
   background: rgba(198,40,40,0.08);
 }
@@ -1840,10 +1947,10 @@ code {
 .capacity-pill-watch { background: rgba(79,195,247,0.18); color: var(--color-accent); }
 .capacity-pill-amber { background: rgba(255,214,0,0.18);  color: var(--color-warning); }
 .capacity-pill-red   { background: rgba(239,83,80,0.18);  color: var(--color-danger); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .capacity-pill-ok    { background: rgba(39,174,96,0.15);  color: #27ae60; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .capacity-pill-watch { background: rgba(2,136,209,0.13);  color: #0288d1; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .capacity-pill-amber { background: rgba(245,127,23,0.15); color: var(--color-warning); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .capacity-pill-red   { background: rgba(198,40,40,0.13);  color: var(--color-danger); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .capacity-pill-ok    { background: rgba(39,174,96,0.15);  color: #27ae60; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .capacity-pill-watch { background: rgba(2,136,209,0.13);  color: #0288d1; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .capacity-pill-amber { background: rgba(245,127,23,0.15); color: var(--color-warning); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .capacity-pill-red   { background: rgba(198,40,40,0.13);  color: var(--color-danger); }
 
 /* Volume free/used bars inside Application host card */
 .capacity-bar { background: rgba(46,204,113,0.55); transition: width 0.2s; }
@@ -1874,8 +1981,8 @@ code {
 .capacity-reason-watch { --cap-c: var(--color-accent); }
 .capacity-reason-amber { --cap-c: var(--color-warning); }
 .capacity-reason-red   { --cap-c: var(--color-danger); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .capacity-reason-ok    { --cap-c: #27ae60; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .capacity-reason-watch { --cap-c: #0288d1; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .capacity-reason-ok    { --cap-c: #27ae60; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .capacity-reason-watch { --cap-c: #0288d1; }
 :is(.capacity-reason-ok, .capacity-reason-watch, .capacity-reason-amber, .capacity-reason-red) {
   background: color-mix(in srgb, var(--cap-c) 18%, transparent);
   border-color: color-mix(in srgb, var(--cap-c) 45%, transparent);
@@ -1966,7 +2073,7 @@ code {
 .advisor-table tbody tr.advisor-row-change td {
   background: rgba(255,214,0,0.04);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .advisor-table tbody tr.advisor-row-change td {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .advisor-table tbody tr.advisor-row-change td {
   background: rgba(245,127,23,0.04);
 }
 .advisor-pill {
@@ -1982,8 +2089,8 @@ code {
 /* Same story as .widget-pill-* further down: a pale ink on a 15-18% tint is a
    dark-theme pairing. On the daylight palettes these measured 1.63-3.66:1, so
    the tint takes a body and the ink goes dark. */
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .advisor-pill-change { background: rgba(255,214,0,0.30); color: #6b4400; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .advisor-pill-ok     { background: rgba(46,204,113,0.30); color: #1b5e20; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .advisor-pill-change { background: rgba(255,214,0,0.30); color: #6b4400; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .advisor-pill-ok     { background: rgba(46,204,113,0.30); color: #1b5e20; }
 .advisor-cold-badge {
   display: inline-block;
   padding: 1px 6px;
@@ -2054,6 +2161,14 @@ code {
   margin-top: -2rem;
   margin-bottom: 1.5rem;
 }
+/* …but never above an open dialog. The bar's 1050 outranks .modal-overlay's
+   1000, and the bar is transparent, so a tall dialog whose title row reached
+   the bar's band LOOKED fine while every click there landed on the bar: the X
+   and the lock were dead on each page that has the bar (Dashboard, /dash,
+   Integrations, Server Settings). While any modal overlay is open the bar goes
+   under it; the page behind a dialog takes no clicks anyway. Pinned by
+   tests/unit/modalAboveStickyBar.test.ts. */
+body:has(.modal-overlay.open) .page-top-sticky { z-index: 999; }
 /* The bar draws no shadow of its own: a box-shadow on it — even one cast
    only from the bottom edge — outlined the bar as a faint box over the glow
    (tried and dropped 2026-10-08). Its CONTENTS cast the shadows instead. The
@@ -2182,7 +2297,7 @@ html[data-page-top-curtain]::after {
 }
 .global-search input[type="search"] {
   width: 100%;
-  padding: 0.45rem 2rem 0.45rem 0.75rem;
+  padding: 0.45rem 3.5rem 0.45rem 0.75rem;
   font-size: 0.85rem;
   background: var(--color-bg-primary);
   border: 1px solid var(--color-border);
@@ -2200,7 +2315,7 @@ html[data-page-top-curtain]::after {
 .global-search-kbd {
   position: absolute;
   top: 50%;
-  right: 0.6rem;
+  right: 2.25rem;
   transform: translateY(-50%);
   padding: 1px 6px;
   font-family: inherit;
@@ -2214,11 +2329,80 @@ html[data-page-top-curtain]::after {
 }
 .global-search input[type="search"]:focus ~ .global-search-kbd,
 .global-search input[type="search"]:not(:placeholder-shown) ~ .global-search-kbd { display: none; }
-.global-search input[type="search"]:placeholder-shown:not(:focus) { padding-right: 4.25rem; }
+.global-search input[type="search"]:placeholder-shown:not(:focus) { padding-right: 5.75rem; }
+/* The search settings gear (renderGlobalSearch → _showSearchSettings), at the
+   box's far right end, always visible: right of the Ctrl+K hint while that
+   shows, right of the clear button and the spinner once the box is in use.
+   Accent-coloured while the filter differs from the default. */
+.global-search-gear {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+.global-search-gear:hover,
+.global-search-gear[aria-expanded="true"] { color: var(--color-text-primary); background: var(--color-bg-secondary); }
+.global-search-gear.is-custom { color: var(--color-accent); }
+.global-search-gear:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.global-search-settings {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 340px;
+  max-width: 100%;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  z-index: 900;
+  padding: 4px 0 8px;
+}
+.global-search-settings[hidden] { display: none; }
+.gs-settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 12px;
+  padding: 4px 12px 6px;
+}
+.gs-setting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  padding: 3px 0;
+}
+.gs-settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 0;
+  margin-top: 4px;
+  border-top: 1px solid var(--color-border-light);
+  font-size: 0.72rem;
+  color: var(--color-text-tertiary);
+}
+.global-search-empty-hint {
+  margin-top: 4px;
+  font-size: 0.76rem;
+}
 .global-search-spinner {
   position: absolute;
   top: 50%;
-  right: 0.6rem;
+  right: 2.1rem;
   width: 14px;
   height: 14px;
   margin-top: -7px;
@@ -2306,6 +2490,23 @@ html[data-page-top-curtain]::after {
   border-left: 2px solid transparent;
 }
 .gs-hint:hover {
+  background: var(--color-bg-secondary);
+  border-left-color: var(--color-accent);
+}
+/* This tab's last five picked searches, above the shortcuts
+   (app.js _showSearchShortcutHints). Same row hover as a hint; the query
+   is shown as typed, scope prefix included. */
+.gs-recent {
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  border-left: 2px solid transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gs-recent:hover {
   background: var(--color-bg-secondary);
   border-left-color: var(--color-accent);
 }
@@ -2448,6 +2649,44 @@ html[data-page-top-curtain]::after {
   text-transform: uppercase;
   letter-spacing: 1px;
 }
+
+/* Table with history: Polaris's lookups (business rule 202(a)). The looked-up
+   columns wear a faint accent tint under a "Looked up by Polaris" band, so
+   they never read as what the device returned. */
+.et-lookup { background: color-mix(in srgb, var(--color-accent) 6%, transparent); }
+.et-band-row th.et-band {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+.et-band-polaris,
+.et-band-row th.et-band-polaris {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--color-accent);
+}
+.et-lookup-box {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+}
+.et-lookup-list {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.et-lookup-list dt { color: var(--color-text-secondary); }
+.et-lookup-list dd { margin: 0; }
 
 /* KPI cards */
 .kpi-grid {
@@ -2626,7 +2865,7 @@ html[data-page-top-curtain]::after {
   border-color: rgba(255,214,0,0.4);
   font-weight: 600;
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .btn-warning {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .btn-warning {
   background: rgba(245,127,23,0.12);
   color: var(--color-warning);
   border-color: rgba(245,127,23,0.35);
@@ -2688,6 +2927,11 @@ html[data-page-top-curtain]::after {
 .legend-collapsible.legend-collapsed > :not(.legend-toggle-open) { display: none !important; }
 .legend-collapsible:not(.legend-collapsed) > .legend-toggle-open { display: none !important; }
 .legend-collapsible > .legend-toggle-open { pointer-events: auto; box-shadow: var(--shadow-lift); }
+/* `beside` (legend-toggle.js): the button is the legend's sibling and never
+   hides; the collapsed legend is simply gone, the open one sits to its right. */
+.legend-collapsible.legend-beside.legend-collapsed { display: none !important; }
+.legend-toggle-beside { box-shadow: var(--shadow-lift); }
+.legend-toggle-beside.is-open { color: var(--color-accent); border-color: var(--color-accent); }
 /* On-map view tools (Device Map + Application Map): Full screen / Refresh /
    Export as one row of icon buttons in the map's top-right corner, lifted off
    the map the way the collapsed legend buttons are. */
@@ -2768,6 +3012,11 @@ html[data-page-top-curtain]::after {
 }
 .btn-glyph-download {
   --btn-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='7 10 12 15 17 10'/%3E%3Cline x1='12' y1='15' x2='12' y2='3'/%3E%3C/svg%3E");
+}
+/* Share (the asset / network / block slide-overs — public/js/share-link.js):
+   three nodes joined, the glyph the phone sheets draw too (#i-share). */
+.btn-glyph-share {
+  --btn-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Ccircle cx='6' cy='12' r='3'/%3E%3Ccircle cx='18' cy='19' r='3'/%3E%3Cline x1='8.59' y1='13.51' x2='15.42' y2='17.49'/%3E%3Cline x1='15.41' y1='6.51' x2='8.59' y2='10.49'/%3E%3C/svg%3E");
 }
 /* Export's twin for Import (Assets): the same tray, the arrow leaving it. */
 .btn-glyph-upload {
@@ -2885,6 +3134,14 @@ html[data-page-top-curtain]::after {
 /* A menu opened by the pointer holds focus itself (showRowMenu), so it draws
    no ring; an item reached by the keyboard takes the accent ring, not the
    browser's black default. */
+/* A menu opened ON a map canvas (showRowMenu opts.overMap — the topology
+   view's Topology canvas). Over a page the 30% glass covers the dark or tinted
+   ground of a card and reads as the menus everywhere else; over bright,
+   high-contrast OpenStreetMap tiles the same 30% let the tiles through as a
+   milky wash, so nightfall's menu read grey and half-legible. The panel
+   glass's 70% (--panel-glass-bg's mix) restores the look of every other menu
+   over a busy ground — same material, same blur, less of the street map. */
+.row-context-menu.is-over-map { background: var(--map-glass-bg); }
 .row-context-menu:focus { outline: none; }
 .row-context-menu button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 /* The row-name trigger: reads as the name, not as a control, until hovered.
@@ -3688,7 +3945,10 @@ html[data-page-top-curtain]:has(.folder-card)::after { display: none; }
    flex pair rather than the plain full-width buttons the base menu renders.
    `.sfl-menu` is the shared hook — saved filters and saved dashboards are the
    same list read two ways, and styling them apart is how they drift. */
-.sfl-menu { min-width: 280px; max-width: 380px; max-height: 60vh; overflow-y: auto; }
+/* 320px floor: a nested folder row carries indent + chevron + icon + count +
+   a Public badge + an owner label ("Role · …"), and at 280 the name was the
+   first thing squeezed out. */
+.sfl-menu { min-width: 320px; max-width: 400px; max-height: 60vh; overflow-y: auto; }
 .sfl-menu .sfl-row {
   display: flex;
   align-items: stretch;
@@ -3781,12 +4041,64 @@ html[data-page-top-curtain]:has(.folder-card)::after { display: none; }
   color: var(--color-text-secondary);
 }
 
-/* Variants for menus that live at the bottom or left edge of a container (the
-   asset slide-over footer's Export / SSH menus open upward): drop-up opens
-   above the button; anchor-left pins the menu to the button's left edge for
-   buttons sitting near a container's left edge. */
-.btn-dropdown-menu.drop-up { top: auto; bottom: calc(100% + 4px); }
-.btn-dropdown-menu.anchor-left { left: 0; right: auto; }
+/* The folder tree inside the named-preset menus (public/js/saved-tree.js,
+   business rule 140). A folder row is a toggle + a ⋯ button; children are
+   indented by an inline padding-left per depth. Drag feedback: the dragged row
+   dims, the folder or section heading it would land in takes a dashed accent
+   outline. */
+.sfl-menu .sft-folder { display: flex; align-items: stretch; }
+.sfl-menu .sft-folder[draggable="true"],
+.sfl-menu .sfl-row[draggable="true"] { cursor: grab; }
+.sfl-menu .sft-folder:hover { background: var(--color-hover-tint); }
+.sfl-menu .sft-folder button { background: none; }
+.sfl-menu .sft-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.sfl-menu .sft-chev { width: 12px; height: 12px; flex-shrink: 0; color: var(--color-text-tertiary); }
+.sfl-menu .sft-icon { width: 15px; height: 15px; flex-shrink: 0; color: var(--color-text-secondary); }
+.sfl-menu .sft-count { flex-shrink: 0; font-size: 0.7rem; font-weight: 400; color: var(--color-text-tertiary); }
+.sfl-menu .sft-more {
+  width: auto !important;
+  flex: 0 0 auto;
+  padding: 0.5rem 0.55rem !important;
+  color: var(--color-text-tertiary);
+  line-height: 0;
+}
+.sfl-menu .sft-more:hover { color: var(--color-accent); }
+.sfl-menu .sft-drop {
+  outline: 1px dashed var(--color-accent);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important;
+}
+.sfl-menu .sft-dragging { opacity: 0.45; }
+.sfl-menu .sft-rename { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0.3rem 0.85rem; }
+.sfl-menu .sft-rename input { flex: 1; min-width: 0; padding: 3px 6px; font-size: 0.84rem; }
+/* The Save modals' Folder picker. */
+.sft-picker-row { display: flex; gap: 8px; align-items: center; }
+.sft-picker-row + .sft-picker-row { margin-top: 6px; }
+.sft-picker-row select,
+.sft-picker-row input { flex: 1; min-width: 0; }
+/* Change owner + Make private to me: the owner picker grid and the warning. */
+.sfo-kind { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.sfo-kind .sfl-vis { margin: 0; }
+.sfo-warn {
+  display: flex;
+  gap: 10px;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  font-size: 0.82rem;
+  color: var(--color-text-primary);
+}
+.sfo-warn svg { flex-shrink: 0; color: var(--color-warning); margin-top: 1px; }
+.sfo-warn p { margin: 0 0 0.35rem; }
+.sfo-warn p:last-child { margin: 0; }
 
 /* ─── Searchable Select ───────────────────────────────────────────────────── */
 .search-select {
@@ -3899,9 +4211,6 @@ html[data-page-top-curtain]:has(.folder-card)::after { display: none; }
      per-theme "this floats above the page" value. */
   box-shadow: var(--shadow-md);
 }
-/* A table that stands as a page's own card (the Users page's Users, Roles and
-   Group Mappings) lifts like the sidebar and the Server Settings card. */
-.table-wrapper.lift-card { box-shadow: var(--shadow-lift); }
 /* A page-level table outside a folder card (the Users page's three) wears the
    folder card's FROSTED glass, not the bare wrapper's tint-only fill: the
    --panel-glass-blur saturate() is what warms the rail and the folder card, so
@@ -4884,7 +5193,7 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
   color: var(--color-text-secondary);
 }
 .merge-banner .btn { flex-shrink: 0; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .merge-banner { background: rgba(211,47,47,0.06); border-color: rgba(211,47,47,0.20); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .merge-banner { background: rgba(211,47,47,0.06); border-color: rgba(211,47,47,0.20); }
 
 /* ─── Badges ───────────────────────────────────────────────────────────────── */
 .badge {
@@ -5047,7 +5356,7 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
 .badge-assets-admin { background: rgba(0,188,212,0.12); color: #00bcd4; border: 1px solid rgba(0,188,212,0.25); }
 .badge-readonly { background: rgba(158,158,158,0.12); color: #9e9e9e; border: 1px solid rgba(158,158,158,0.25); }
 .badge-user      { background: rgba(0,200,83,0.18); color: var(--color-success); border: 1px solid rgba(0,200,83,0.40); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-user { background: rgba(46,125,50,0.14); border-color: rgba(46,125,50,0.40); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-user { background: rgba(46,125,50,0.14); border-color: rgba(46,125,50,0.40); }
 /* Generic outcome badges — status lines (backup / restore / schedule), "Asset
    Override", "Quiet now", monitored-via, API-token roles. Callers used these
    names for years with no rule behind them, so each one rendered as a bare
@@ -5078,7 +5387,7 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
   cursor: default;
   text-transform: uppercase;
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .vip-badge {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .vip-badge {
   background: rgba(156,39,176,0.10);
   color: #7b1fa2;
   border-color: rgba(156,39,176,0.30);
@@ -5163,7 +5472,18 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
    like Assets → Maintenance that need real column room but normal padding. */
 .modal.modal-large { max-width: min(94vw, 1200px); width: min(94vw, 1200px); }
 .modal.modal-xl { max-width: min(92vw, 1360px); width: min(92vw, 1360px); }
+/* The Automations wizard's 7-step stepper (Name … Summary) needs ~800px of
+   row; .modal-wide's 632px usable wrapped Summary onto a second line. Wide
+   enough for one row with label slack; narrower screens still wrap
+   (.stepper keeps flex-wrap). */
+.modal.modal-stepper { max-width: min(94vw, 880px); }
 .modal.modal-xl .modal-body { padding: 0; }
+/* A view-only dialog (openModal options.readOnly → _lockModalReadOnly): fields
+   are disabled by the script; every body button that would change something is
+   hidden here, so the dialog reads as the configuration rather than as a form
+   full of dead controls. `data-ro-keep` keeps the ones that only show things. */
+.modal.modal-readonly .modal-body button:not([data-ro-keep]),
+.modal.modal-readonly .modal-body .aw-grip { display: none !important; }
 
 /* PDF import split pane */
 .pdf-import-pane {
@@ -5326,6 +5646,58 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
 .settings-tab-panel.active {
   display: block;
 }
+
+/* Users › Settings › Device Registration (business rule 212(c)). */
+.dr-status { display: flex; align-items: center; gap: .5rem; font-size: .86rem; color: var(--color-text-secondary); margin-top: .75rem; }
+.dr-sec { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-tertiary); font-weight: 700; margin: 1rem 0 .45rem; }
+.dr-row { display: flex; align-items: center; gap: .5rem; font-size: .88rem; color: var(--color-text-primary); padding: .25rem 0; cursor: pointer; }
+.dr-row .dr-meta { margin-left: auto; font-size: .8rem; color: var(--color-text-tertiary); }
+.dr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; }
+.dr-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .45rem; }
+.dr-chip { display: inline-flex; align-items: center; gap: .35rem; }
+.dr-chip button { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 .1rem; font-size: 1rem; line-height: 1; }
+.dr-sum { font-size: .84rem; color: var(--color-text-secondary); margin: .9rem 0 0; padding-top: .75rem; border-top: 1px solid var(--color-border); }
+.dr-sum.dr-err { color: var(--color-danger); }
+.dr-count { font-size: .84rem; color: var(--color-text-secondary); margin-right: auto; }
+.dr-people-table { max-height: 50vh; overflow: auto; }
+.dr-people-table th.cb, .dr-people-table td.cb { width: 36px; text-align: center; }
+.dr-people-table tbody tr { cursor: pointer; }
+@media (max-width: 640px) { .dr-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Rule 212(d): Users › Settings › Browser Registration. */
+.dr-sw { display: flex; align-items: flex-start; gap: .75rem; padding: .35rem 0; }
+.dr-swt { font-size: .9rem; color: var(--color-text-primary); font-weight: 500; }
+.dr-num { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; row-gap: .25rem; }
+.dr-num input { width: 7rem; }
+.dr-lock { display: block; font-size: .76rem; line-height: 1.45; color: var(--color-text-tertiary); margin-top: .25rem; }
+.dr-lock svg { vertical-align: -1px; margin-right: .3rem; }
+.dr-lock code { font-size: .74rem; overflow-wrap: anywhere; }
+.dr-info { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: .6rem .85rem; margin: .9rem 0 .2rem; font-size: .84rem; color: var(--color-text-secondary); }
+.dr-auto { margin-left: 3.1rem; }
+.dr-auto fieldset { border: 0; margin: .2rem 0 0; padding: 0; }
+.dr-auto legend { font-size: .85rem; font-weight: 500; color: var(--color-text-primary); margin-bottom: .25rem; }
+.ic-net { display: flex; align-items: center; gap: .5rem; padding: .3rem .2rem; border-bottom: 1px solid var(--color-border-light); font-size: .86rem; color: var(--color-text-primary); }
+.ic-net .mono { min-width: 9.5rem; }
+.ic-net .ic-name { color: var(--color-text-secondary); flex: 1; }
+.ic-x { background: none; border: 0; color: var(--color-text-tertiary); cursor: pointer; font-size: 1.05rem; padding: 0 .3rem; margin-left: auto; }
+/* Custom: typed entries only, no typeahead. Discovered: the live count and list. */
+.dr-typed { margin-top: .6rem; }
+.dr-typed input { flex: 1; min-width: 0; box-sizing: border-box; }
+.dr-netcount { font-size: .84rem; color: var(--color-text-secondary); margin: .5rem 0 .3rem; }
+.dr-netlist { max-height: 14rem; overflow: auto; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); padding: 0 .5rem; }
+.dr-netlist .ic-net:last-child { border-bottom: 0; }
+.dr-selfapp { border: 0; margin: .4rem 0 0; padding: 0; }
+.dr-selfapp legend { padding: 0; }
+.tr-list { margin: .4rem 0 .9rem; padding: 0; list-style: none; font-size: .88rem; color: var(--color-text-primary); }
+.tr-list li { display: flex; gap: .5rem; align-items: flex-start; padding: .3rem 0; }
+.tr-ok { color: var(--color-success); }
+.tr-no { color: var(--color-danger); }
+.al-pick { display: flex; align-items: center; gap: .6rem; padding: .45rem .3rem; border-bottom: 1px solid var(--color-border-light); font-size: .87rem; color: var(--color-text-primary); cursor: pointer; }
+.al-pick .al-when { margin-left: auto; font-size: .8rem; color: var(--color-text-tertiary); }
+.al-pick-set { border: 0; margin: 0 0 .5rem; padding: 0; }
+/* An expired browser in a Browsers list: listed, greyed (rule 212(d)). */
+tr.pd-lapsed td { color: var(--color-text-tertiary); }
+tr.pd-lapsed .row-menu-trigger { color: var(--color-text-tertiary); }
+@media (max-width: 640px) { .dr-num { grid-template-columns: minmax(0, 1fr); } .dr-auto { margin-left: 0; } }
 
 /* ─── Full-screen blocking overlay ───────────────────────────────────────────
    Topmost layer in the z-index scheme: modal-overlay 1000 < slideover 1075 <
@@ -5824,6 +6196,9 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
  * ALL polling + notifications are paused, so no live probe state exists.
  * Solid border distinguishes it from the dashed dep-test simulation. */
 .badge-maintenance { background: rgba(149,117,205,0.18); color: #b39ddb; border: 1px solid rgba(149,117,205,0.40); }
+/* An escalation tier has sent for the alert (business rule 145) — the serious
+   orange the widget's ESCALATED pill (.widget-pill-orange) wears. */
+.badge-escalated { background: rgba(255,138,0,0.16); color: var(--color-sev-serious); border: 1px solid rgba(255,138,0,0.40); margin-left: 4px; }
 /* HA standby FortiGate (unmonitored by design — the cluster IP routes to the
  * active member; health rides the HA roster each discovery cycle). Teal so it
  * reads as a deliberate healthy state, distinct from grey Unmonitored and
@@ -5835,16 +6210,17 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
  * absence of a judgement, which is exactly what the state means, and it keeps
  * indigo from being confused with the lavender Maintenance fill at pill size. */
 .badge-monitor-passive { background: transparent; color: #9fa8da; border: 1px solid rgba(92,107,192,0.55); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitored       { background: rgba(46,125,50,0.10); border-color: rgba(46,125,50,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-unmonitored      { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitor-down     { background: rgba(211,47,47,0.10); color: #c62828; border-color: rgba(211,47,47,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitor-warning  { background: rgba(245,127,23,0.10); color: #f57f17; border-color: rgba(245,127,23,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitor-recovering { background: rgba(2,136,209,0.10); color: #0277bd; border-color: rgba(2,136,209,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitor-dep-down   { background: rgba(96,125,139,0.10); color: #455a64; border-color: rgba(96,125,139,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitor-dep-test   { background: rgba(123,31,162,0.10); color: #7b1fa2; border-color: rgba(123,31,162,0.45); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-maintenance        { background: rgba(103,58,183,0.10); color: #5e35b1; border-color: rgba(103,58,183,0.35); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitor-standby    { background: rgba(0,150,136,0.10); color: #00695c; border-color: rgba(0,150,136,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .badge-monitor-passive    { background: transparent; color: #3949ab; border-color: rgba(57,73,171,0.45); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitored       { background: rgba(46,125,50,0.10); border-color: rgba(46,125,50,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-unmonitored      { background: rgba(117,117,117,0.10); border-color: rgba(117,117,117,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitor-down     { background: rgba(211,47,47,0.10); color: #c62828; border-color: rgba(211,47,47,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitor-warning  { background: rgba(245,127,23,0.10); color: #f57f17; border-color: rgba(245,127,23,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitor-recovering { background: rgba(2,136,209,0.10); color: #0277bd; border-color: rgba(2,136,209,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitor-dep-down   { background: rgba(96,125,139,0.10); color: #455a64; border-color: rgba(96,125,139,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitor-dep-test   { background: rgba(123,31,162,0.10); color: #7b1fa2; border-color: rgba(123,31,162,0.45); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-maintenance        { background: rgba(103,58,183,0.10); color: #5e35b1; border-color: rgba(103,58,183,0.35); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-escalated          { background: rgba(255,138,0,0.12); color: #b45f00; border-color: rgba(255,138,0,0.45); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitor-standby    { background: rgba(0,150,136,0.10); color: #00695c; border-color: rgba(0,150,136,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .badge-monitor-passive    { background: transparent; color: #3949ab; border-color: rgba(57,73,171,0.45); }
 
 /* Event level badges */
 .badge-level-info    { background: color-mix(in srgb, var(--color-accent) 12%, transparent); color: var(--color-accent); border: 1px solid color-mix(in srgb, var(--color-accent) 25%, transparent); font-size: 0.7rem; letter-spacing: 0.5px; }
@@ -5911,6 +6287,10 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
 }
+/* The interface's own primary address (FortiOS names its secondaries) — a
+ * neutral pill beside the interface name, so it never reads as the accent
+ * "★ Primary" the asset is monitored on. Secondaries carry no pill. */
+:root .mac-tooltip-row .address-iface-role { padding: 0 5px; font-size: 0.62rem; margin-left: 4px; vertical-align: 1px; }
 .mac-tooltip-row .primary-address-set,
 .mac-tooltip-row .primary-ipv6-set { padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
 /* With IPv6 on for the install (business rule 128) the Address row is two
@@ -5973,6 +6353,23 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
   border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
 }
 .addr-conf-penalty { color: var(--color-warning); font-size: 0.72rem; }
+
+/* The network chip beside the score in the IPs hover: "VLAN n" (or the CIDR
+ * when the network has no VLAN); its title names the network in full.
+ * Neutral — it is a fact about the address, not a judgement of it. */
+.addr-net-chip {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.5;
+  margin-left: 6px;
+  white-space: nowrap;
+  cursor: default;
+  color: var(--color-text-secondary);
+  border: 1px solid color-mix(in srgb, var(--color-text-secondary) 35%, transparent);
+}
 
 /* ─── Dependency Tree block (asset details General tab) ──────────────────────
  * Compact vertical tree: parents above the current asset, children below. The
@@ -6144,13 +6541,13 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
   color: var(--color-text-secondary);
 }
 .dep-tree-test-banner strong { color: #ce93d8; margin-right: 4px; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .dep-tree-row-self { background: rgba(79,195,247,0.06); border-color: rgba(79,195,247,0.30); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .dep-tree-pip-down { color: #c62828; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .dep-tree-pip-dep  { color: #455a64; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .dep-tree-pip-dep-test { color: #7b1fa2; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .dep-tree-pip-passive  { color: #3949ab; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .dep-tree-test-banner { background: rgba(123,31,162,0.06); border-color: rgba(123,31,162,0.45); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .dep-tree-test-banner strong { color: #7b1fa2; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .dep-tree-row-self { background: rgba(79,195,247,0.06); border-color: rgba(79,195,247,0.30); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .dep-tree-pip-down { color: #c62828; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .dep-tree-pip-dep  { color: #455a64; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .dep-tree-pip-dep-test { color: #7b1fa2; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .dep-tree-pip-passive  { color: #3949ab; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .dep-tree-test-banner { background: rgba(123,31,162,0.06); border-color: rgba(123,31,162,0.45); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .dep-tree-test-banner strong { color: #7b1fa2; }
 
 /* ─── Charts / Dashboard-specific ──────────────────────────────────────────── */
 /* The plot surface every SVG chart in the asset slide-over is drawn onto
@@ -6169,19 +6566,6 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
   padding: 0.5rem;
   box-shadow: var(--shadow-card);
 }
-.overview-grid {
-  display: grid;
-  grid-template-columns: 1fr 1.8fr;
-  gap: 12px;
-  margin-bottom: 1.5rem;
-  align-items: start;
-}
-.overview-grid-2col {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  align-items: start;
-}
 .legend-item {
   display: flex;
   align-items: center;
@@ -6194,15 +6578,6 @@ select option { background: var(--color-bg-secondary); color: var(--color-text-p
   height: 8px;
   border-radius: 2px;
   flex-shrink: 0;
-}
-.stacked-bar {
-  display: flex;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-.stacked-bar-segment {
-  transition: flex 0.4s ease;
 }
 .block-util-item {
   padding: 12px 0;
@@ -6809,7 +7184,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   --hue-label-l-min: 0.78;
   --hue-label-l-max: 1;
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) {
   --hue-label-l-min: 0;
   --hue-label-l-max: 0.5;
 }
@@ -7257,7 +7632,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
    read paler than the card it heads (the Capacity Advisor, the network IP
    list). The darkest tone instead — the same direction nightfall's bg-primary
    already takes against its surface. Opaque, as the sticky header needs. */
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .ip-table thead th {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .ip-table thead th {
   background: var(--color-bg-secondary);
 }
 .ip-table tbody td {
@@ -7293,14 +7668,14 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
    purple, but a DHCP reservation is something Polaris can manage and these
    are not, so they must not be the same dot. */
 .ip-dot-device-config    { background: #9575cd; box-shadow: 0 0 4px rgba(149,117,205,0.5); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .ip-dot-dhcp-reservation { background: #9c27b0; box-shadow: 0 0 4px rgba(156,39,176,0.3); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .ip-dot-dhcp-lease       { background: #ef6c00; box-shadow: 0 0 4px rgba(239,108,0,0.3); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .ip-dot-conflict         { background: #d32f2f; box-shadow: 0 0 4px rgba(211,47,47,0.3); }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .ip-dot-device-config    { background: #5e35b1; box-shadow: 0 0 4px rgba(94,53,177,0.3); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .ip-dot-dhcp-reservation { background: #9c27b0; box-shadow: 0 0 4px rgba(156,39,176,0.3); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .ip-dot-dhcp-lease       { background: #ef6c00; box-shadow: 0 0 4px rgba(239,108,0,0.3); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .ip-dot-conflict         { background: #d32f2f; box-shadow: 0 0 4px rgba(211,47,47,0.3); }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .ip-dot-device-config    { background: #5e35b1; box-shadow: 0 0 4px rgba(94,53,177,0.3); }
 
 .conflict-label { cursor: help; color: #ef5350; font-weight: 600; }
 .conflict-icon { font-size: 0.85em; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .conflict-label { color: #d32f2f; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .conflict-label { color: #d32f2f; }
 
 /* A status cell carrying an EXPLANATORY tooltip rather than a warning — the
    help cursor without the red or the ⚠. "VIP / Reserved" describes a healthy
@@ -7324,7 +7699,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   text-underline-offset: 2px;
   background: rgba(79, 195, 247, 0.08);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .copy-on-click:hover {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .copy-on-click:hover {
   background: rgba(25, 118, 210, 0.08);
 }
 
@@ -7392,7 +7767,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   color: var(--color-text-primary);
   font-weight: 600;
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .mac-tooltip-latest {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .mac-tooltip-latest {
   background: rgba(2, 136, 209, 0.08);
 }
 .mac-tooltip-meta {
@@ -7465,32 +7840,33 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   background: rgba(79, 195, 247, 0.12);
   color: var(--color-accent);
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .copy-cell:hover {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .copy-cell:hover {
   background: rgba(2, 136, 209, 0.10);
 }
 .copy-cell-flash {
   background: rgba(79, 195, 247, 0.25) !important;
   color: var(--color-accent) !important;
 }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .copy-cell-flash {
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .copy-cell-flash {
   background: rgba(2, 136, 209, 0.18) !important;
 }
 
-.subnet-name-link,
-.asset-name-link {
-  color: var(--color-accent);
-  text-decoration: none;
-  cursor: pointer;
+/* A one-time device enrollment code (business rule 212(b)), shown once in
+   the Devices slide-over's Issue enrollment code dialog. Large and spaced so
+   it can be read aloud; user-select:all so one click selects the whole code. */
+.device-enroll-code {
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-align: center;
+  padding: 0.9rem;
+  margin: 0.25rem 0 0.75rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  user-select: all;
 }
-.subnet-name-link:hover,
-.asset-name-link:hover {
-  text-decoration: underline;
-}
-.subnet-name-link strong,
-.asset-name-link strong {
-  font-weight: 600;
-  color: inherit;
-}
+
 .slideover-pagination {
   display: flex;
   align-items: center;
@@ -7511,19 +7887,6 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
 ::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 4.5px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-text-tertiary); }
 
-/* ─── New Dashboard (2×2 card grid) ────────────────────────────────────── */
-.dashboard-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  align-items: start;
-}
-.dashboard-card {
-  min-height: 280px;
-  display: flex;
-  flex-direction: column;
-}
-.dashboard-card > *:last-child { flex: 1; min-height: 0; }
 #monitor-alerts, #recent-reservations, #block-util {
   overflow-y: auto;
   max-height: 520px;
@@ -7684,9 +8047,6 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
 
 /* ─── Responsive ───────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
-  .overview-grid { grid-template-columns: 1fr; }
-  .overview-grid-2col { grid-template-columns: 1fr; }
-  .dashboard-grid { grid-template-columns: 1fr; }
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 700px) {
@@ -7910,6 +8270,26 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   cursor: text;
   caret-color: currentColor;
 }
+/* A linked tab (the /dash wallboard: a published dashboard that follows its
+   publisher) — a link glyph before the name, in the tab's own text colour. */
+.dashboard-tab-link { display: inline-flex; align-items: center; opacity: 0.75; }
+
+/* Customizing a linked tab: a strip across the canvas saying why it has no
+   edit controls, with the Unlink verb. Spans every grid column. */
+.dashboard-linked-note {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 55%, transparent);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+.dashboard-linked-note strong { color: var(--color-text-primary); }
+.dashboard-linked-note button { flex-shrink: 0; }
 
 /* Column canvas. The dashboard is a 12-col grid of COLUMNS; each column is a
    grid item spanning its width and holding a vertical widget stack. Columns
@@ -7985,7 +8365,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
 .dashboard-column-remove:hover { color: var(--color-danger); background: var(--color-hover-tint); }
 
 /* Trailing "new column" drop target — only in edit mode. */
-/* ── Asset Custom MIB tab layout (the dashboard's column model, per
+/* ── Asset Manufacturer Profile tab layout (the dashboard's column model, per
    manufacturer profile). Same edit-mode language as the dashboard: accent
    dashed block outlines, green "something goes here" targets, a ⠿ grip. */
 .cmib-layout {
@@ -8641,6 +9021,12 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
    theme, give the tier ladder its OWN tokens (--color-tier-*) carrying both halves;
    do not reach for the semantic four. */
 .widget-pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.3px; box-shadow: var(--shadow-pill); }
+/* A header count pill that hides / shows its severity's rows (Active Alerts):
+   a <button> wearing the pill unchanged, dimmed and struck through while off. */
+button.widget-pill-toggle { border: 0; margin: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
+button.widget-pill-toggle:hover { filter: brightness(1.15); }
+button.widget-pill-toggle:focus-visible { outline: 2px solid var(--color-accent, currentColor); outline-offset: 1px; }
+.widget-pill-toggle.widget-pill-off { opacity: 0.45; text-decoration: line-through; box-shadow: none; }
 .widget-pill-ok    { background: rgba(76,175,80,0.18);  color: #81c784; }
 .widget-pill-watch { background: rgba(79,195,247,0.18); color: #4fc3f7; }
 .widget-pill-amber { background: rgba(255,193,7,0.18);  color: #ffd54f; }
@@ -8690,23 +9076,23 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
    `:root :is(…)` (0,3,0) and the `.recent-item-title .widget-pill-*` ink
    re-assertions; the ok / watch / neutral inks are plain theme rules, so
    they are re-stated one level deeper to win inside an alert title. ── */
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .widget-pill-ok { background: rgba(76,175,80,0.30); color: #1b5e20; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .widget-pill-watch { background: rgba(79,195,247,0.30); color: #01466f; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .widget-pill-neutral { background: rgba(148,163,184,0.30); color: #2b373d; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .recent-item-title .widget-pill-ok { color: #1b5e20; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .recent-item-title .widget-pill-watch { color: #01466f; }
-:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .recent-item-title .widget-pill-neutral { color: #2b373d; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .widget-pill-ok { background: rgba(76,175,80,0.30); color: #1b5e20; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .widget-pill-watch { background: rgba(79,195,247,0.30); color: #01466f; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .widget-pill-neutral { background: rgba(148,163,184,0.30); color: #2b373d; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .recent-item-title .widget-pill-ok { color: #1b5e20; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .recent-item-title .widget-pill-watch { color: #01466f; }
+:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .recent-item-title .widget-pill-neutral { color: #2b373d; }
 
-:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .widget-pill:is(.widget-pill-orange, .widget-pill-amber, .widget-pill-red) {
+:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .widget-pill:is(.widget-pill-orange, .widget-pill-amber, .widget-pill-red) {
   --hue-label-l-min: 0.78;
   --hue-label-l-max: 1;
   background: color-mix(in srgb, currentColor 18%, transparent);
   border-color: currentColor;
   box-shadow: none;
 }
-:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .widget-pill.widget-pill-orange { color: #ff8a00; }
-:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .widget-pill.widget-pill-red    { color: #ef5350; }
-:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"]) .widget-pill.widget-pill-amber  { color: #a67c00; --hue-label-l-min: 0; }
+:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .widget-pill.widget-pill-orange { color: #ff8a00; }
+:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .widget-pill.widget-pill-red    { color: #ef5350; }
+:root:is([data-theme="morning"],[data-theme="noon"],[data-theme="afternoon"],[data-theme="default-light"]) .widget-pill.widget-pill-amber  { color: #a67c00; --hue-label-l-min: 0; }
 
 /* ─── Site Map widget markers ─────────────────────────────────────────────
  * Lifted from map.css so the siteMap dashboard widget renders correctly on
@@ -8785,7 +9171,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
 @keyframes sitemap-pulse-ring { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(4); opacity: 0; } }
 .sitemap-pulse {
   width: 22px; height: 22px; border-radius: 50%;
-  background: #ff1744; animation: sitemap-pulse-ring 2s ease-out infinite; pointer-events: none;
+  background: #c62828; animation: sitemap-pulse-ring 2s ease-out infinite; pointer-events: none; /* POLARIS_HEALTH_COLORS.down, the pin it rings */
 }
 
 /* Home/reset-view control button under the Leaflet +/− zoom control. */
@@ -8819,7 +9205,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
    and draggable so overlapping labels can be pulled apart. The static tail is
    hidden here; a dashed leader line (.sitemap-leaders) connects it to its dot
    instead, so the connection holds even after the label is dragged aside. */
-.leaflet-tooltip.sitemap-tip-down { background: rgba(40,8,12,0.92); border-color: #ff1744; color: #ff6b85; pointer-events: auto; cursor: grab; }
+.leaflet-tooltip.sitemap-tip-down { background: rgba(40,8,12,0.92); border-color: #c62828; color: #ff6b85; pointer-events: auto; cursor: grab; }
 .leaflet-tooltip.sitemap-tip-down.dragging { cursor: grabbing; }
 .leaflet-tooltip.sitemap-tip-down.leaflet-tooltip-top::before { display: none; }
 /* Acknowledged outage: same label, faded (the dot drops its pulse ring). */
@@ -8834,6 +9220,254 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   height: auto !important;
   max-height: none !important;
   background: var(--color-bg-secondary); /* page surface; --color-bg doesn't exist */
+}
+/* ...and out of the Dashboard's folder card while it does. The scroll box's
+   edge-fade mask clips every descendant, position:fixed ones included, so the
+   "full screen" map stayed cut to the panel; the card's isolation kept its
+   4000 under the sidebar and the sticky header. Both come back on exit. */
+.folder-card:has(.sitemap-fullscreen) { isolation: auto; }
+.folder-card-scroll:has(.sitemap-fullscreen) { -webkit-mask-image: none; mask-image: none; }
+
+/* Edge hover tooltip on a topology graph — the Device Map page's modal
+   (map.js) and the Device Map widget's read-only topology. Single instance
+   appended to <body> so it doesn't clip against a modal or a widget card's
+   overflow and stays visible in fullscreen (above the widget's 4000). The
+   `reason` text uses \n separators from the backend, so `white-space:
+   pre-wrap` renders them. */
+#topology-edge-tooltip {
+  position: fixed;
+  display: none;
+  z-index: 9999;
+  max-width: 420px;
+  padding: 8px 10px;
+  background: var(--color-bg-elevated, #1c2029);
+  color: var(--color-text-primary, #eef0f4);
+  border: 1px solid var(--color-border, #303542);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+#topology-edge-tooltip.visible { display: block; }
+
+/* Device Map widget: one gate's read-only topology — the whole body when one
+   gate is picked, or over the map (above its controls' 1000) after a gate is
+   double-clicked. The graph pane paints the app surface, as the Device Map
+   page's topology modal does; the toolbar's buttons wear the map buttons. */
+/* Location-view chips — the Device Map page's switcher (.topology-floor-views,
+   map.css) and the Device Map widget's (.devmap-topo-views). Moved here from
+   map.css, which only the page loads. */
+/* The pill chip — today the location-view switcher's (.topology-floor-chip,
+   below); it was first the device-type show/hide chips', since removed. */
+.topology-type-chip {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  opacity: 0.85;
+  white-space: nowrap;
+  box-shadow: var(--topology-btn-shadow, var(--map-btn-shadow));
+}
+.topology-type-chip:hover { opacity: 1; border-color: var(--color-accent); }
+
+.topology-floor-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.topology-floor-row-depth-2 { padding-left: 12px; }
+.topology-floor-row-depth-3 { padding-left: 24px; }
+.topology-floor-chip.is-active {
+  opacity: 1;
+  font-weight: 600;
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+/* The topology legend — the Device Map page's graph and the Device Map
+   widget's read-only topology (moved here from map.css, which only the page
+   loads). Bottom-left of the graph, like every map legend; it collapses into its own
+   button there (legend-toggle.js) and is no longer dragged. Open, it wears
+   the graph's button cast, as the Device Map's status legend wears its
+   map's (.map-legend). */
+.topology-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 5;
+  width: 260px;
+  /* Shorter than the canvas, and the body scrolls: the key grew past a
+     laptop-height map once the ArcGIS layers joined it (2026-11-17). */
+  max-height: min(calc(100% - 24px), 440px);
+  display: flex;
+  flex-direction: column;
+  /* The same glass as the menus opened on the canvas (--map-glass-bg). */
+  background: var(--map-glass-bg);
+  -webkit-backdrop-filter: var(--panel-glass-blur);
+  backdrop-filter: var(--panel-glass-blur);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: var(--topology-btn-shadow, var(--map-btn-shadow));
+  font-size: 0.82rem;
+  color: var(--color-text-primary);
+  user-select: none;
+}
+.topology-legend[hidden] { display: none; }
+/* The topology's legend button stays in the corner and the panel opens to
+   its right (legend-toggle.js `beside`); a click on the button closes it. */
+.topology-legend-toggle {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 5;
+}
+.topology-legend.legend-beside { left: 56px; }
+.topology-legend-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  cursor: default;
+}
+.topology-legend-title { font-weight: 600; font-size: 0.85rem; }
+.topology-legend-body {
+  padding: 8px 10px 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.topology-legend-section {
+  margin-top: 6px;
+}
+.topology-legend-section:first-child { margin-top: 0; }
+.topology-legend-section-title {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-tertiary);
+  margin: 0 0 4px;
+}
+.topology-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.topology-legend-swatch {
+  flex: 0 0 28px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.topology-legend-label { flex: 1; }
+/* A device row's swatch: the type's icon on the "up" fill, one size for all. */
+.topology-legend-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.topology-legend-desc {
+  flex: 0 0 100%;
+  margin-left: 36px;
+  font-size: 0.74rem;
+  color: var(--color-text-tertiary);
+  padding-bottom: 2px;
+}
+/* overflow: hidden on both — Cytoscape sizes its inner div in whole pixels
+   from the container's clientWidth/Height, which can round UP past a
+   fractional-width widget body. That sub-pixel overflow put scrollbars on the
+   body (overflow: auto), which shrank the pane, which resized the graph,
+   which dropped the scrollbars — a loop that flickered and left the canvas
+   blank. Clipped here, the body never overflows. */
+.devmap-topo { position: absolute; inset: 0; z-index: 1001; overflow: hidden; background: var(--color-bg-secondary); }
+.devmap-topo-graph { position: absolute; inset: 0; overflow: hidden; }
+/* Narrower than the page's legend, a widget being small, and stopping short
+   of the top bar (the gate's name, Fit / Open / full screen) it would
+   otherwise grow over; its body scrolls instead. */
+.devmap-topo-legend { width: 230px; max-height: calc(100% - 56px); }
+/* Location chips, under the top bar (the gate's name / Fit / Open): the
+   Device Map page's switcher rows run on as ONE strip (a divider where the
+   page breaks a row) that never wraps — it scrolls sideways under the wheel
+   (deviceMap.js), its scrollbar hidden, and fades at an edge it continues
+   past (.is-overflow-l / -r, kept by the widget). The graph starts below
+   the band (placeGraph), so the strip takes pointer events itself. The
+   padding keeps the chips' shadow inside the clip. */
+.devmap-topo-views {
+  position: absolute; left: 4px; right: 4px; top: 42px; z-index: 1;
+  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+  padding: 2px 4px 8px;
+  overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none;
+}
+.devmap-topo-views::-webkit-scrollbar { display: none; }
+.devmap-topo-views[hidden] { display: none; }
+.devmap-topo-views .topology-floor-chip { flex: none; }
+.devmap-topo-views.is-overflow-r { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.devmap-topo-views.is-overflow-l { mask-image: linear-gradient(to right, transparent, #000 32px); }
+.devmap-topo-views.is-overflow-l.is-overflow-r {
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+.devmap-chip-sep {
+  flex: none; padding: 0 2px;
+  color: var(--color-text-tertiary); opacity: 0.8;
+  font-size: 15px; line-height: 1; user-select: none;
+}
+/* A location chip with its pin: the label, then a small map-pin toggle
+   (signed-in Dashboard, out of edit mode) or mark. Unpinned, the toggle is
+   faint until the chip is hovered; pinned, it wears the accent. */
+.devmap-chip { display: inline-flex; align-items: center; gap: 5px; }
+.devmap-chip-pin {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-right: -4px; padding: 0;
+  background: none; border: 0; border-radius: 50%;
+  color: inherit; opacity: 0.35; cursor: pointer;
+}
+.devmap-chip:hover .devmap-chip-pin { opacity: 0.75; }
+.devmap-chip-pin:hover { opacity: 1; background: var(--color-hover-tint); }
+.devmap-chip.is-pinned .devmap-chip-pin { opacity: 1; color: var(--color-accent); }
+.devmap-chip-pin-mark { cursor: default; }
+.devmap-chip-pin-mark:hover { background: none; }
+/* The rotation toggle in the topology's top bar: icon + "Rotate", lit while
+   it rotates (the bar's shared .active look). */
+.devmap-topo-bar .devmap-topo-rotate { display: inline-flex; align-items: center; gap: 4px; }
+.devmap-topo-bar .devmap-topo-rotate[hidden] { display: none; }
+.devmap-topo-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; }
+.devmap-topo-msg[hidden] { display: none; }
+.devmap-topo-bar {
+  position: absolute; left: 8px; right: 8px; top: 8px; z-index: 1;
+  display: flex; justify-content: space-between; gap: 8px; pointer-events: none;
+}
+.devmap-topo-bar > div { display: flex; align-items: center; gap: 4px; min-width: 0; pointer-events: auto; }
+/* The site's saved views (Layer 2 / Topology / Room), beside the gate's name. */
+.devmap-topo-viewsel {
+  width: auto; max-width: 180px; min-width: 0; margin: 0;
+  background: var(--color-bg-primary); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); padding: 2px 6px; height: auto;
+  font-size: 11px; font-weight: 600; color: var(--color-text-primary); font-family: inherit;
+  box-shadow: var(--map-btn-shadow); cursor: pointer;
+}
+.devmap-topo-viewsel[hidden] { display: none; }
+/* A Topology view's canvas in the pane: its zoom and Map | Satellite controls
+   start below the top bar (the gate's name and the view picker) they would sit under. */
+.devmap-topo-canvas .leaflet-top.leaflet-left { top: 34px; }
+.devmap-topo-title {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--color-bg-primary); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); padding: 3px 8px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.5px; color: var(--color-text-primary);
+  box-shadow: var(--map-btn-shadow);
 }
 
 /* Overlay controls (legend bottom-left, weather/theme top-right, radar clock). */
@@ -8859,6 +9493,7 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   --map-btn-shadow: 0 1px 2px rgba(0,0,0,.35), 0 0 1px rgba(0,0,0,.25);
 }
 .sitemap-wx button,
+.devmap-topo-bar button,
 .sitemap-theme-control button {
   background: var(--color-bg-primary);
   border: 1px solid var(--color-border);
@@ -8870,8 +9505,10 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 .sitemap-wx button:hover,
+.devmap-topo-bar button:hover,
 .sitemap-theme-control button:hover { background: var(--color-surface); color: var(--color-text-primary); }
-.sitemap-wx button.active {
+.sitemap-wx button.active,
+.devmap-topo-bar button.active {
   background: var(--color-surface);
   color: var(--color-text-primary);
   box-shadow: inset 0 1px 2px rgba(0,0,0,.18), var(--map-btn-shadow);
@@ -8923,7 +9560,8 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
      SEVENTH step overflows at any label length — and the sticky header's
      negative margins meant that overflow was invisibly cut off rather than
      scrollable. A no-op for the 4- and 6-step wizards; row-gap only applies
-     once there IS a second row. */
+     once there IS a second row. The 7-step Automations wizard opens with
+     openModal's `stepper` option (.modal-stepper, 880px) so it fits one row. */
   flex-wrap: wrap;
   row-gap: 0.5rem;
 }
@@ -9426,35 +10064,6 @@ label.tag-picker-chip.selected::before { content: "✓"; font-weight: 700; }
   line-height: 1;
 }
 .na-chip-save:hover { opacity: 1; }
-
-/* Assets → Settings → Sources: drag-to-reorder learned-location priority list.
-   Reuses .aw-grip + the .aw-drop-before/after edge cues + .sf-col-dragging. */
-.monset-src-list {
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.monset-src-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.5rem 0.65rem;
-  background: var(--color-bg-secondary);
-  border-bottom: 1px solid var(--color-border);
-}
-.monset-src-row:last-child { border-bottom: none; }
-.monset-src-row:hover { background: var(--color-bg-tertiary, var(--color-bg-secondary)); }
-.monset-src-rank {
-  flex: 0 0 1.4rem;
-  text-align: center;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-text-tertiary);
-  line-height: 1.35;
-}
-.monset-src-body { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
-.monset-src-label { font-size: 0.85rem; font-weight: 500; }
-.monset-src-desc { font-size: 0.75rem; margin: 0; }
 
 /* ─── Maintenance calendar (Assets → Maintenance → Calendar tab) ───────────────
    Month grid of every schedule's occurrences. Occurrence times are SERVER-local

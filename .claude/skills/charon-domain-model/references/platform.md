@@ -77,6 +77,7 @@ model Event {
 | `update.train` / `update.skip_backup` | updater channel / skip the pre-update backup | `src/services/updateService.ts` | `updateService.ts` |
 | `branding` | app name / subtitle / logo URL + placement flags | `src/services/brandingService.ts` | `public/js/app.js` sidebar (`GET /server-settings/branding`) |
 | `rebootConfig` | reboot-reason requirement (persist-only; no consumer yet) | `src/services/rebootSettingsService.ts` | Customization tab |
+| `ui.defaultTheme` | the theme an account that never chose one paints with (business rule 21): a theme preference, whose Default set may also say `variant: "auto"` (follow the device); absent = none | `src/services/userThemeService.ts → setServerDefaultTheme()` (`PUT /server-settings/default-theme`, `serverSettingsSystem` write) | `userThemeService → getServerDefaultTheme()` (`/auth/me` on every boot, 30 s in-process cache), the Customization tab's Default Theme card |
 | `proxyConfig` | nginx controls (TLS 1.3 only, HSTS, HTTP/3, metrics allow-list, managed mode) | `src/services/proxyConfigService.ts` | `src/services/nginxRenderer.ts`, `src/services/webServerService.ts` |
 | `trustedCertificates` | operator-uploaded trusted CA records (CA certs only, private keys refused) | `src/services/trustedCaService.ts` | `src/services/httpClient.ts` (outbound TLS verify) |
 | `loginAccessConfig` | `{ enabled, ipScope, allowedCidrs }` for the local credential paths (password, TOTP, forced change) | `src/services/webAccessSettingsService.ts` | `src/api/routes/auth.ts` |

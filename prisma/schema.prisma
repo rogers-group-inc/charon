@@ -183,6 +183,17 @@ model User {
   // with no browser resolves "auto" (userTimezoneService.resolveTimeZone).
   detectedTimezone String? @map("detected_timezone")
 
+  // The theme this account chose in the account menu's Themes dialog
+  // (business rule 21, polaris rule 216): { set: "default", variant:
+  // "dark"|"light" }, { set: "erdtree", hour: "morning"|"noon"|"nightfall" } or
+  // { set: "custom", base: "dark"|"light", colors: { five #rrggbb, optional
+  // text } }. On the USER, not per browser, so every browser the account signs
+  // in on paints the same theme. NULL = never chosen: the server default (the
+  // `ui.defaultTheme` setting) applies, and with none set the browser's own
+  // time-of-day theme does. Validation is normalizeThemePreference() in
+  // userThemeService.
+  themePreference Json? @map("theme_preference")
+
   passkeys UserPasskey[]
 
   createdAt DateTime @default(now())

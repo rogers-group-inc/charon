@@ -234,3 +234,16 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    the session cannot read. Signing in a device (`/agent-login`) is unaffected. Ported from
    Polaris rule 214. Leans on rule 10.
    → [narrative-19.md#rule-19](narrative-19.md#rule-19)
+21. **An account's theme is the account's, and the install picks the default** —
+   `User.themePreference` (JSONB, null = never chosen) holds one of three sets: Default
+   (`default-dark` / `default-light`, no band), Erdtree (`morning` / `noon` / `nightfall`, the
+   band) or Custom (a plain base whose five grounds and text colour are the account's own,
+   painted inline on `<html>`; text automatic by contrast with the panels unless chosen, a
+   pick under 4.5:1 warned, never refused). Resolution is own choice → the `ui.defaultTheme`
+   Setting (`serverSettingsSystem` write; may also follow the device) → none, and `/auth/me`
+   carries it. `userThemeService → normalizeThemePreference()` is the one validator; a stored
+   value that no longer parses reads as null. The Themes dialog previews live; every way out
+   but Save puts back what was showing, and only Save writes `PUT /me/theme`. An Erdtree band
+   step is saved unaudited; every other change writes an Event. A bare saved `charon-theme`
+   never names a plain id. Leans on rule 7.
+   → [narrative-21.md#rule-21](narrative-21.md#rule-21)

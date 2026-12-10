@@ -22,24 +22,11 @@
   // paint. The view-transition type names stay "polaris-theme*" because the
   // copied stylesheet keys on them.
   //
-  // Three SELECTABLE themes in two families: `nightfall` is dark, `morning`/
-  // `noon` share the daylight overrides. Listed in day order, which is the
-  // order the band steps through them. The retired `dark`/`light` ids fall
-  // through to DEFAULT_THEME.
-  //
-  // Adding a theme = one entry here, one position in THEME_BAND_POS, one token
-  // block in styles.css (i.e. in polaris first), one id in theme-init.js's KNOWN.
-  var THEMES = [
-    { id: "morning",   label: "Morning",   family: "light" },
-    { id: "noon",      label: "Noon",      family: "light" },
-    { id: "nightfall", label: "Nightfall", family: "dark" },
-  ];
-  // Transit palettes: real token blocks nothing can select. advanceTheme()
-  // fades THROUGH each one on the way, so noon → nightfall crosses the golden
-  // hour. Never persisted.
-  var TRANSIT_THEMES = [
-    { id: "afternoon", label: "Afternoon", family: "light", transit: true },
-  ];
+  // The catalogue (THEMES, TRANSIT_THEMES, PLAIN_THEMES, DEFAULT_THEME,
+  // THEME_STORAGE_KEY, _themeExists, _getTheme, isLightTheme) and the
+  // account's theme (business rule 21: applyThemePref, adoptAccountTheme, the
+  // banner label) are globals of theme-core.js, loaded just before this file.
+  // What stays here is the band's engine.
   // Where each palette sits along the strip art, as a fraction of its width
   // (a 24-hour clock unrolled: sun face = noon, moon face = nightfall). Each
   // palette was sampled from its own position, so these must match polaris.
@@ -48,40 +35,16 @@
   // Intrinsic size, written onto each <img> so the band can be measured and
   // seated in the first paint, before the image decodes.
   var THEME_BAND_ART_W = 1676, THEME_BAND_ART_H = 64;
-  var THEME_STORAGE_KEY = "charon-theme";
-  var DEFAULT_THEME = "nightfall";
 
-  // SELECTABLE ids only — a saved "afternoon" is rejected like a retired "dark".
-  function themeExists(id) {
-    for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return true;
-    return false;
-  }
-  // The record for `id` (selectable or transit), or DEFAULT_THEME's.
-  function getThemeRec(id) {
-    for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return THEMES[i];
-    for (var j = 0; j < TRANSIT_THEMES.length; j++) if (TRANSIT_THEMES[j].id === id) return TRANSIT_THEMES[j];
-    for (var k = 0; k < THEMES.length; k++) if (THEMES[k].id === DEFAULT_THEME) return THEMES[k];
-    return THEMES[0];
-  }
-  function currentThemeId() {
-    return document.documentElement.getAttribute("data-theme") || DEFAULT_THEME;
-  }
-  // True for the daylight family. Use this, never an id compare, anywhere a
-  // surface picks an image or a chart palette by brightness.
-  function isLightTheme(id) {
-    return getThemeRec(id || currentThemeId()).family === "light";
-  }
+  var getThemeRec = _getTheme;
+  var currentThemeId = _getCurrentTheme;
 
-  // theme-init.js already applied a theme; re-resolve here only to catch a
-  // page that skipped it.
-  if (!themeExists(document.documentElement.getAttribute("data-theme"))) {
-    var savedTheme = null;
-    try { savedTheme = localStorage.getItem(THEME_STORAGE_KEY); } catch (e) {}
-    if (!themeExists(savedTheme)) savedTheme = null;
-    var osLight = false;
-    try { osLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches; } catch (e) {}
-    document.documentElement.setAttribute("data-theme", savedTheme || (osLight ? "morning" : DEFAULT_THEME));
-  }
+  // The account's theme as this browser remembered it (business rule 21), or —
+  // with none — the saved hour of the time-of-day set, or the OS's.
+  // theme-init.js already did this in <head>; repeating it here keeps a page
+  // that skipped it correct. /auth/me (init) then adopts the account's own
+  // answer.
+  applyRememberedThemePref();
 
   // Page layout (polaris): how wide the shell may grow. Two capped columns
   // centred in the window — the sidebar, tables and slide-overs follow the
@@ -254,7 +217,13 @@
 
   // Applies a theme. `phase` positions it within a multi-leg turn: "solo",
   // "in", "mid", "out" (the data-theme-fading block in styles.css).
-  function setTheme(theme, phase) {
+  // `fromPref` marks a change made by theme-core.js → applyThemePref (a
+  // Themes-dialog preview, or adopting the account's theme): it is not a band
+  // click, so applyTheme neither remembers the id nor saves an hour —
+  // applyThemePref does its own remembering. A flag rather than polaris's
+  // _themePreviewing alone, because a view transition runs applyTheme LATER,
+  // after applyThemePref has returned and cleared that flag.
+  function setTheme(theme, phase, fromPref) {
     var t = getThemeRec(theme);
     var prevId = currentThemeId();
     var change = t.id !== prevId;
@@ -263,24 +232,29 @@
     if (change) { beginThemeFade(phase, legMs, viaVT); markGlowTurn(prevId, t.id); }
     if (viaVT) {
       document.startViewTransition({
-        update: function () { applyTheme(t, prevId); },
+        update: function () { applyTheme(t, prevId, fromPref); },
         types: ["polaris-theme", "polaris-theme-" + (phase || "solo"),
                 legMs > THEME_FADE_MS ? "polaris-theme-slow" : "polaris-theme-std"],
       });
     } else {
-      applyTheme(t, prevId);
+      applyTheme(t, prevId, fromPref);
     }
   }
 
   // The DOM half of setTheme, split out so a view transition can run it as its
   // update callback.
   var applyingTheme = false;
-  function applyTheme(t, prevId) {
+  function applyTheme(t, prevId, fromPref) {
     applyingTheme = true;
     document.documentElement.setAttribute("data-theme", t.id);
     applyingTheme = false;
-    // Waypoints are never saved: a reload mid-turn must land on a real theme.
-    if (!t.transit) { try { localStorage.setItem(THEME_STORAGE_KEY, t.id); } catch (e) {} }
+    if (!fromPref) {
+      // Waypoints are never saved: a reload mid-turn must land on a real theme.
+      if (!t.transit) { try { localStorage.setItem(THEME_STORAGE_KEY, t.id); } catch (e) {} }
+      // A band step on the time-of-day set is the account's choice of hour
+      // (rule 21): theme-core.js remembers it and saves it to the account.
+      _noteThemeBandStep(t);
+    }
     // The band is TRANSFORMED, never rebuilt — re-rendering would snap it.
     advanceThemeBands(t.id, prevId);
     // The aria-label is the ONLY place the theme is named; keep it current.
@@ -297,10 +271,13 @@
   try {
     new MutationObserver(function () {
       if (applyingTheme || themeChainTimer || document.documentElement.hasAttribute("data-theme-fading")) return;
+      // A plain id (theme-init.js following the device for a "follow the
+      // device" default) has no band position, but colours still moved.
       var pos = THEME_BAND_POS[currentThemeId()];
-      if (pos === undefined) return;
-      bandPos = pos;
-      paintThemeBands(false);
+      if (pos !== undefined) {
+        bandPos = pos;
+        paintThemeBands(false);
+      }
       var t = getThemeRec(currentThemeId());
       document.dispatchEvent(new CustomEvent("themechange", { detail: { theme: t.id, family: t.family } }));
     }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -358,15 +335,69 @@
     });
   }
 
+  // The engine as theme-core.js → applyThemePref drives it (business rule 21):
+  // a preference's id, crossfaded like a band step but never saved as one.
+  window.__charonThemeEngine = { set: function (id) { setTheme(id, "solo", true); } };
+
+  // ─── The sidebar's theme banner (business rule 21) ─────────────────────────
+  //
+  // On the time-of-day (Erdtree) set the bottom of the sidebar is the band, as
+  // it always was: a click steps the hour. On Default or Custom it is the
+  // theme's NAME — "Dark Theme", "Light Theme", "Custom Theme" — and a click
+  // opens the Themes dialog. The slot redraws itself when the set changes
+  // (`themesetchange`), so adopting /auth/me's answer or saving the dialog
+  // never needs a renderNav.
+  //
   // The band: no caption and no marker — the art under the centre is the
   // answer, which is why the aria-label is the only place the theme is named.
   // The art is repeated THREE times on purpose (see paintThemeBands). The track
   // carries no position here; seatThemeBands() places it after insertion.
-  function themeBandHtml() {
+  function themeBannerHtml() {
+    var label = themeBannerLabel(readThemePref());
+    if (label) {
+      return '<button type="button" class="theme-banner" aria-label="' + escapeHtml(label) + '. Open Themes.">' + escapeHtml(label) + "</button>";
+    }
     var img = '<img src="' + THEME_BAND_ART + '" width="' + THEME_BAND_ART_W + '" height="' + THEME_BAND_ART_H + '" decoding="sync" alt="" draggable="false">';
     return '<button type="button" id="btn-theme-band" class="theme-band" aria-label="Time of day: ' +
       escapeHtml(getThemeRec(currentThemeId()).label) + '. Move through the day.">' +
       '<span class="theme-band-window"><span class="theme-band-track" id="theme-band-track">' + img + img + img + "</span></span></button>";
+  }
+
+  document.addEventListener("themesetchange", function (ev) {
+    var slot = document.getElementById("theme-banner-slot");
+    if (!slot) return;
+    // Within the time-of-day set the band travels on its own; rebuilding it
+    // would snap it to the new hour instead.
+    var bandShowing = !!slot.querySelector(".theme-band");
+    var wantBand = !themeBannerLabel(readThemePref());
+    if (bandShowing && wantBand && ev.detail && ev.detail.prevSet === "erdtree") return;
+    slot.innerHTML = themeBannerHtml();
+    if (wantBand) { bandPos = null; seatThemeBands(); }
+  });
+
+  // The Themes dialog lives in its own file, fetched on first use — the
+  // account menu and the banner are on every page, the dialog is opened rarely.
+  var themePickerLoading = null;
+  function openThemesDialog() {
+    var go = function () { if (window.CharonThemePicker) window.CharonThemePicker.open(); };
+    if (window.CharonThemePicker) return go();
+    if (!themePickerLoading) {
+      themePickerLoading = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = "/js/theme-picker.js";
+        s.onload = resolve;
+        s.onerror = function () { themePickerLoading = null; reject(new Error("load failed")); };
+        document.head.appendChild(s);
+      });
+    }
+    themePickerLoading.then(go, function () { toast("Couldn't open Themes", "error"); });
+  }
+
+  if (!document.documentElement.hasAttribute("data-theme-banner-wired")) {
+    document.documentElement.setAttribute("data-theme-banner-wired", "");
+    document.addEventListener("click", function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest(".theme-banner")) openThemesDialog();
+    });
   }
 
   function escapeHtml(s) {
@@ -456,18 +487,29 @@
   }
 
   // ─── Account menu (polaris openUserMenu) ────────────────────────────────────
-  // Display preferences first (timezone, layout), then My Account, then
-  // Logout. Deliberately shorter than polaris's: password, two-factor and
+  // Display preferences first (timezone, layout, themes), then My Account,
+  // then Logout. Deliberately shorter than polaris's: password, two-factor and
   // passkey setup live on My Account only.
   function openUserMenu(anchor) {
     if (typeof showRowMenu !== "function") { location.href = "/account.html"; return; }
     showRowMenu(anchor, [
       timezoneMenuItem(),
       layoutMenuItem(anchor),
+      // Business rule 21: every signed-in user, every auth provider.
+      themesMenuItem(),
       { label: "My account", icon: ICONS.users, onSelect: function () { location.href = "/account.html"; } },
       { separator: true },
       { label: "Logout", icon: ICONS.logout, danger: true, onSelect: function () { logout(); } },
     ], { label: "Account menu", align: "end" });
+  }
+
+  // The Themes row (business rule 21): labelled with the set in force. No
+  // permission gate, like the route behind it (/me/theme).
+  function themesMenuItem() {
+    var set = themeSetOf(readThemePref());
+    var word = set === "custom" ? "Custom" : set === "erdtree" ? "Erdtree"
+      : (isLightTheme() ? "Light" : "Dark");
+    return { label: "Themes: " + word, icon: ICONS.palette, onSelect: function () { openThemesDialog(); } };
   }
 
   // The layout row. No permission gate and no async state: a display
@@ -623,6 +665,7 @@
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    palette: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 100 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0021 9.8C21 5.9 17 3 12 3z"/><circle class="ac" cx="7.5" cy="11.5" r="1.5"/><circle cx="10.5" cy="7.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/></svg>',
   };
 
   // href, label, icon, permKey — a key, or an array of keys any one of which
@@ -710,9 +753,10 @@
         (showSettings
           ? '<div style="padding:0.5rem 0.5rem 0;border-top:1px solid var(--color-border-light)"><a href="/server-settings.html" class="sidebar-bottom-link' + (current === "/server-settings.html" ? " active" : "") + '">' + ICONS.settings + "<span>Server Settings</span></a></div>"
           : "") +
-        // The theme band; the padding/border pair depends on whether the
-        // Server Settings block above rendered (polaris renderNav).
-        '<div style="padding:' + (showSettings ? "0.25rem" : "0.5rem") + " 0.5rem 0.25rem;" + (showSettings ? "" : "border-top:1px solid var(--color-border-light);") + '">' + themeBandHtml() + "</div>" +
+        // The theme band, or the banner naming a Default / Custom theme; the
+        // padding/border pair depends on whether the Server Settings block
+        // above rendered (polaris renderNav).
+        '<div id="theme-banner-slot" style="padding:' + (showSettings ? "0.25rem" : "0.5rem") + " 0.5rem 0.25rem;" + (showSettings ? "" : "border-top:1px solid var(--color-border-light);") + '">' + themeBannerHtml() + "</div>" +
         // Logout lives on the user badge's account menu (polaris), not here.
         '<div id="sidebar-version" style="padding:0 0.75rem 0.75rem;text-align:center;font-size:0.7rem;color:var(--color-text-tertiary);letter-spacing:0.02em"></div>' +
       "</div>";
@@ -802,6 +846,10 @@
         // where there is no browser to ask. Best-effort; never blocks boot.
         if (typeof setDisplayTimeZone === "function") setDisplayTimeZone(user.timezone);
         reportDetectedTimezone();
+        // Business rule 21: paint the account's theme if this browser was
+        // showing something else (changed in another browser, or a server
+        // default set since). renderNav below draws the matching banner.
+        if ("theme" in user) adoptAccountTheme(user.theme);
         renderNav();
         renderUserBadge();
         if (!idleTimer) armIdleTimer();
@@ -839,10 +887,12 @@
     setBranding: setBranding,
     isLightTheme: isLightTheme,
     advanceTheme: advanceTheme,
+    openThemesDialog: openThemesDialog,
   };
   // Polaris's global names, for code ported from it.
   window.isLightTheme = isLightTheme;
   window.advanceTheme = advanceTheme;
+  window.openThemesDialog = openThemesDialog;
 
   // ─── Build the rail before first paint ──────────────────────────────────────
   // app.js loads at the end of <body>, so #sidebar is already in the DOM. Each

@@ -19,6 +19,7 @@ Order inside `router.ts` matters:
 | 4a | `/ha/enroll` | `src/api/routes/settings/ha.ts` (`haEnrollRouter`) | public (single-use HA enrollment token; `haEnrollLimiter`; CSRF-exempt at exactly this path) |
 | — | (all below) | — | `requireAuth` |
 | 4b | `/me/timezone` | `src/api/routes/userTimezone.ts` | none beyond `requireAuth` (the caller's own display zone) |
+| 4c | `/me/theme` | `src/api/routes/userTheme.ts` | none beyond `requireAuth` (the caller's own theme; business rule 21) |
 | 5 | `/endpoints` | `src/api/routes/endpoints.ts` | `endpoints` read |
 | 6 | `/integrations` | `src/api/routes/integrations.ts` | `integrations` read |
 | 7 | `/directory` | `src/api/routes/directory.ts` | `directory` read |

@@ -43,6 +43,7 @@ import settingsAgentUserBindingRouter from "./routes/settings/agentUserBinding.j
 import agentLoginRouter from "./routes/agentLogin.js";
 import serviceObjectsRouter from "./routes/serviceObjects.js";
 import userTimezoneRouter from "./routes/userTimezone.js";
+import userThemeRouter from "./routes/userTheme.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
 import { revalidateSessionUser } from "./middleware/sessionRevalidate.js";
@@ -84,6 +85,8 @@ router.use("/ha/enroll", haEnrollRouter);
 router.use(requireAuth);
 // The caller's own display timezone — no function-key gate (see the route file).
 router.use("/me/timezone", userTimezoneRouter);
+// The caller's own theme (business rule 21) — no function-key gate, like /me/timezone.
+router.use("/me/theme", userThemeRouter);
 router.use("/endpoints", requirePermission("endpoints", "read"), endpointsRouter);
 router.use("/agent-deployments", requirePermission("endpoints", "read"), agentDeployRouter);
 router.use("/integrations", requirePermission("integrations", "read"), integrationsRouter);

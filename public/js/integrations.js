@@ -691,15 +691,26 @@
     }
   }
 
+  // Both directions open the mode-change dialog: it carries "Email
+  // notifications" (business rule 23; locked on while the install's policy
+  // requires an email).
   async function setEnforcement(intg, mode) {
-    if (mode === "enforce") {
-      var ok = await showConfirm('Enable LIVE Fortinet enforcement for "' + intg.name + '"?\n\n' +
-        "Charon will begin writing charon-* address objects, address groups and policies to the firewall. " +
-        "A human must have reviewed the intended (dry-run) changes in Sync State first.", "Enable enforcement");
-      if (!ok) return;
-    }
+    var choice = await window.CharonOperationNotify.confirmModeChange(mode === "enforce"
+      ? {
+          title: "Enable enforcement",
+          message: 'Enable LIVE Fortinet enforcement for "' + intg.name + '"?\n\n' +
+            "Charon will begin writing charon-* address objects, address groups and policies to the firewall. " +
+            "A human must have reviewed the intended (dry-run) changes in Sync State first.",
+          confirmLabel: "Enable enforcement", danger: true,
+        }
+      : {
+          title: "Switch to dry-run",
+          message: 'Switch "' + intg.name + '" to dry-run?\n\nCharon stops writing to this firewall and logs what it would change instead.',
+          confirmLabel: "Switch to dry-run",
+        });
+    if (!choice) return;
     try {
-      await window.api.patch("/integrations/" + encodeURIComponent(intg.id) + "/enforcement", { mode: mode });
+      await window.api.patch("/integrations/" + encodeURIComponent(intg.id) + "/enforcement", { mode: mode, notify: choice.notify });
       toast(mode === "enforce" ? "Enforcement is LIVE for \"" + intg.name + "\"" : "\"" + intg.name + "\" switched to dry-run", mode === "enforce" ? "error" : "success");
       loadIntegrations();
     } catch (err) {

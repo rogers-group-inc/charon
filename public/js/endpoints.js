@@ -51,6 +51,11 @@
       canEnforce = window.Charon.can("enforcement", "fullwrite");
       canSeeEnforcement = window.Charon.can("enforcement", "read");
       if (canSeeEnforcement) document.getElementById("allowBtn").style.display = "";
+      if (canSeeEnforcement) {
+        var notifyBtn = document.getElementById("enfNotifyBtn");
+        notifyBtn.style.display = "";
+        notifyBtn.addEventListener("click", function () { window.CharonOperationNotify.openPolicyModal(); });
+      }
       wireAllowModal();
       if (!canInvite) document.getElementById("inviteBtn").style.display = "none";
       if (canDeploy) document.getElementById("deployBtn").style.display = "";
@@ -110,12 +115,19 @@
         "Its agent will apply the segmentation policies that target it: services named in an allow policy become reachable only from the allowed tags. " +
         "Traffic from your always-allow networks is never blocked. The agent only restricts, in its own firewall table, and rolls back if it loses contact with Charon."
       : 'Turn host firewall enforcement off for "' + name + '"?\n\nIts agent removes its rules and goes back to monitoring.';
-    if (!confirm(msg)) return;
-    window.api.patch("/endpoints/" + e.id + "/host-enforcement", { mode: on ? "enforce" : "monitor" })
-      .then(function () {
-        window.Charon.toast(on ? "Enforcement turned on for " + name : "Enforcement turned off for " + name);
-        loadEndpoints();
-      }).catch(err);
+    // The dialog carries "Email notifications" (business rule 23; locked on
+    // while the install's policy requires an email).
+    window.CharonOperationNotify.confirmModeChange({
+      title: on ? "Turn host firewall enforcement on" : "Turn host firewall enforcement off",
+      message: msg, confirmLabel: on ? "Turn enforcement on" : "Turn enforcement off", danger: on,
+    }).then(function (choice) {
+      if (!choice) return;
+      return window.api.patch("/endpoints/" + e.id + "/host-enforcement", { mode: on ? "enforce" : "monitor", notify: choice.notify })
+        .then(function () {
+          window.Charon.toast(on ? "Enforcement turned on for " + name : "Enforcement turned off for " + name);
+          loadEndpoints();
+        });
+    }).catch(err);
   }
 
   function enforcementCell(e) {

@@ -22,12 +22,19 @@ path as the documented next step. **Expert crypto review required before product
   envelopes.
 - `src/services/haEnrollmentService.ts` (HA enrollment token + poll handle, SHA-384 only;
   rule 9).
+- `src/services/notificationChannelService.ts` (NotificationChannel.config secret fields —
+  SMTP / OAuth M365 secrets, webhook URLs, Pushbullet token, the VAPID private key) and
+  `src/utils/actionHeaderMask.ts → sealActionHeaders()` (api_call `headers` on
+  NotificationRule / AlertGroup actions and NotificationDelivery.meta) — envelopes, masked on
+  read, restored on echo only for an unchanged destination (business rule 22g).
 
 **Readers:**
 - `src/utils/crypto.ts → decryptSecret()`, `timingSafeHexEqual()`;
   `integrationConfig → decryptConfig()` / `readConfigMasked()`;
   `credentialService → openSecrets()` (server-side probes only — never returned);
   `haService → revealReplicationPassword()` (only into an approved node bundle);
+  `notificationChannelService → openChannelConfig()` and `actionHeaderMask →
+  openActionHeaders()` (only in the delivery drain, at send);
   `src/services/httpClient.ts` trusts the operator-uploaded CAs (`trustedCaService`) on top of
   the system roots for outbound verify.
 

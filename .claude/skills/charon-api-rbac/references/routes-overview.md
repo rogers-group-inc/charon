@@ -39,6 +39,13 @@ Order inside `router.ts` matters:
 | 14 | `/users` | `src/api/routes/users.ts` | `users` read (mutations add write) |
 | 15 | `/roles` | `src/api/routes/roles.ts` | none at the mount — per route `roles` read / write |
 | 16 | `/group-mappings` | `src/api/routes/groupMappings.ts` | `users` fullwrite |
+| 17 | `/me/notification-preference` | `src/api/routes/notificationPreference.ts` | none at the mount — per route `alerts` read; the caller's own row only (rule 22f) |
+| 18 | `/automations/groups` | `src/api/routes/alertGroups.ts` | per route `automationManagement` read / write — mounted ABOVE `/automations` so the literal path is never taken for an `:id` |
+| 19 | `/automations` | `src/api/routes/notificationRules.ts` | per route `automationManagement` read / write |
+| 20 | `/delivery-channels` | `src/api/routes/notificationChannels.ts` | per route `automationManagement` read / write |
+| 21 | `/alerts` | `src/api/routes/notifications.ts` | per route `alerts` read / write; clear `alertClear` write |
+| 22 | `/push-subscriptions` | `src/api/routes/pushSubscriptions.ts` | per route `alerts` read; the caller's own subscriptions |
+| 23 | `/conflicts` | `src/api/routes/conflicts.ts` | `events` read at the mount; retry adds `enforcement` write (rule 22h) |
 
 The telemetry WebSocket handler lives in `src/api/routes/agentsWs.ts` (bearer in
 `Sec-WebSocket-Protocol`).

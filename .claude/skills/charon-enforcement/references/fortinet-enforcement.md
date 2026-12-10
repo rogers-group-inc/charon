@@ -29,3 +29,24 @@ The two integrations are paired surfaces talking to the same FortiOS fleet over 
 transports. A feature added to one path is evaluated for the other in the same change; skip
 parity only when the feature is structurally FMG-only (ADOM scoping, policy-package install,
 FMG-proxy concurrency).
+
+## Events the automation engine reads (business rule 22)
+
+Automations (the notification engine) trigger on Events, so enforcement and endpoint Events
+are part of its contract — renaming or dropping one breaks `CHANGE_TYPE_ACTIONS`
+(`src/services/notificationTypes/triggers.ts`):
+
+- `enforcement.error` carries `details.endpointId` (`fortinetEnforcementService`), so an error
+  on an endpoint's address object is attributed to that endpoint.
+- `endpoint.posture.changed` — logged by `postureService` when an evaluation moves
+  `postureState`.
+- `endpoint.hostname_changed` — after it, `agentHeartbeatService` renames the endpoint's live
+  alerts (`alertRenameService → followAssetRename()`).
+- `conflict.retry` — an operator re-queued a drifted / failed enforcement object from the
+  Events page conflicts (`conflictService → retryEnforcementConflict()`; never leaves dry-run).
+- `notification.*` (triggered, acknowledged, cleared, auto_cleared, escalated, email_sent, …),
+  `notification_rule.*`, `alert_group.*`, `notification_channel.*` — the engine's own audit;
+  `notification.email_sent` never feeds an automation (rule 22d).
+
+The Events page conflicts view reads `EnforcementState` (`status` drift / error) live; nothing
+is stored about a conflict.

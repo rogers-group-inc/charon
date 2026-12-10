@@ -28,7 +28,10 @@
   high blast radius — Full Read-Write only), directory, credentials, events, apiTokens, users,
   roles, **authentication** (sign-in configuration: providers, passkeys, password policy,
   session timeout, Local Login Access, the agent sign-in mode), serverSettingsSystem,
-  serverSettingsData. Sixteen keys.
+  serverSettingsData, and the automation keys ported from Polaris (business rule 22):
+  **automationManagement** (automations, alert groups, delivery channels — write = create /
+  edit / delete), **alerts** (view alerts; write = acknowledge any alert — Polaris's tag
+  write-scope is not carried) and **alertClear** (write = clear / dismiss). Nineteen keys.
 - Levels `none < read < write < fullwrite` (`ACCESS_LEVELS`). `normalizePermissions()` drops
   unknown keys and bad values and defaults every key to `none`.
 - **Session snapshot**: the session carries a denormalized `SessionRoleSnapshot` (id, name,

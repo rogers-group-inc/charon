@@ -45,6 +45,14 @@ src/
 │       ├── agentDeploy.ts    # /agent-deployments: list (endpoints read); deploy / retry / upgrade / uninstall / delete (endpoints FULLWRITE)
 │       ├── agentBinary.ts    # PUBLIC GET /agents/binary/:file — manifest installers only, rate-limited (Windows pinned download)
 │       ├── events.ts         # audit log
+│       │   ── automations / alerts (business rule 22, ported from polaris) ──
+│       ├── notificationRules.ts   # /automations: schema, scope-options, recipient-users, dimension-values, preview, message-example, test-delivery, CRUD (automationManagement)
+│       ├── alertGroups.ts         # /automations/groups: alert-group CRUD, joinable, clone, removal-impact (automationManagement)
+│       ├── notificationChannels.ts # /delivery-channels: channel CRUD, test, generate-vapid, web-push on/off + self-test (automationManagement)
+│       ├── notifications.ts       # /alerts: list, counts, get, acknowledge (alerts:write), clear (alertClear:write)
+│       ├── notificationPreference.ts # /me/notification-preference: the caller's email / push / any (alerts:read per route; session account only)
+│       ├── pushSubscriptions.ts   # /push-subscriptions: the caller's browser Web Push subscriptions + VAPID key (alerts:read per route)
+│       ├── conflicts.ts           # /conflicts: enforcement drift / error + duplicate endpoints, ?mine=1, /count, /scope, /:id/retry (rule 22(h))
 │       └── settings/         # Server Settings tabs ported from polaris; each route declares its own requirePermission
 │           ├── identification.ts # tags (asset), dns, oui; deviceIconsRouter (/device-icons), assetTypesRouter (/asset-types)
 │           ├── webServer.ts      # trusted CAs, https, proxy (+apply), cert preflight/rotate, agent cert-pins, ipv6, login-access
@@ -90,6 +98,18 @@ src/
 │   ├── settings (maint):     backupScheduleService, capacityAdvisorService, pgTuningService, dbSizeService,
 │   │                         platformLifecycleService, sampleRetentionService, agentEventLogService
 │   ├── settings (ha):        haService, haEnrollmentService
+│   ├── automations (rule 22, ported from polaris — see services/automations-alerts.md):
+│   │                         notificationTypes (+ notificationTypes/: scopeConditions, triggers, actions, ruleSchema,
+│   │                         specificity, actionWalk, alertGroups, dimensions, builderVocabulary, metricMeta — the rule
+│   │                         vocabulary, pure), notificationEngine (+ notifications/: ruleModel, assetDetail, scope, readings,
+│   │                         evaluation, severityBands, alertLifecycle, alertActions, eventTail, preview, templating),
+│   │                         notificationService, notificationRuleService, alertGroupService, notificationDimensionService,
+│   │                         notificationCadenceService, notificationEscalationService, alertRenameService
+│   ├── delivery (rule 22):   notificationChannelService, notificationDeliveryService (+ notificationChannels/: emailChannel,
+│   │                         webhookChannel, pushbulletChannel, webPushChannel, apiCallChannel), notificationRecipientService,
+│   │                         notificationPreferenceService, pushSubscriptionService, alertPushRecipientsService,
+│   │                         alertBrandService, automationActionService, automationTestService, actionReferenceService
+│   ├── conflictService       # Alerts-panel conflicts (enforcement drift / error, duplicate endpoints), User.conflictScope (rule 22(h))
 │   └── credentials/          credentialService, credentialProbeService, manufacturerAliasService,
 │                             manufacturerNormalize, probeTarget (see services/server-settings.md)
 ├── jobs/
@@ -101,6 +121,10 @@ src/
 │   ├── retentionPrune.ts          # leader-scheduled (6 h) audit-log + VerificationSession pruning to Setting sampleRetention
 │   ├── ouiRefresh.ts              # leader-scheduled weekly IEEE OUI database refresh (fetches on first run if missing/stale)
 │   ├── scheduledBackup.ts         # leader-scheduled automatic backups (5-min tick, default off), prune + off-host copy
+│   ├── _defineJob.ts              # defineJob(): first-run delay + interval + overlap skip; inert until start() (rule 22(i))
+│   ├── evaluateNotificationRules.ts # leader 60-s tick: clearSuppressedAlerts → evaluateAllNotificationRules → clearExpiredTestAlerts
+│   ├── deliverNotifications.ts    # leader 15-s tick: drain pending NotificationDelivery rows (≤ 3 attempts)
+│   ├── escalateNotifications.ts   # leader 60-s tick: escalation tiers + repeats of unhandled alerts
 │   └── endpointSilenceJob.ts      # leader 60-s tick: online endpoints silent for 2 heartbeat intervals → offline (fleet-dark guard)
 ├── utils/
 │   ├── role.ts               # CHARON_ROLE → roleConfig() flags
@@ -158,7 +182,25 @@ src/
 │   ├── agentServerUrl.ts     # the script-safe agent server URL allowlist (polaris)
 │   ├── agentUnit.ts          # the Linux agent systemd unit as pure text (root + CAP_NET_ADMIN, Restart=always)
 │   ├── agentSilence.ts       # silence window + cutoff with the listening-since / fleet-dark guards (polaris)
-│   ├── cidr.ts               # urlHost / bareHost / isIpv6Address (moved from services/credentials/)
+│   ├── cidr.ts               # urlHost / bareHost / isIpv6Address (moved from services/credentials/); ipInCidr / parseIpv4Range / ipInIpv4Range (rule 22 scope)
+│   │   ── ported from polaris: the notification engine (rule 22) ──
+│   ├── notificationTemplate.ts # alert template tokens + context ({asset.*} = the endpoint), message rendering
+│   ├── alertEmailTemplate.ts # the alert email HTML / text (letterhead, facts, footer)
+│   ├── alertSeverity.ts      # severity ordering + labels for alerts
+│   ├── alertSubject.ts       # alert email / push subject line
+│   ├── severityStyle.ts      # severity → colour tokens (email, webhook cards)
+│   ├── triggerSummary.ts     # one-line operator wording of a trigger (Charon vocabulary)
+│   ├── actionHeaderMask.ts   # api_call headers: seal at rest (crypto.ts), mask in responses, restore on same URL (rule 22(g))
+│   ├── assetOpenLink.ts      # the "open endpoint" deep link (/endpoints.html#endpoint=<id>) when a public URL is known
+│   ├── publicUrl.ts          # publicBaseUrl(): CHARON_PUBLIC_URL or null (links omitted, never broken)
+│   ├── sampleAlertDevice.ts  # the sample endpoint a wizard test delivery / message example renders
+│   ├── imageSize.ts          # PNG / JPEG dimensions for the email letterhead logo
+│   ├── fetchOr502.ts         # outbound fetch whose network failure becomes AppError 502
+│   ├── queryParams.ts        # query-string list / boolean parsing for list routes
+│   ├── tagNormalize.ts       # tag-name normalization for scope + recipient matching
+│   ├── ttlCache.ts           # small TTL memo (recipient index, rule caches)
+│   ├── jsonEqual.ts          # structural JSON equality (alert-group change detection)
+│   ├── chunk.ts / object.ts / regex.ts / timeout.ts # array chunking, own-key helpers, regex escaping, withTimeout
 │   ├── trimTrailing.ts       # regex-free trailing trim (moved from services/credentials/)
 │   ├── text.ts               # truncate()
 │   └── sleep.ts              # promise sleep

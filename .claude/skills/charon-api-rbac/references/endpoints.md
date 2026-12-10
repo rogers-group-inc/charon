@@ -269,3 +269,52 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 
 ### Events — `events read` (`src/api/routes/events.ts`)
 - `GET    /events` — paginated, filtered audit log
+
+### Automations — per route `automationManagement` (`src/api/routes/notificationRules.ts`, mounted at `/automations`)
+- `GET    /automations` — every automation (api_call headers masked; broken references flagged)
+- `GET    /automations/schema` — the wizard's vocabulary catalog (triggers, metrics, fields, scope conditions, channel types)
+- `GET    /automations/scope-options` — `{ assetTypes, osPlatforms, managedBy, domains, tags, roles }` for the scope builder
+- `GET    /automations/recipient-users` — the recipient picker's user list
+- `POST   /automations/dimension-values` — device-filter values (hostname / IP / MAC) — read
+- `POST   /automations/preview` — which endpoints would match / fire now — write
+- `POST   /automations/message-example` — the rendered alert message for a sample endpoint — write
+- `POST   /automations/test-delivery` — a real send of a test alert through the chosen actions (`testRun` alert) — write
+- `POST   /automations` · `PUT /automations/:id` · `DELETE /automations/:id` — write; `notification_rule.*` Events
+  (Polaris's poll-cadence, capacity-alert-hold and removal-impact endpoints are not carried.)
+
+### Alert groups — per route `automationManagement` (`src/api/routes/alertGroups.ts`, mounted at `/automations/groups`)
+- `GET    /automations/groups` · `GET /automations/groups/:id` — read
+- `GET    /automations/groups/joinable` — automations whose trigger can join a group — read
+- `GET    /automations/groups/:id/removal-impact` — what deleting the group changes — read
+- `POST   /automations/groups` · `PUT /automations/groups/:id` · `POST /automations/groups/:id/clone` · `DELETE /automations/groups/:id` — write; `alert_group.*` Events
+
+### Delivery channels — per route `automationManagement` (`src/api/routes/notificationChannels.ts`, mounted at `/delivery-channels`)
+- `GET    /delivery-channels` · `GET /delivery-channels/:id` — read; secrets masked (rule 22g)
+- `GET    /delivery-channels/web-push` — the Web Push singleton's state — read
+- `PUT    /delivery-channels/web-push` — turn Web Push on / off — write
+- `POST   /delivery-channels/web-push/test` — a test push to the caller's own browsers — write
+- `POST   /delivery-channels` · `PUT /delivery-channels/:id` · `DELETE /delivery-channels/:id` — write (delete refused while referenced); `notification_channel.*` Events
+- `POST   /delivery-channels/:id/test` — send a test through the channel — write
+- `POST   /delivery-channels/:id/generate-vapid` — mint and seal the VAPID keypair — write
+
+### Alerts — per route `alerts` / `alertClear` (`src/api/routes/notifications.ts`, mounted at `/alerts`)
+- `GET    /alerts` — `?severity=&acknowledged=&assetId=&search=&includeCleared=&sortBy=&sortDir=&limit=&offset=`; rows carry `canAcknowledge` / `canClear` — `alerts` read
+- `GET    /alerts/counts` — `{ live, unacknowledged, acknowledged, bySeverity }` (test alerts excluded) — `alerts` read
+- `GET    /alerts/:id` — one alert for the viewer (the ack page) — `alerts` read
+- `POST   /alerts/acknowledge` — `{ ids (≤ 2000), note?, source?: ack_page | web_push_action }` (default source `ui`) — `alerts` write; a required ack note is enforced
+- `POST   /alerts/clear` — `{ ids (≤ 2000) }` — `alertClear` write; runs reset actions
+
+### Notification preference — per route `alerts` read (`src/api/routes/notificationPreference.ts`, mounted at `/me/notification-preference`)
+- `GET    /me/notification-preference` — `{ preference, options }` for the session account
+- `PUT    /me/notification-preference` — `{ preference: email | push | any }`; a bearer with no session account gets 401
+
+### Push subscriptions — per route `alerts` read (`src/api/routes/pushSubscriptions.ts`, mounted at `/push-subscriptions`)
+- `GET    /push-subscriptions/key` — `{ enabled, publicKey }` (empty key while Web Push is off)
+- `POST   /push-subscriptions` — save this browser's subscription for the session user (`oldEndpoint` replaces a rotated one)
+- `DELETE /push-subscriptions` — remove this browser's subscription (the caller's own only)
+
+### Conflicts — `events read` (`src/api/routes/conflicts.ts`, mounted at `/conflicts`)
+- `GET    /conflicts` — `?mine=1&kind=` — enforcement drift / error rows and duplicate endpoints, capped (`LIST_CAP`); a bearer's "mine" is empty
+- `GET    /conflicts/count` — `{ count, scope }` by the account's `conflictScope`; a bearer counts all (rule 22h)
+- `GET    /conflicts/scope` · `PUT /conflicts/scope` — `{ scope: all | mine }`, the session account's own (400 without one)
+- `POST   /conflicts/:id/retry` — `enforcement` write; re-queues the enforcement sync for a retryable enforcement conflict (never leaves dry-run); writes `conflict.retry`

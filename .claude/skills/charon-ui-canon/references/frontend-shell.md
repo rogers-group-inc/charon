@@ -113,3 +113,20 @@ copies of the stylesheet are gone. The one page the agent leans on is
 ordinary sign-in. See `charon-agent`. Form-input note that page relies on: use `type="text"`
 (with `inputmode`) rather than `type="url"` / `type="email"` — the polaris stylesheet styles
 only text, password, number and datetime-local inputs.
+
+## Alerts in the shell (business rule 22)
+
+- **Nav**: `Automations` (`/automations.html`, icon `zap`) is gated on `automationManagement`
+  in `app.js`'s nav table.
+- **Events nav dot** (`app.js → refreshConflictDot()`, also `window.refreshConflictDot`):
+  polled every 30 s; sums live conflicts (`GET /conflicts/count`, by the account's
+  `conflictScope` — rule 22h) and live unacknowledged alerts (two `GET /alerts?acknowledged=false&limit=1` totals, one
+  filtered to serious / critical); red when any conflict or serious / critical alert is live,
+  amber otherwise, hidden at zero. Each half is fetched only
+  when its key (`events:read` / `alerts:read`) is readable.
+- **Account menu → notification preference** (Email / Push / Email and push): stored on the
+  account (`/me/notification-preference`, rule 22f). Push enrollment is the consequence of the
+  choice — `push.js` is loaded on demand, registers `sw.js` and syncs this browser's
+  subscription (`/push-subscriptions`). Shown at `alerts:read`.
+- **Read-only modals**: `settings-ui.js → openModal({ readOnly: true })` locks a modal for
+  viewing (`.modal-readonly`; buttons marked `data-ro-keep` stay).

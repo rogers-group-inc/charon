@@ -9,7 +9,11 @@
 - `src/index.ts` — migrate role runs `prisma migrate deploy` and exits; endpoint / enforcer /
   worker require `DATABASE_URL`; web/all without it start the setup wizard.
 - `src/app.ts → startSchedulers()` / `stopSchedulers()` — the leader-only in-process jobs:
-  health-check scheduler, `retentionPrune`, `ouiRefresh`, `scheduledBackup`.
+  health-check scheduler, `retentionPrune`, `ouiRefresh`, `scheduledBackup`, and the three
+  automation jobs built on `src/jobs/_defineJob.ts → defineJob()` (inert until `start()`,
+  in-flight tick skipped, never overlapped — business rule 22i): `evaluateNotificationRulesJob`
+  (60 s, first run 30 s), `deliverNotificationsJob` (15 s, first 35 s),
+  `escalateNotificationsJob` (60 s, first 45 s).
 - `src/app.ts` — `runsSchedulers` → `startLeaderElection()`, schedulers start only in
   `onAcquire` and stop in `onLose`; `runsWorkers` → pg-boss consumers (health check, tag
   reconcile); `runsEnforcement` → the enforcement-sync consumer; `runsHttp || runsAgentComms` →

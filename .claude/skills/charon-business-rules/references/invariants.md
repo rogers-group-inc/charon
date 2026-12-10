@@ -218,3 +218,96 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    unit is installed the action is unavailable and the caller says so; a requested restart
    that does not happen fails the update step instead of hanging. Leans on rule 7.
    → [narrative-18.md#rule-18](narrative-18.md#rule-18)
+
+22. **Automations and alerts are Polaris's engine, read off Charon's endpoints** — The
+   notification engine (`notificationEngine → evaluateAllNotificationRules()`, the
+   `notifications/` and `notificationTypes/` modules) is a port of Polaris's, kept as close to
+   verbatim as Charon's data allows, so a fix in either can be carried to the other. The
+   subject of every rule is an `Endpoint`: `Notification.assetId` / `assetHostname` and
+   `NotificationRuleState.assetId` keep Polaris's column names and hold the endpoint's id and
+   hostname. Triggers read only what Charon has — current-state endpoint metrics and fields,
+   Charon `Event`s and the change-type actions in `CHANGE_TYPE_ACTIONS`; Polaris's telemetry,
+   dependency, maintenance, quiet-time, script and reboot paths are not carried. Code citing a
+   bare Polaris number says "polaris rule N"; Charon's sub-clauses below are cited in code as
+   22(a)…22(i). Leans on rules 3, 5, 7, 10.
+   → [narrative-22.md#rule-22](narrative-22.md#rule-22)
+
+22a. **An automation alerts only about an endpoint that can still trigger** (polaris 37) —
+   `notifications/scope.ts → isSuppressedForNotifications()` is the one gate: a revoked
+   endpoint is out of every scope, never fires, and `notificationService →
+   clearSuppressedAlerts()` clears its live alerts ahead of each engine tick. Charon has no
+   maintenance or silence state, so revocation is the only suppression.
+   → [narrative-22.md#rule-22a](narrative-22.md#rule-22a)
+
+22b. **The more specific automation wins on the same trigger** (polaris 18) — Two enabled
+   automations on the same `triggerSignature` both covering an endpoint: the one with the
+   narrower scope (`notificationTypes/specificity.ts → scopeRank()`) owns it, and the broader
+   one is carved out for that endpoint (`buildShadowIndex` / `isAssetShadowed`, also applied in
+   `notificationRuleService → findRulesMatchingAsset()` and the wizard preview). Different
+   triggers never shadow each other.
+   → [narrative-22.md#rule-22b](narrative-22.md#rule-22b)
+
+22c. **A hold counts readings, and a reading is one engine tick** (polaris 19, 66) — Charon
+   keeps no time series: every `asset_metric` / `asset_state` reading is the endpoint's current
+   value, resolved once per `evaluateNotificationRules` tick (`notifications/readings.ts`,
+   `readingAt` = the tick). A hold of N polls (`triggerHoldPolls`, `advanceRun`) is N
+   consecutive ticks meeting the condition; severity bands share the trigger's hold and a band
+   is left on the hold it was entered on (`bandDescent`).
+   → [narrative-22.md#rule-22c](narrative-22.md#rule-22c)
+
+22d. **The record of a sent alert email never raises or resets an automation** (polaris 106)
+   — Each email delivery that leaves writes one `notification.email_sent` Event on its endpoint
+   (`notificationDeliveryService → emailSentEventsFor()`), and the event tail
+   (`notifications/eventTail.ts → runEventTail()`) skips it as a trigger and as a reset via
+   `notificationTypes/scopeConditions.ts → eventFeedsAutomations()` /
+   `ALERT_EMAIL_SENT_ACTION`. Without the guard an "any event" automation would mail itself
+   forever.
+   → [narrative-22.md#rule-22d](narrative-22.md#rule-22d)
+
+22e. **A grouped alert is one live alert per group key; a disabled group governs nothing**
+   (polaris 75, 75(b), 193) — Members of an `AlertGroup` fold into one `Notification` per
+   `groupKey`; the partial unique index `notifications_group_key_live` (uncleared rows) makes a
+   second live alert for the key impossible. The alert ends only when its last member does,
+   and a member resetting sends no update (`hasNewFault`). A disabled group governs nothing:
+   its members alert ungrouped and its still-live folded alerts are retired
+   (`notifications/alertLifecycle.ts → retireDisabledGroupAlerts()`). `minFailingPercent`
+   gates OPENING a multi-endpoint fold (`failingPercentMet`).
+   → [narrative-22.md#rule-22e](narrative-22.md#rule-22e)
+
+22f. **How a person is reached is theirs, not the automation's** (polaris 39) —
+   `User.notificationPreference` (email / push / any; `notificationPreferenceService`) is set
+   only by the account itself (`/me/notification-preference`, the caller's own row; `alerts:read`). A notify
+   action with `respectUserPreference` only REMOVES a recipient from the transport they did not
+   choose, and only when that action offers both an email and a push channel
+   (`notificationRecipientService → preferenceWithholds()`); it never adds one. A preference
+   routes, it never silences: a recipient whose chosen transport cannot reach them (no push
+   subscription, no email address) still gets the other.
+   → [narrative-22.md#rule-22f](narrative-22.md#rule-22f)
+
+22g. **Delivery secrets are sealed, masked and follow their destination** (polaris 114(h);
+   Charon 3, 11a) — Every secret field of a `NotificationChannel.config` (SMTP / OAuth
+   passwords and client secrets, webhook URLs carrying a token, Pushbullet tokens, the VAPID
+   private key) is a `crypto.ts` envelope at rest, masked in every response, and restored on a
+   masked echo only while the destination is unchanged (`notificationChannelService`,
+   `secretDestination`). An `api_call` action's `headers` are sealed on the rule, the group and
+   the delivery row's `meta` (`utils/actionHeaderMask.ts → sealActionHeaders()` /
+   `openActionHeaders()`), masked on read, and opened only at send.
+   → [narrative-22.md#rule-22g](narrative-22.md#rule-22g)
+
+22h. **"My conflicts" is a view preference on the account** (polaris 141(g)) —
+   `User.conflictScope` (`all` default, or `mine`) is read and written only by its owner
+   (`conflictService → getConflictScope()` / `setConflictScope()`). "Mine" = an endpoint whose
+   enrollment code or agent deployment the caller created (`ownedEndpointWhere`), a duplicate
+   group with one such endpoint, or a `charon-<name>` policy object whose `Policy.createdBy` is
+   the caller. The Events page badge and the sidebar dot count by the same scope; an API token
+   (no session account) always counts all. Scope narrows a view; it never grants — the mount
+   still needs `events:read`, a retry `enforcement:write`, and a retry never leaves dry-run.
+   → [narrative-22.md#rule-22h](narrative-22.md#rule-22h)
+
+22i. **The engine, delivery drain and escalation sweep run once, on the leader** (Charon 5) —
+   `evaluateNotificationRulesJob` (60 s), `deliverNotificationsJob` (15 s) and
+   `escalateNotificationsJob` (60 s) are built with `jobs/_defineJob.ts → defineJob()`: inert
+   until `start()`, started and stopped only in `app.ts` `startSchedulers` /
+   `stopSchedulers` on leadership, and a tick still running when the next is due is skipped,
+   never overlapped. A web-only or standby node never evaluates, delivers or escalates.
+   → [narrative-22.md#rule-22i](narrative-22.md#rule-22i)

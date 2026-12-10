@@ -155,8 +155,11 @@ Moved verbatim from TOUCHES.md.
 - **Owns:** function-key catalogue, access-level ranking, session snapshot.
 - **Used by:** every authenticated route mount + `app.js` nav gating.
 - **When changing:** adding a function key → seed it on built-in roles (`prisma/seed.ts`
-  matrix — now `src/cli/seed.ts → seedDatabase()`), guard the routes, and add it to the nav
-  map + any `Charon.can()` checks in the frontend.
+  matrix — now `src/cli/seed.ts → seedDatabase()`), write a migration that backfills it onto
+  the existing built-in roles (the updater never runs the seed; pattern:
+  `20261210000500_builtin_role_key_backfill`, enforced by
+  `tests/unit/functionKeyBackfill.test.ts`), guard the routes, and add it to the nav map + any
+  `Charon.can()` checks in the frontend.
 
 A client gate that names another page's permission key fails SILENTLY — no 403, the control
 just never renders. Check the route's `requirePermission` before choosing the key for a

@@ -44,9 +44,14 @@ applies its own `requirePermission(functionKey, level)`. Handlers are thin: vali
 - **Agents never hold a session.** Agent routes are bearer-guarded (`requireAgentBearer`) and
   CSRF-exempt (`/api/v1/agents/`); never mount an agent route behind `requireAuth`.
 - **Adding a function key** = an entry in `FUNCTION_KEYS` + seed it on built-in roles
-  (`src/cli/seed.ts` matrix) + guard the routes + add it to the nav map / any `Charon.can()`
-  checks in the frontend. Stored Role matrices missing the key read as `none`
-  (`normalizePermissions`).
+  (`src/cli/seed.ts` matrix) + **a migration that backfills it onto the existing built-in
+  roles** + guard the routes + add it to the nav map / any `Charon.can()` checks in the
+  frontend. Stored Role matrices missing the key read as `none` (`normalizePermissions`), and
+  the in-app updater runs migrations, never the seed — without the backfill an updated
+  install's Administrator cannot reach the new surface. Copy
+  `20261210000500_builtin_role_key_backfill` (adds only missing keys, skips `Restricted`, bumps
+  `updatedAt`, writes `role.permissions.backfilled`); `tests/unit/functionKeyBackfill.test.ts`
+  fails for a key no migration names.
 
 ## Built-in roles (seeded by `src/cli/seed.ts → seedDatabase()`)
 

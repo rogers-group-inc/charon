@@ -43,6 +43,14 @@ import settingsAgentUserBindingRouter from "./routes/settings/agentUserBinding.j
 import agentLoginRouter from "./routes/agentLogin.js";
 import serviceObjectsRouter from "./routes/serviceObjects.js";
 import userTimezoneRouter from "./routes/userTimezone.js";
+// Business rule 22 — the notification engine + alerts surface, ported from polaris.
+import notificationRulesRouter from "./routes/notificationRules.js";
+import alertGroupsRouter from "./routes/alertGroups.js";
+import notificationChannelsRouter from "./routes/notificationChannels.js";
+import notificationsRouter from "./routes/notifications.js";
+import notificationPreferenceRouter from "./routes/notificationPreference.js";
+import pushSubscriptionsRouter from "./routes/pushSubscriptions.js";
+import conflictsRouter from "./routes/conflicts.js";
 import { requireAuth, attachApiToken } from "./middleware/auth.js";
 import { requirePermission } from "./middleware/permissions.js";
 import { revalidateSessionUser } from "./middleware/sessionRevalidate.js";
@@ -84,6 +92,9 @@ router.use("/ha/enroll", haEnrollRouter);
 router.use(requireAuth);
 // The caller's own display timezone — no function-key gate (see the route file).
 router.use("/me/timezone", userTimezoneRouter);
+// How THIS account wants to be alerted (email / push / any) — no mount gate;
+// each route needs alerts:read and touches only the caller's own row (rule 22(f)).
+router.use("/me/notification-preference", notificationPreferenceRouter);
 router.use("/endpoints", requirePermission("endpoints", "read"), endpointsRouter);
 router.use("/agent-deployments", requirePermission("endpoints", "read"), agentDeployRouter);
 router.use("/integrations", requirePermission("integrations", "read"), integrationsRouter);
@@ -117,6 +128,19 @@ router.use("/device-icons", deviceIconsRouter);
 router.use("/asset-types", assetTypesRouter);
 router.use("/server-settings", requirePermission("serverSettingsSystem", "read"), serverSettingsRouter);
 router.use("/events", requirePermission("events", "read"), eventsRouter);
+// ─── Automations / alerts (business rule 22, ported from polaris) ──────────
+// Alert groups mount ABOVE /automations so the literal path is never captured
+// as a rule id. Every route in these files declares its own gate
+// (automationManagement / alerts / alertClear), as polaris does.
+router.use("/automations/groups", alertGroupsRouter);
+router.use("/automations", notificationRulesRouter);
+router.use("/delivery-channels", notificationChannelsRouter);
+router.use("/alerts", notificationsRouter);
+// The caller's own browser push subscriptions — session-scoped; alerts:read per route.
+router.use("/push-subscriptions", pushSubscriptionsRouter);
+// The Events page Alerts panel's conflicts (enforcement drift / errors,
+// duplicate endpoints) — rule 22(h). events:read at the mount.
+router.use("/conflicts", requirePermission("events", "read"), conflictsRouter);
 router.use("/users", requirePermission("users", "read"), usersRouter);
 // Roles gate per route (roles:read / roles:write) — no mount gate.
 router.use("/roles", rolesRouter);

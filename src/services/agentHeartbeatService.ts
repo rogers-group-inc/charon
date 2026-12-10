@@ -19,6 +19,7 @@ import { prisma } from "../db.js";
 import { applyOsUsers, type OsUser } from "./osUserBindingService.js";
 import { parseDeviceFacts, type DeviceFacts } from "./tagService.js";
 import { logEvent } from "./eventService.js";
+import { followAssetRename } from "./alertRenameService.js";
 
 export interface HeartbeatInput {
   ip?: string;
@@ -87,6 +88,11 @@ export async function recordHeartbeat(endpointId: string, input: HeartbeatInput,
       message: `Endpoint "${before.hostname}" now reports its hostname as "${input.hostname}" — hostname-based tags follow the new name`,
       details: { from: before.hostname, to: input.hostname, ip: sourceIp },
     });
+    // Open alerts about this endpoint follow the rename (business rule 22,
+    // polaris rule 134). Best-effort: an alert rename must never fail a heartbeat.
+    if (input.hostname) {
+      await followAssetRename(endpointId, before.hostname, input.hostname).catch(() => 0);
+    }
   }
 
   const bindingChanged = input.osUsers ? await applyOsUsers(endpointId, input.osUsers) : false;

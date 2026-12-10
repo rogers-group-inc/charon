@@ -9,6 +9,7 @@
  */
 
 import { prisma } from "../db.js";
+import { logEvent } from "./eventService.js";
 
 export type PostureState = "unknown" | "compliant" | "noncompliant";
 
@@ -66,15 +67,33 @@ export function evaluatePosture(raw: PostureRaw | null | undefined, policy: Post
  * Apply a freshly-reported posture blob to an endpoint: store it, recompute the
  * state, and (when the state changed) return true so the caller can trigger a
  * tag reconcile.
+ *
+ * A change of PostureState writes `endpoint.posture.changed` (details
+ * {from, to}) — the Event a change automation subscribes to. Only a CHANGE:
+ * a posture report arrives with every heartbeat, and an Event per report
+ * would flood the log at 2000 endpoints.
  */
 export async function ingestPosture(endpointId: string, raw: PostureRaw): Promise<{ state: PostureState; changed: boolean }> {
   const policy = await getPosturePolicy();
   const state = evaluatePosture(raw, policy);
-  const existing = await prisma.endpoint.findUnique({ where: { id: endpointId }, select: { postureState: true } });
+  const existing = await prisma.endpoint.findUnique({ where: { id: endpointId }, select: { postureState: true, hostname: true } });
   const changed = existing?.postureState !== state;
   await prisma.endpoint.update({
     where: { id: endpointId },
     data: { posture: raw as any, postureState: state, postureAt: new Date() },
   });
+  if (existing && changed) {
+    const name = existing.hostname ?? endpointId;
+    await logEvent({
+      action: "endpoint.posture.changed",
+      level: state === "noncompliant" ? "warning" : "info",
+      resourceType: "endpoint",
+      resourceId: endpointId,
+      resourceName: existing.hostname ?? undefined,
+      actor: "system:posture",
+      message: `Posture of ${name} changed from ${existing.postureState} to ${state}`,
+      details: { from: existing.postureState, to: state },
+    });
+  }
   return { state, changed };
 }

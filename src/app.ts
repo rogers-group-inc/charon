@@ -336,6 +336,12 @@ function startSchedulers(cfg: RoleConfig): void {
   // Agent binaries: one check, a minute after taking the lock — rebuild when
   // agent/VERSION is ahead of the manifest (no-op without a prior build or Go).
   void import("./jobs/autoBuildAgents.js").then((m) => m.scheduleAutoBuildAgents());
+  // Notification engine (business rule 22, ported from polaris): evaluate the
+  // automations (60 s), drain pending deliveries (15 s), run the escalation
+  // sweep (60 s). Leader-only like every scheduler here (rule 5).
+  void import("./jobs/evaluateNotificationRules.js").then((m) => m.evaluateNotificationRulesJob.start());
+  void import("./jobs/deliverNotifications.js").then((m) => m.deliverNotificationsJob.start());
+  void import("./jobs/escalateNotifications.js").then((m) => m.escalateNotificationsJob.start());
   // Fresh install: adopt the bootstrap cert's pin as the canonical agent pin
   // (no-op once any canonical pin exists).
   void import("./services/webServerService.js")
@@ -352,6 +358,9 @@ function stopSchedulers(): void {
   void import("./jobs/ouiRefresh.js").then((m) => m.stopOuiRefresh());
   void import("./jobs/scheduledBackup.js").then((m) => m.stopScheduledBackups());
   void import("./jobs/autoBuildAgents.js").then((m) => m.stopAutoBuildAgents());
+  void import("./jobs/evaluateNotificationRules.js").then((m) => m.evaluateNotificationRulesJob.stop());
+  void import("./jobs/deliverNotifications.js").then((m) => m.deliverNotificationsJob.stop());
+  void import("./jobs/escalateNotifications.js").then((m) => m.escalateNotificationsJob.stop());
 }
 
 async function startConsumers(cfg: RoleConfig): Promise<void> {

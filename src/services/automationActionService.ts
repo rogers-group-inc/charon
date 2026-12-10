@@ -1,0 +1,361 @@
+/**
+ * src/services/automationActionService.ts
+ *
+ * The single fan-out point between a fired alert (Notification row) and its
+ * automation's `actions[]` — called by the engine on fire (threshold + event
+ * tail) and, in the escalation-v2 phase, by the escalation sweep per due tier.
+ *
+ * Per action type:
+ *   notify   → the existing recipient/delivery pipeline: the action converts
+ *              to a DeliveryTarget and expandDeliveries creates the rows; the
+ *              composed email is the ACTION's emailComposition, falling back
+ *              to the rule-level one (byte-identical to the legacy path for
+ *              converted rules, where the conversion copied the rule-level
+ *              composition onto every action).
+ *   api_call → ONE NotificationDelivery row, transport "api_call",
+ *              channelId NULL (there is no channel — the destination lives on
+ *              the action). meta carries {method, url, headers, body, timeoutSec}
+ *              with the body rendered from the fire-time template context.
+ *              The deliverNotifications drain dispatches it with retries.
+ *              SECURITY: headers are secrets — sealed at rest on the rule,
+ *              the group and this delivery row (Charon rule 22(g):
+ *              actionHeaderMask.sealActionHeaders), masked in API responses;
+ *              the URL was SSRF-checked at save and is re-checked at send.
+ *   event    → no-op here; the engine writes the audit Event.
+ *
+ * Polaris's script, reboot, quiet-time and address-book-contact paths are not
+ * part of Charon (PORT-PLAN): Charon has no automation scripts, no reboot
+ * scheduler, no quiet time and no contact book.
+ *
+ * Execution is best-effort PER ACTION: one bad action never blocks the
+ * others; each failure writes an `automation.action_error` warning Event.
+ */
+
+import { randomUUID } from "node:crypto";
+import { prisma } from "../db.js";
+import { logEvent } from "./eventService.js";
+import { renderNotificationTemplate, templateIsJson,
+  followUpLine,
+} from "../utils/notificationTemplate.js";
+import {
+  expandDeliveries,
+  buildComposedEmail,
+  type ComposedEmail,
+} from "./notificationRecipientService.js";
+import { isOperatorSubject } from "../utils/alertEmailTemplate.js";
+import { sealActionHeaders } from "../utils/actionHeaderMask.js";
+import {
+  actionsToTargets,
+  notifyChannelIds,
+  CHANNEL_TRANSPORT,
+  type ChannelType,
+  type AutomationAction,
+  type ApiCallAction,
+  type EmailComposition,
+} from "./notificationTypes.js";
+
+export interface ActionExecContext {
+  /** The triggering endpoint, when the alert has one (audit details). */
+  assetId?: string | null;
+  ruleId?: string;
+  ruleName?: string;
+  /** Rule-level emailComposition — the per-action fallback for notify actions. */
+  ruleEmailComposition?: EmailComposition | null;
+  /** Set by the escalation sweep: stamps delivery meta + audit details. */
+  escalation?: { tier: number; attempt: number };
+  /** Set by the sweep's REPEAT pass: this is a RE-SEND of the initial
+   *  notification, not an escalation tier. Mutually exclusive with
+   *  `escalation` — a reminder must never be labelled an escalation, since the
+   *  two mean different things to whoever is reading the alert.
+   *
+   *  `elapsed` is how long the alert has been active ("9h 12m"). The
+   *  `quietResumed` flag keeps polaris's shape; Charon has no quiet time, so
+   *  nothing sets it. */
+  repeat?: { attempt: number; elapsed?: string; quietResumed?: boolean };
+  /** Set by the engine when a GROUPED alert (business rule 75) gained a
+   *  contribution after it was already up: this send updates a live alert
+   *  rather than opening one. Mutually exclusive with the two above for the
+   *  same reason they are with each other — "another port faulted" is neither
+   *  a reminder nor an escalation tier, and a reader who cannot tell the three
+   *  apart cannot tell whether the situation is spreading or merely ageing.
+   *
+   *  `count` is the number of contributions the alert now names, which is what
+   *  makes the subject worth reading in a full inbox. */
+  /** `change`: what joined or came back, for the subject ("port7 back"). */
+  growth?: { count: number; change?: string };
+  /** Audit actor; defaults to "system:automation". */
+  actor?: string;
+}
+
+/**
+ * Fan a fired alert's actions out to their execution paths. Never throws for
+ * a single action's failure — failures are recorded as warning Events and the
+ * remaining actions still run. Returns per-action counts: `executed` = actions
+ * that produced at least one delivery row (the escalation sweep
+ * uses this to decide whether a tier counts as sent).
+ */
+export async function executeActions(
+  notificationId: string,
+  actions: AutomationAction[],
+  ctx: Record<string, string>,
+  exec: ActionExecContext,
+): Promise<{ executed: number; failed: number }> {
+  let executed = 0;
+  let failed = 0;
+
+  // THE SEND. One id per fan-out, stamped onto every delivery row this call
+  // creates, so the email footer can name the audience of THIS message instead
+  // of everyone the alert has ever reached (see ExpandDeliveriesOptions.
+  // dispatchId, and buildRecipientBlocks, which is its only reader).
+  //
+  // Minted per CALL rather than per action, because the call IS the send: the
+  // engine fires a rule's whole action list in one of these, so the email
+  // action's footer can still say the on-call's phone buzzed — while the
+  // sweep's repeat pass runs one action per call, which is what keeps a
+  // reminder from naming an escalation tier's people.
+  const dispatchId = randomUUID();
+
+  // Is this group an ALL-CLEAR — the reset actions, or a severity band's
+  // resolved actions — rather than a fire?
+  //
+  // `severity` is the signal because it already IS one: "resolved" is a
+  // pseudo-severity (never in SEVERITIES, so no rule can carry it) that the
+  // three all-clear paths — fireResolved, fireReset and the operator-clear
+  // path in notificationService — stamp into the context precisely to colour
+  // the email green and read right in a subject line. Reading it here means a
+  // fourth all-clear path gets the behaviour by writing the same line it
+  // already has to write, instead of by remembering a second flag.
+  //
+  // What it buys: no Acknowledge button on an email announcing the alert is
+  // over, and no Acknowledge tray action on the matching push (business rule
+  // 25). Both used to lead to `/alert-ack.html` telling the reader the alert
+  // already cleared and there is nothing to acknowledge — and on a rule with
+  // `requireAckNote`, to a 400 demanding a note about it first.
+  const allClear = ctx["severity"] === "resolved";
+
+  // Does THIS action group offer both an email and a push channel? Business
+  // rule 39's whole gate: a `respectUserPreference` action may only drop
+  // recipients when the method they'd fall through to is actually on offer.
+  // Resolved AT MOST ONCE per group and only when some action asked.
+  let _bothMethods: boolean | null = null;
+  const groupOffersBothMethods = async (): Promise<boolean> => {
+    if (_bothMethods !== null) return _bothMethods;
+    return (_bothMethods = await actionsCarryBothMethods(actions));
+  };
+
+  for (const [index, action] of actions.entries()) {
+    try {
+      if (action.type === "notify") {
+        const composed = composeForNotify(action.emailComposition ?? null, exec, ctx);
+        const rows = await expandDeliveries(notificationId, actionsToTargets([action]), {
+          // ONE body for the whole action, rendered in the install's own zone
+          // and saying so ({time.zone}). It used to be rebuilt once per
+          // recipient timezone, which mailed the same alert to each zone's
+          // readers separately — an operator who named two people on an
+          // automation saw only themselves on the To line. Business rule 25:
+          // the audience of an alert is not split by a fact about one reader.
+          composedEmail: composed,
+          // Push has no facts table to prune, so the two policy sentences
+          // are joined into one line and appended to the body. Both are ""
+          // on an automation that neither repeats nor escalates, and the
+          // whole option then stays undefined — a one-shot alert's push is
+          // byte-identical to what it was.
+          ...(followUpLine(ctx) ? { followUp: followUpLine(ctx) } : {}),
+          escalation: exec.escalation,
+          repeat: exec.repeat,
+          // Every row of this fan-out shares it — that is what makes the
+          // footer's audience "this send" and not "this alert".
+          dispatchId,
+          // ...and push / chat, which have no composed body, say "resolved"
+          // with the recovery sentence instead of repeating the fire.
+          ...(allClear ? { noAck: true, allClearMessage: ctx["message"] ?? "" } : {}),
+          ...(action.respectUserPreference ? { enforceUserPreference: await groupOffersBothMethods() } : {}),
+        });
+        if (rows > 0) executed++;
+      } else if (action.type === "api_call") {
+        await enqueueApiCall(notificationId, action, ctx, exec);
+        executed++;
+      } else if (action.type === "event") {
+        // No-op HERE. The audit Event is written by the engine's fire path
+        // (which owns the severity + resourceId), not by the action executor;
+        // this action's presence is what gates it. Counting it as executed
+        // would also mislead the escalation sweep, which reads `executed` to
+        // decide whether a tier actually delivered anything.
+      }
+    } catch (err) {
+      failed++;
+      await logEvent({
+        action: "automation.action_error",
+        resourceType: "notification",
+        resourceId: notificationId,
+        resourceName: exec.ruleName,
+        actor: exec.actor ?? "system:automation",
+        level: "warning",
+        message: `Automation action ${index + 1} (${action.type}) failed: ${(err as Error)?.message}`,
+        details: {
+          actionIndex: index,
+          actionType: action.type,
+          ruleId: exec.ruleId ?? null,
+          assetId: exec.assetId ?? null,
+          ...(exec.escalation ? { escalation: exec.escalation } : {}),
+          err: (err as Error)?.message,
+        },
+      }).catch(() => {});
+    }
+  }
+  return { executed, failed };
+}
+
+/**
+ * Do the notify actions in ONE action group reach recipients by BOTH email and
+ * web push?
+ *
+ * The group is the `actions[]` list being executed — the rule's own actions, a
+ * severity band's, the reset list, or one escalation tier's — which is exactly
+ * the unit the wizard grays the preference checkbox on. A MULTI-CHANNEL action
+ * counts on its own: one action carrying an SMTP channel and a Web Push
+ * channel offers both methods by itself, which is the shape the checkbox was
+ * really added for.
+ *
+ * Chat and Pushbullet channels are ignored — they post to one fixed
+ * destination and have no per-user recipients, so they can neither satisfy a
+ * preference nor be excluded by one.
+ *
+ * Exported for the tests: a wrong answer here is silent in the worst
+ * direction — a false positive drops every push-preferring recipient from an
+ * email-only alert, and nothing anywhere reports the omission.
+ */
+async function actionsCarryBothMethods(actions: AutomationAction[]): Promise<boolean> {
+  const ids = Array.from(
+    new Set(actions.flatMap((a) => (a.type === "notify" ? notifyChannelIds(a) : []))),
+  );
+  if (ids.length < 2) return false; // one channel cannot be two methods
+  const channels = await prisma.notificationChannel.findMany({
+    where: { id: { in: ids } },
+    select: { type: true },
+  });
+  const methods = new Set(
+    channels
+      .map((ch) => CHANNEL_TRANSPORT[ch.type as ChannelType])
+      .filter((t) => t === "email" || t === "web_push"),
+  );
+  return methods.size >= 2;
+}
+
+
+/**
+ * Compose the outbound email for a notify action. Normal fires: the ACTION's
+ * composition wins wholesale, falling back to the rule-level one, and no
+ * composition at all means the legacy per-address fan-out (undefined).
+ * ESCALATION fires reproduce the legacy tier semantics exactly:
+ *   - PER-FIELD merge — tier subject ?? rule subject, tier body ?? rule body
+ *     (a tier that only overrode the subject still renders the rule's body),
+ *   - cc/bcc come from the tier action only (never the rule composition),
+ *   - ALWAYS composed (one To+Cc+Bcc email per action, even with no
+ *     composition anywhere → default subject/body),
+ *   - the default "[ESCALATION n]" subject prefix when neither level set a
+ *     subject template.
+ */
+function composeForNotify(
+  actionComp: EmailComposition | null,
+  exec: ActionExecContext,
+  ctx: Record<string, string>,
+): ComposedEmail | undefined {
+  // A REPEAT is a re-send of the initial email, not a tier override, so it
+  // takes the normal-fire composition path (the action's composition wholesale,
+  // falling back to the rule's) rather than escalation's per-field tier→rule
+  // merge. The only difference from a first send is the subject prefix, and
+  // that mirrors "[ESCALATION n]" exactly: applied ONLY when nobody set a
+  // subject template, so an operator who wrote their own keeps it verbatim and
+  // can use the {repeat.attempt} token instead.
+  if (exec.repeat && !exec.escalation) {
+    const comp = actionComp ?? exec.ruleEmailComposition ?? {};
+    const composed = buildComposedEmail(comp, ctx);
+    if (!isOperatorSubject(comp.subjectTemplate)) {
+      // Polaris put the alert's age on the reminder that ended a quiet-time
+      // hold; Charon has no quiet time, so `quietResumed` is never set.
+      const age = exec.repeat.quietResumed && exec.repeat.elapsed ? ` · ACTIVE ${exec.repeat.elapsed}` : "";
+      composed.subject = `[REMINDER ${exec.repeat.attempt}${age}] ${composed.subject}`;
+    }
+    return composed;
+  }
+  // A grouped alert that gained a contribution (business rule 75). Same shape
+  // and same restraint as the reminder prefix above: only when nobody wrote a
+  // subject template. The COUNT is the finding — "another port" is noise, "now
+  // 9 ports" is a spreading fault — so it is what the marker carries. Then
+  // WHAT changed, because a port that recovers and faults again inside one
+  // alert leaves the count where it was, and "[UPDATED · 2]" twice in a row
+  // read as the same email sent twice.
+  if (exec.growth && !exec.escalation) {
+    const comp = actionComp ?? exec.ruleEmailComposition ?? {};
+    const composed = buildComposedEmail(comp, ctx);
+    if (!isOperatorSubject(comp.subjectTemplate)) {
+      const change = exec.growth.change ? ` · ${exec.growth.change}` : "";
+      composed.subject = `[UPDATED · ${exec.growth.count}${change}] ${composed.subject}`;
+    }
+    return composed;
+  }
+  if (!exec.escalation) {
+    // ALWAYS compose. Before the rich default body this returned undefined
+    // when nobody had customized anything, dropping those alerts onto the
+    // legacy "message + View:" path — which is exactly the sparse email this
+    // replaced. buildComposedEmail fills each blank piece from the shared
+    // default template, so an automation with no composition gets the same
+    // body as one that customized only the subject.
+    const comp = actionComp ?? exec.ruleEmailComposition ?? {};
+    return buildComposedEmail(comp, ctx);
+  }
+  const rule = exec.ruleEmailComposition;
+  const merged: EmailComposition = {
+    subjectTemplate: actionComp?.subjectTemplate ?? rule?.subjectTemplate ?? null,
+    bodyTextTemplate: actionComp?.bodyTextTemplate ?? rule?.bodyTextTemplate ?? null,
+    bodyHtmlTemplate: actionComp?.bodyHtmlTemplate ?? rule?.bodyHtmlTemplate ?? null,
+    cc: actionComp?.cc ?? null,
+    bcc: actionComp?.bcc ?? null,
+  };
+  const composed = buildComposedEmail(merged, ctx);
+  if (!isOperatorSubject(merged.subjectTemplate)) {
+    composed.subject = `[ESCALATION ${exec.escalation.tier}] ${composed.subject}`;
+  }
+  return composed;
+}
+
+/**
+ * Queue an api_call action as a NotificationDelivery row (transport
+ * "api_call", channelId NULL — no channel involved; the drain gives us the
+ * retry/attempts/status machinery for free). The body template renders NOW,
+ * from the fire-time context, so the drain never needs the rule.
+ */
+async function enqueueApiCall(
+  notificationId: string,
+  action: ApiCallAction,
+  ctx: Record<string, string>,
+  exec: ActionExecContext,
+): Promise<void> {
+  // A JSON body gets JSON escaping for every substituted value: the values are
+  // device-reported, and a quote in a hostname must not close the string it sits
+  // in. A body that is not JSON (form-encoded, plain text) renders as before.
+  const body = action.bodyTemplate && action.bodyTemplate.trim()
+    ? renderNotificationTemplate(action.bodyTemplate, ctx, { json: templateIsJson(action.bodyTemplate) })
+    : undefined;
+  await prisma.notificationDelivery.create({
+    data: {
+      notificationId,
+      channelId: null,
+      transport: "api_call",
+      target: action.url,
+      meta: {
+        apiCall: true,
+        method: action.method,
+        url: action.url,
+        // Sealed at rest (Charon rule 22(g)) — the drain opens them at send.
+        ...(action.headers && Object.keys(action.headers).length > 0
+          ? { headers: sealActionHeaders({ type: "api_call", headers: action.headers }).headers }
+          : {}),
+        ...(body !== undefined ? { body } : {}),
+        timeoutSec: action.timeoutSec,
+        ...(exec.escalation ? { escalation: exec.escalation } : {}),
+      },
+    },
+  });
+}

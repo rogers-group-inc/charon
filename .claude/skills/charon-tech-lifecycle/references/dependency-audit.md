@@ -46,4 +46,15 @@ Traps seen:
 - zod 4: `ZodError.errors` → `.issues` (tsc misses it where the caught error is untyped), and
   `z.record()` needs an explicit key schema.
 
-TODO: populate with an `overrides` policy if one is ever added to `package.json`.
+## `overrides` policy
+
+`package.json → overrides` floors a TRANSITIVE dependency at a fixed version when an advisory
+lands in a package we do not depend on directly. Each entry is a caret floor in the SAME major
+as what its parent asks for (never a major jump), mirrors the Polaris override when the advisory
+is shared, and is dropped once every parent's own range excludes the vulnerable versions. Current
+entries (2026-12-10, ported from Polaris):
+
+| Override | Why | Parent |
+|---|---|---|
+| `effect` `^3.22.1` | GHSA-7589-6fvf-x4pw (Schema.TemplateLiteral ReDoS); `@prisma/config` exact-pins 3.20.0. Re-check `npx prisma validate` after moving it — the Prisma config loads through it | `prisma` (dev only) |
+| `minimatch` `^11.0.10` | GHSA-3924-r96c-gp9w (a `__proto__` options key poisons the shared matcher cache) | `eslint`, `typescript-eslint` (dev only) |

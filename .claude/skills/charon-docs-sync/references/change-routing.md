@@ -10,7 +10,7 @@ Skill paths are under `.claude/skills/`. "File map" means
 | new or changed service | `charon-change-impact/references/services/<group>.md` (`## services/<name>.ts`); file map; cross-cutting file(s) whose Writers/Readers changed |
 | new or changed job / queue / scheduler | `charon-enforcement/references/jobs-roles-ha.md` (queue table); file map; `charon-change-impact/references/cross-cutting/leader-and-roles.md` |
 | new or changed route / gate | `charon-api-rbac/references/endpoints.md`; `routes-overview.md` for a new mount |
-| new function key | `charon-api-rbac/SKILL.md` description + `references/auth-rbac.md`; the built-in role table; `charon-ui-canon` page → gate table if a page uses it |
+| new function key | a backfill migration for the built-in roles (see `charon-api-rbac` → Adding a function key); `charon-api-rbac/SKILL.md` description + `references/auth-rbac.md`; the built-in role table; `charon-ui-canon` page → gate table if a page uses it |
 | new util | file map; a unit test (`tests/unit/<name>.test.ts`) |
 | env var | `.env.example`; `.claude/skills/deploy/references/env-vars.md`; the installer / wizard / compose files that set it |
 | `charon_*` metric | `charon-enforcement/references/observability.md` |

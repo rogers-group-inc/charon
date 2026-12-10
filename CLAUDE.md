@@ -178,6 +178,9 @@ is correct for all of them, and cover each shape with a test.
   gets its privilege from the OS, never from the request (rule 13); what an agent is told about
   itself is server-authoritative and bearer-scoped (rule 14); a login binding outranks an
   OS-reported one (rule 15).
+- **Browser registration (rule 20)** is off by default; with it on only a registered browser
+  sees data. It gates browser sessions only (never API tokens / agent bearers) and never
+  requires `req.secure`. Break-glass: `npm run device:enroll-code -- <username>`.
 - **Host enforcement mirrors Fortinet's.** The agent writes only its own `inet charon` nftables
   table and can only restrict; `Endpoint.hostEnforcementMode` defaults to `monitor`, turning it
   on needs `enforcement` fullwrite, and delivering a policy enforces nothing. (Rule 17.)

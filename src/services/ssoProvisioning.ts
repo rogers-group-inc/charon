@@ -11,7 +11,9 @@
  *   3. Apply the GROUP-RESOLVED role. On an EXISTING user a login with no
  *      group match LEAVES the current role (a manual assignment is not
  *      clobbered every login); a NEW user with no match gets the built-in
- *      Read-Only role and `needsRoleReview` for an operator to look at.
+ *      Restricted role (every key `none`) and `needsRoleReview` for an
+ *      operator to look at — business rule 19. All four login paths (SAML,
+ *      OIDC, LDAP, Entra App Proxy) share this branch.
  *   4. Record the normalized groups in `ssoGroups`.
  *
  * SAML and App Proxy both key on `azureOid` (the Entra object id) on purpose —
@@ -30,7 +32,8 @@ import { resolveGroupsToAccess, normalizeGroupKey } from "./groupMappingService.
 // Cap stored groups so an IdP emitting hundreds of claims can't bloat the row.
 const SSO_GROUPS_MAX = 256;
 const USERNAME_SAFE_RE = /[^a-z0-9._-]/g;
-export const DEFAULT_SSO_ROLE_NAME = "Read-Only";
+/** The built-in no-access role a first-time SSO / LDAP user lands on (rule 19). */
+export const DEFAULT_SSO_ROLE_NAME = "Restricted";
 
 export type ExternalProvider = "saml" | "oidc" | "ldap" | "entra-proxy";
 
@@ -99,11 +102,15 @@ export async function provisionExternalUser(profile: ExternalUserProfile) {
     });
   }
 
+  // New user. Resolve role: group-mapped role, else the built-in Restricted
+  // role (business rule 19) — no access until an administrator assigns one.
+  // Never fall back to anything wider: a missing role is a mis-seed, not a
+  // reason to let an unmapped newcomer read the console.
   let roleId = resolvedRoleId;
   if (!roleId) {
     const fallback = await prisma.role.findUnique({ where: { name: DEFAULT_SSO_ROLE_NAME } });
     if (!fallback) {
-      throw new AppError(500, `${provider} auto-provision: built-in "${DEFAULT_SSO_ROLE_NAME}" role not found — run the seed`);
+      throw new AppError(500, `${provider} auto-provision: built-in "${DEFAULT_SSO_ROLE_NAME}" role not found — Charon is mis-seeded (run the migrations / seed)`);
     }
     roleId = fallback.id;
   }

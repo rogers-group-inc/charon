@@ -134,3 +134,54 @@ export const adminActionLimiter = rateLimit({
   keyGenerator: (req) => req.session?.username ?? ipKeyGenerator(req.ip ?? ""),
   message: { error: "Too many administrative actions. Please wait 15 minutes and try again." },
 });
+
+/**
+ * Business rule 20(b) enrollment codes. A code is ~49 bits, lives minutes and
+ * works only for the account it names; this makes guessing hopeless. Two
+ * ceilings, both must pass: per signed-in ACCOUNT (a stolen password cannot
+ * grind codes from many addresses) and per address (a shared NAT is roomier).
+ */
+export const deviceEnrollAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  // Only mounted on session-only routes, so userId is always present.
+  keyGenerator: (req) => `user:${req.session?.userId ?? "anonymous"}`,
+  message: { error: "Too many enrollment code attempts. Please try again in 15 minutes." },
+});
+
+export const deviceEnrollAddressLimiter = makeRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: "Too many enrollment code attempts. Please try again in 15 minutes.",
+});
+
+/**
+ * Rule 20(d) Self-Registration: "Email me a code". Each one sends an email,
+ * so it is tighter than redemption: 3 an hour per account, 10 per address.
+ */
+export const selfCodeAccountLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.session?.userId ?? "anonymous"}`,
+  message: { error: "Too many codes asked for. Please try again in an hour, or ask an approver." },
+});
+
+export const selfCodeAddressLimiter = makeRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  message: "Too many codes asked for. Please try again in an hour, or ask an approver.",
+});
+
+/**
+ * Rule 20(b) registration requests (and 20(e) self-approval). The pending cap
+ * bounds the queue; this bounds the requests (each writes a row and an Event).
+ */
+export const deviceRequestLimiter = makeRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: "Too many registration requests. Please try again in 15 minutes.",
+});

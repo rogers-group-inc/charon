@@ -28,7 +28,15 @@
   high blast radius — Full Read-Write only), directory, credentials, events, apiTokens, users,
   roles, **authentication** (sign-in configuration: providers, passkeys, password policy,
   session timeout, Local Login Access, the agent sign-in mode), serverSettingsSystem,
-  serverSettingsData. Sixteen keys.
+  serverSettingsData, and the automation keys ported from Polaris (business rule 22):
+  **automationManagement** (automations, alert groups, delivery channels — write = create /
+  edit / delete), **alerts** (view alerts; write = acknowledge alerts on endpoints the caller
+  enrolled, fullwrite = any alert — rule 22(m), the owner half of Polaris's write scope), **alertClear** (write = clear / dismiss),
+  **maintenanceManagement** (endpoint maintenance schedules and ad-hoc windows, rule 22(k) —
+  write = own schedules over endpoints the caller enrolled; fullwrite = any schedule and
+  criteria-based targeting) and **contacts** (the address book, rule 22(l): read browses,
+  write edits the rows you created, fullwrite anyone's — ownership is enforced in
+  `src/api/routes/contacts.ts`). Twenty-one keys.
 - Levels `none < read < write < fullwrite` (`ACCESS_LEVELS`). `normalizePermissions()` drops
   unknown keys and bad values and defaults every key to `none`.
 - **Session snapshot**: the session carries a denormalized `SessionRoleSnapshot` (id, name,
@@ -38,7 +46,10 @@
 - **Group mapping** (SSO): `GroupMapping` rows map IdP group keys → roles;
   `pickHighestPrivilegeRoleId()` picks by `rankRole()` — admin-equivalent
   (`users` + `roles` fullwrite) outranks everything, otherwise the sum of levels, ties broken by
-  id.
+  id. A NEW user whose groups map nothing gets the built-in protected `Restricted` role (every
+  key `none`) + `needsRoleReview` — never `Read-Only`; a missing `Restricted` row is a 500
+  (`ssoProvisioning → provisionExternalUser()`, business rule 19). Its dashboard shows a
+  contact-your-administrator notice; signing in a device (`/agent-login`) still works.
 - **Escalation guards** — nobody hands out authority they do not hold. `requirePermission`
   stashes the resolved snapshot on `req.roleSnapshot` (token or session), and:
   - `assertNoPrivilegeEscalation(req, target, subject)` — a target matrix that is
@@ -133,7 +144,11 @@ Per-IP auth limiters, attached in `src/api/routes/auth.ts`: `totpCodeLimiter` (1
 TOTP confirm / disable), `passwordChangeLimiter` (15 min / 10, self and forced change),
 `passkeyCeremonyLimiter` (15 min / 60), `ssoEntryLimiter` (5 min / 120, SSO kick-offs),
 `ssoCallbackLimiter` (5 min / 300, IdP callbacks and login-page probes — an office behind one
-NAT signs in together), `entraProxyLoginLimiter` (5 min / 60, App Proxy connectors share IPs). CodeQL's
+NAT signs in together), `entraProxyLoginLimiter` (5 min / 60, App Proxy connectors share IPs). Browser registration (rule 20,
+attached in `src/api/routes/authDevices.ts`): `deviceEnrollAddressLimiter` (15 min / 20 per IP) +
+`deviceEnrollAccountLimiter` (15 min / 5 per account) on code redemption, `selfCodeAddressLimiter`
+(1 h / 10) + `selfCodeAccountLimiter` (1 h / 3) on the emailed code, `deviceRequestLimiter`
+(15 min / 20) on request / self-approve. CodeQL's
 `js/missing-rate-limiting` flags any handler that does file-system, process or credential work
 without a limiter in front of it — give a new expensive or credential-checking route one.
 `tests/unit/rateLimits.test.ts` → "limiter attachment" asserts the attachments a port or route
@@ -147,8 +162,14 @@ Moved verbatim from TOUCHES.md.
 - **Owns:** function-key catalogue, access-level ranking, session snapshot.
 - **Used by:** every authenticated route mount + `app.js` nav gating.
 - **When changing:** adding a function key → seed it on built-in roles (`prisma/seed.ts`
-  matrix — now `src/cli/seed.ts → seedDatabase()`), guard the routes, and add it to the nav
-  map + any `Charon.can()` checks in the frontend.
+  matrix — now `src/cli/seed.ts → seedDatabase()`) EXCEPT `Restricted`, whose matrix stays `{}`
+  (rule 19), write a migration that backfills it onto the existing built-in roles, skipping
+  `Restricted` (the updater never runs the seed; pattern:
+  `20261210000500_builtin_role_key_backfill`, enforced by
+  `tests/unit/functionKeyBackfill.test.ts`), guard the routes, and add it to the nav map + any
+  `Charon.can()` checks in the frontend. A request the shell makes on every page
+  (`app.js → init()`) must be ungated or wrapped in `can()` — a Restricted session reaches no
+  gated route.
 
 A client gate that names another page's permission key fails SILENTLY — no 403, the control
 just never renders. Check the route's `requirePermission` before choosing the key for a

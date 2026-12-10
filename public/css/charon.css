@@ -76,3 +76,120 @@
 .agent-login-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .agent-login-success { color: var(--color-success); font-weight: 600; margin-bottom: 0.5rem; }
 .agent-login-error { color: var(--color-danger); font-size: 0.85rem; margin: 0.75rem 0 0; }
+
+/* ── Events → Alerts panel (ported from polaris events.html inline styles) ── */
+.alerts-badge {
+  position: absolute; top: -6px; right: -6px;
+  min-width: 18px; height: 18px; padding: 0 4px; border-radius: 99px;
+  background: var(--color-danger); color: #fff;
+  font-size: 0.68rem; font-weight: 700; line-height: 18px; text-align: center;
+}
+.alerts-badge--warning { background: var(--color-warning, #ffc107); color: #000; }
+.alerts-panel-count { color: var(--color-text-tertiary); font-size: 0.78rem; }
+.slideover-meta select.alerts-panel-select { width: auto; font-size: 0.78rem; padding: 2px 6px; }
+.alert-card-body { padding: 0.65rem 0.9rem; font-size: 0.86rem; color: var(--color-text-primary); }
+.alert-card-message { white-space: pre-wrap; word-break: break-word; }
+.alert-card-meta, .alert-card-ack { margin-top: 0.4rem; font-size: 0.78rem; color: var(--color-text-secondary); }
+.alert-card-note {
+  margin-top: 0.3rem; padding: 0.4rem 0.6rem; border-left: 3px solid var(--color-border);
+  white-space: pre-wrap; color: var(--color-text-primary);
+}
+
+/* ── Shared modal options the Automations port needs (verbatim polaris
+   styles.css; Charon's styles.css copy predates them) ── */
+/* The Automations wizard's stepper (Name … Summary) needs a wider row than
+   .modal-wide's usable width; narrower screens still wrap (.stepper keeps
+   flex-wrap). */
+.modal.modal-stepper { max-width: min(94vw, 880px); }
+/* A view-only dialog (openModal options.readOnly → _lockModalReadOnly): fields
+   are disabled by the script; every body button that would change something is
+   hidden here. `data-ro-keep` keeps the ones that only show things. */
+.modal.modal-readonly .modal-body button:not([data-ro-keep]),
+.modal.modal-readonly .modal-body .aw-grip { display: none !important; }
+
+/* Deep-linked endpoint row (/endpoints.html?id=<id>, alert + conflict cards). */
+tr.row-linked > td { background: var(--color-accent-soft, rgba(74, 158, 255, 0.12)); }
+/* ─── Browser registration (business rule 20) ─────────────────────────────────
+   Ported from polaris styles.css (rule 212 there); styles.css stays verbatim,
+   so the classes live here. */
+
+/* A one-time enrollment code, shown once (Browsers slide-over → Issue
+   enrollment code). Large and spaced so it can be read aloud; user-select:all
+   so one click selects the whole code. */
+.device-enroll-code {
+  font-size: 1.6rem; font-weight: 700; letter-spacing: 2px; text-align: center;
+  padding: 0.9rem; margin: 0.25rem 0 0.75rem;
+  border: 1px dashed var(--color-border); border-radius: var(--radius-md);
+  color: var(--color-text-primary); user-select: all;
+}
+
+/* Users › Authentication › Browser Registration. */
+.dr-status { display: flex; align-items: center; gap: .5rem; font-size: .86rem; color: var(--color-text-secondary); margin-top: .75rem; }
+.dr-sec { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-tertiary); font-weight: 700; margin: 1rem 0 .45rem; }
+.dr-row { display: flex; align-items: center; gap: .5rem; font-size: .88rem; color: var(--color-text-primary); padding: .25rem 0; cursor: pointer; }
+.dr-row .dr-meta { margin-left: auto; font-size: .8rem; color: var(--color-text-tertiary); }
+.dr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; }
+.dr-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .45rem; }
+.dr-chip { display: inline-flex; align-items: center; gap: .35rem; }
+.dr-chip button { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 .1rem; font-size: 1rem; line-height: 1; }
+.dr-sum { font-size: .84rem; color: var(--color-text-secondary); margin: .9rem 0 0; padding-top: .75rem; border-top: 1px solid var(--color-border); }
+.dr-sum.dr-err { color: var(--color-danger); }
+.dr-err { color: var(--color-danger); }
+.dr-count { font-size: .84rem; color: var(--color-text-secondary); margin-right: auto; }
+.dr-people-table { max-height: 50vh; overflow: auto; }
+.dr-people-table th.cb, .dr-people-table td.cb { width: 36px; text-align: center; }
+.dr-people-table tbody tr { cursor: pointer; }
+.dr-sw { display: flex; align-items: flex-start; gap: .75rem; padding: .35rem 0; }
+.dr-swt { font-size: .9rem; color: var(--color-text-primary); font-weight: 500; }
+.dr-num { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; row-gap: .25rem; }
+.dr-num input { width: 7rem; }
+/* A block, not a flex row: a narrow column wraps it as text. */
+.dr-lock { display: block; font-size: .76rem; line-height: 1.45; color: var(--color-text-tertiary); margin-top: .25rem; }
+.dr-lock svg { vertical-align: -1px; margin-right: .3rem; }
+.dr-lock code { font-size: .74rem; overflow-wrap: anywhere; }
+.dr-info { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: .6rem .85rem; margin: .9rem 0 .2rem; font-size: .84rem; color: var(--color-text-secondary); }
+.dr-auto { margin-left: 3.1rem; }
+.dr-auto fieldset { border: 0; margin: .2rem 0 0; padding: 0; }
+.dr-auto legend { font-size: .85rem; font-weight: 500; color: var(--color-text-primary); margin-bottom: .25rem; }
+.ic-net { display: flex; align-items: center; gap: .5rem; padding: .3rem .2rem; border-bottom: 1px solid var(--color-border-light); font-size: .86rem; color: var(--color-text-primary); }
+.ic-net .mono { min-width: 9.5rem; }
+.ic-x { background: none; border: 0; color: var(--color-text-tertiary); cursor: pointer; font-size: 1.05rem; padding: 0 .3rem; margin-left: auto; }
+.dr-typed { margin-top: .6rem; }
+.dr-typed input { flex: 1; min-width: 0; box-sizing: border-box; }
+.dr-selfapp { border: 0; margin: .4rem 0 0; padding: 0; }
+.dr-selfapp legend { padding: 0; }
+/* "Can't turn the gate on yet": which check failed. */
+.tr-list { margin: .4rem 0 .9rem; padding: 0; list-style: none; font-size: .88rem; color: var(--color-text-primary); }
+.tr-list li { display: flex; gap: .5rem; align-items: flex-start; padding: .3rem 0; }
+.tr-ok { color: var(--color-success); }
+.tr-no { color: var(--color-danger); }
+/* At the owner's browser limit: pick the one approving de-registers. */
+.al-pick { display: flex; align-items: center; gap: .6rem; padding: .45rem .3rem; border-bottom: 1px solid var(--color-border-light); font-size: .87rem; color: var(--color-text-primary); cursor: pointer; }
+.al-pick .al-when { margin-left: auto; font-size: .8rem; color: var(--color-text-tertiary); }
+.al-pick-set { border: 0; margin: 0 0 .5rem; padding: 0; }
+/* An expired browser in a Browsers list: listed, greyed. */
+tr.pd-lapsed td { color: var(--color-text-tertiary); }
+tr.pd-lapsed .row-menu-trigger { color: var(--color-text-tertiary); }
+@media (max-width: 640px) {
+  .dr-grid, .dr-num { grid-template-columns: minmax(0, 1fr); }
+  .dr-auto { margin-left: 0; }
+}
+
+/* The approval page (/device-approve.html): one card inside the app shell. */
+.da-card { max-width: 30rem; border-top: 4px solid var(--da-accent, var(--color-border)); }
+.da-title { font-size: 1.05rem; font-weight: 600; margin: 0 0 .35rem; color: var(--color-text-primary); }
+.da-lead { margin: 0 0 1rem; color: var(--color-text-secondary); font-size: .875rem; line-height: 1.5; }
+.da-thumb, .da-code {
+  font-family: "Roboto Mono", monospace; font-weight: 700; letter-spacing: 2px; text-align: center;
+  border-radius: var(--radius-md); color: var(--color-text-primary);
+}
+.da-thumb { font-size: 1.5rem; padding: .7rem; border: 1px dashed var(--color-border); margin: .25rem 0 .4rem; }
+.da-code { font-size: 1.35rem; padding: .6rem; border: 1px solid var(--color-border); user-select: all; word-break: break-all; }
+.da-hint { font-size: .8rem; color: var(--color-text-tertiary); margin: 0 0 1rem; text-align: center; }
+/* Touch targets: opened from a phone more often than not. */
+.da-actions { display: flex; gap: .6rem; margin-top: 1rem; flex-wrap: wrap; }
+.da-actions .btn { min-height: 44px; flex: 1 1 auto; justify-content: center; text-decoration: none; }
+.da-foot { margin: 1rem 0 0; text-align: center; font-size: .75rem; color: var(--color-text-tertiary); }
+
+/* Deep-linked integration card (/integrations.html?id=<id>, alert + conflict links, rule 22). */
+.integration-card.integration-card--linked { outline: 2px solid var(--color-accent); outline-offset: 2px; }

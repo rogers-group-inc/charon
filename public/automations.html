@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Charon — Automations</title>
+  <script src="/js/theme-init.js"></script>
+  <script src="/js/display-time.js"></script>
+  <link rel="expect" href="#polaris-nav-ready" blocking="render">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/page-transitions.css">
+  <link rel="stylesheet" href="/css/charon.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main">
+      <div class="page-header">
+        <h2>Automations</h2>
+        <div class="page-header-actions"></div>
+      </div>
+
+      <!-- Table head row (styles.css): the section tabs as folder tabs on the
+           table's top edge, and the Automations list controls on the same line.
+           renderPageControls fills #rules-pagination-top (Refresh / Clear
+           Filters / Show N, no page buttons inside a head row) and
+           #rules-pagination below the table; data-head-for shows the cluster
+           only while the Automations tab is active. -->
+      <div class="table-head-row folder-head-card">
+        <div class="page-tabs page-tabs-glass" id="auto-tabs">
+          <button type="button" class="page-tab active" data-tab="manage" id="auto-tab-manage-btn" style="display:none">Automations</button>
+          <button type="button" class="page-tab" data-tab="delivery" id="auto-tab-delivery-btn" style="display:none">Delivery</button>
+          <button type="button" class="page-tab" data-tab="groups" id="auto-tab-groups-btn" style="display:none">Alert Groups</button>
+          <button type="button" class="page-tab" data-tab="contacts" id="auto-tab-contacts-btn" style="display:none">Address Book</button>
+        </div>
+        <!-- The page's action buttons, moved from the header into the tab
+             row, left of the list controls. Each tab's + Add sits RIGHT of
+             Refresh: the other tabs' after the header Refresh below; + New
+             Automation is moved by automations.js into the Manage tab's
+             list-controls row, after that row's own Refresh. -->
+        <div class="table-head-controls">
+          <!-- Automation settings (Global Quiet Times, rule 22(j), polaris 92). Shown
+               with automationManagement:read; the verbs inside need write. -->
+          <button class="btn btn-secondary btn-icon-only" id="btn-automation-settings" style="display:none" title="Automation settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" style="vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>Settings</button>
+          <button class="btn btn-primary" id="btn-new-rule" style="display:none">+ New Automation</button>
+          <button class="btn btn-glyph btn-glyph-refresh btn-secondary" id="btn-refresh" title="Refresh">Refresh</button>
+          <button class="btn btn-primary" id="btn-add-channel" style="display:none">+ Add Channel</button>
+          <button type="button" class="btn btn-primary" id="ag-new-btn" style="display:none">+ New Group</button>
+          <button class="btn btn-primary" id="btn-add-contact" style="display:none">+ Add Contact</button>
+        </div>
+        <div id="rules-pagination-top" class="table-head-controls" data-head-for="manage"></div>
+      </div>
+
+      <!-- ─── Manage tab ───────────────────────────────────────────────── -->
+      <!-- Folder card (styles.css "Folder CARD"): every tab's panel sits in
+           one viewport-tall card the tabs open into. A table panel fills it
+           (its page navigation sits below the card); the others scroll inside it. -->
+      <div class="folder-card folder-body">
+        <div class="page-tab-panel active" id="auto-tab-manage">
+          <!-- .table-wrapper-sticky: the header row freezes and scrolling happens
+               INSIDE the wrapper, which fills the folder card's height. -->
+
+          <div class="table-wrapper table-wrapper-sticky">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:200px" data-col-id="name"     data-sf-key="name"      data-sf-type="string">Name</th>
+                  <!-- "Type" now that the four prose columns describe the automation:
+                       this one exists to FILTER by trigger kind, which the sentence
+                       can't do. Its data-sf-key is unchanged so stored per-user sort
+                       + filter prefs keep working. -->
+                  <th style="width:110px" data-col-id="trigger"  data-sf-key="triggerType" data-sf-type="string">Type</th>
+                  <th style="width:100px" data-col-no-resize="true" data-col-id="severity" data-sf-key="severity"  data-sf-type="string" data-sf-options="notice|informational|warning|serious|critical">Severity</th>
+                  <th style="width:110px" data-col-no-resize="true" data-col-id="enabled"  data-sf-key="enabled"   data-sf-type="string" data-sf-options="true=Enabled|false=Disabled">Enabled</th>
+                  <!-- The automation's Quiet time step (rule 22(j), polaris 92): whether the
+                       global quiet times apply to it, are ignored (it always sends), or
+                       are overridden by a quiet time of its own. Filterable so "which
+                       automations page through the night" is one click. -->
+                  <th style="width:140px" data-col-no-resize="true" data-col-id="quiet" data-sf-key="quietMode" data-sf-type="string" data-sf-options="global=Global|ignore=Ignores global|override=Overrides global">Quiet time</th>
+                  <!-- The automation in its own words, one column per part of the
+                       builder. Each is the SAME sentence the wizard shows on that
+                       step (PolarisAutomationSentences), so the list and the editor
+                       can't describe one automation two ways. Filters are plain
+                       text-contains over the sentence, which is what makes "every
+                       automation that emails" or "everything about packet loss"
+                       answerable from the list. -->
+                  <th style="width:240px" data-col-id="devices"  data-sf-key="devicesSummary" data-sf-type="string">Devices</th>
+                  <th style="width:280px" data-col-id="trigsum"  data-sf-key="triggerSummary" data-sf-type="string">Trigger</th>
+                  <th style="width:240px" data-col-id="resetsum" data-sf-key="resetSummary"   data-sf-type="string">Reset</th>
+                  <th                       data-col-id="actsum"   data-sf-key="actionsSummary" data-sf-type="string">Actions</th>
+                  <!-- WHO the automation reaches. The cell is the flat deduped
+                       address list (so the filter answers "every automation that
+                       mails Jane"); the hover breaks it down by base / severity
+                       band / escalation tier / reset, each with its channel. -->
+                  <th style="width:220px" data-col-id="addresses" data-sf-key="addressesSummary" data-sf-type="string">Addresses</th>
+                  <th style="width:120px" data-col-id="createdBy" data-sf-key="createdBy" data-sf-type="string">Created by</th>
+                </tr>
+              </thead>
+              <tbody id="rules-tbody">
+                <tr><td colspan="11" class="empty-state">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ─── Delivery tab ─────────────────────────────────────────────────
+             Operator-managed list of outbound delivery channels (email/chat/push),
+             set up like the Integrations page. Rules reference these by id. -->
+        <div class="page-tab-panel folder-card-scroll" id="auto-tab-delivery">
+          <p style="font-size:0.85rem;color:var(--color-text-tertiary);margin:0 0 1rem">
+            Configure where notifications are delivered. Add SMTP / Microsoft 365 email, Pushbullet, Slack or Microsoft Teams channels, then reference them from an automation's <strong>Notify</strong> action. In-app alerts (the Alerts panel on the Events page) are always on.
+          </p>
+          <!-- One two-column card grid for the whole tab: the Web Push card and
+               every channel card are siblings in it (both containers are
+               display:contents), so the capability toggle sits in a column beside
+               the destinations instead of spanning the page above them. -->
+          <div class="delivery-grid">
+            <!-- Web Push is a server capability rather than a destination, so it
+                 gets a plain on/off card instead of a channel form. Who receives a
+                 given push is chosen per Notify action when an automation is built. -->
+            <div id="web-push-card"></div>
+            <div id="channels-list"><p class="empty-state">Loading...</p></div>
+          </div>
+        </div>
+
+        <!-- ─── Alert Groups tab ──────────────────────────────────────────────
+             AlertGroup registry: a named set of automations
+             whose alerts about ONE device fold into a single alert. The group
+             owns DELIVERY — recipients, escalation, reminders, the ack-note
+             policy — while its members keep owning DETECTION. Gated by
+             automationManagement, like the automations themselves: a group
+             decides who gets paged about every one of its members. -->
+        <div class="page-tab-panel folder-card-scroll" id="auto-tab-groups">
+          <!-- + New Group is on the tab row, right of Refresh. -->
+          <p style="font-size:0.85rem;color:var(--color-text-tertiary);margin:0 0 1rem;max-width:60ch">
+            A group folds everything its automations raise about one device into a <strong>single alert</strong> — one message, one acknowledgement, up until the last problem clears. The group decides who is told and how it escalates; its automations keep deciding what to watch for.
+          </p>
+          <div id="ag-list"><p class="empty-state">Loading...</p></div>
+        </div>
+
+        <!-- ─── Address Book tab ──────────────────────────────────────────────
+             Every address an alert can route to (rule 22(l)). Gated by the
+             ownership-dimensioned contacts key: read browses, write adds +
+             curates your own rows. The panel is rendered by
+             PolarisAddressBook.renderTab as the SAME pane the recipient picker
+             in the automation wizard opens — one renderer, so the page that
+             manages recipients can't show less than the modal that picks them. -->
+        <div class="page-tab-panel folder-card-scroll" id="auto-tab-contacts">
+          <p style="font-size:0.85rem;color:var(--color-text-tertiary);margin:0 0 1rem">
+            Everyone Charon can send an alert: address-book <strong>contacts</strong> (an address with no Charon account — a distribution list, an on-call rotation, a vendor NOC) and <strong>Charon user accounts</strong>. Give a contact an <strong>endpoint filter</strong> and an automation's <strong>Notify</strong> action can route to “the contacts responsible for the triggering endpoint” instead of a hand-picked list.
+          </p>
+          <div id="contacts-list"><p class="empty-state">Loading...</p></div>
+        </div>
+
+      </div>
+      <!-- Page navigation sits below the card (Refresh / Clear Filters are on
+           the tab row only). -->
+      <div class="pagination folder-card-nav" id="rules-pagination" style="display:flex;align-items:center;gap:12px;justify-content:center"></div>
+    </main>
+  </div>
+
+  <!-- Polaris-port page: settings-api.js is polaris's api.js (api.<namespace>.*,
+       showToast, escapeHtml, ...) and replaces Charon's api.js on this page;
+       settings-ui.js carries polaris's modal / confirm / prefs helpers, and
+       automations-ui.js the few polaris app-modals / app-rows helpers the
+       automation editor reads (showChoice, showPrompt, wireModalStepKeys,
+       tabbedBodyHTML, renderPageControls). -->
+  <script src="/js/settings-api.js"></script>
+  <script src="/js/folder-tabs.js"></script>
+  <script src="/js/panel-lock.js"></script>
+  <script src="/js/brand-logo.js"></script>
+  <script src="/js/theme-core.js"></script>
+  <script src="/js/app.js"></script>
+  <span id="polaris-nav-ready" hidden></span>
+  <script src="/js/settings-ui.js"></script>
+  <script src="/js/automations-ui.js"></script>
+  <script src="/js/table-sf.js"></script>
+  <script src="/js/row-menu.js"></script>
+  <script src="/js/push.js"></script>
+  <script src="/js/condition-builder.js"></script>
+  <script src="/js/recurrence-editor.js"></script>
+  <!-- The quiet-time policy editor (rule 22(j), polaris 92). After recurrence-editor.js,
+       which it builds on; before the two wizards that render it. -->
+  <script src="/js/quiet-time-editor.js"></script>
+  <!-- The shared device-selection vocabulary. Must precede automations-wizard.js
+       and alert-groups.js, which read it while assembling a modal body. -->
+  <script src="/js/scope-vocabulary.js"></script>
+  <!-- Alert Groups tab. After the two modules above, which its editor reads;
+       before automations.js, which wires its tab button and refresh handler to
+       window.PolarisAlertGroups. -->
+  <script src="/js/alert-groups.js"></script>
+  <!-- Settings modal + the global quiet-time wizard (rule 22(j), polaris 92). Before
+       automations.js, which wires the Settings button to window.PolarisAutomationSettings. -->
+  <script src="/js/quiet-time-wizard.js"></script>
+  <script src="/js/automations-settings.js"></script>
+  <script src="/js/automations.js"></script>
+  <script src="/js/automations-address-book.js"></script>
+  <script src="/js/recipient-picker.js"></script>
+  <script src="/js/automations-wizard.js"></script>
+  <script src="/js/automations-wizard-recipients.js"></script>
+  <script src="/js/automations-wizard-sentences.js"></script>
+  <script src="/js/automations-wizard-dimensions.js"></script>
+  <script src="/js/automations-wizard-filters.js"></script>
+  <script src="/js/automations-portability.js"></script>
+</body>
+</html>

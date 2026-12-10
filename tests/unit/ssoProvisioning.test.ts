@@ -13,6 +13,7 @@ import { provisionExternalUser, deriveUsername, normalizeGroupList } from "../..
 import { invalidateGroupMappingCache } from "../../src/services/groupMappingService.ts";
 import { probeIdpUrl } from "../../src/services/ssoProbe.ts";
 
+const RESTRICTED = { id: "r-restricted", name: "Restricted" };
 const READ_ONLY = { id: "r-ro", name: "Read-Only" };
 
 beforeEach(() => {
@@ -20,7 +21,7 @@ beforeEach(() => {
   invalidateGroupMappingCache();
   prisma.groupMapping = { findMany: vi.fn().mockResolvedValue([{ groupKey: "cn=ops,dc=x", roleId: "r-op" }]) };
   prisma.role = {
-    findUnique: vi.fn(async ({ where }: any) => (where.name === "Read-Only" ? READ_ONLY : where.id ? { id: where.id } : null)),
+    findUnique: vi.fn(async ({ where }: any) => (where.name === "Restricted" ? RESTRICTED : where.name === "Read-Only" ? READ_ONLY : where.id ? { id: where.id } : null)),
     findMany: vi.fn().mockResolvedValue([]),
   };
   prisma.user = {
@@ -48,10 +49,24 @@ describe("ssoProvisioning", () => {
     expect(u.ssoGroups).toEqual(["cn=ops,dc=x"]);
   });
 
-  it("falls back to Read-Only + needsRoleReview when no group maps", async () => {
-    const u = await provisionExternalUser({ provider: "oidc", externalIdField: "oidcSubject", externalId: "sub-1", usernameHint: "x@y", groups: [] });
-    expect(u.roleId).toBe("r-ro");
+  // Business rule 19: an unmapped newcomer gets NO access, on every login path.
+  it.each([
+    ["saml", "azureOid"],
+    ["oidc", "oidcSubject"],
+    ["ldap", "ldapUid"],
+    ["entra-proxy", "azureOid"],
+  ] as const)("a new %s user with no group match lands on Restricted + needsRoleReview (rule 19)", async (provider, externalIdField) => {
+    const u = await provisionExternalUser({ provider, externalIdField, externalId: `id-${provider}`, usernameHint: "x@y", groups: ["cn=unmapped"] });
+    expect(u.roleId).toBe("r-restricted");
     expect(u.needsRoleReview).toBe(true);
+    expect(u.authProvider).toBe(provider);
+  });
+
+  it("refuses with 500 when Restricted is missing — never falls back to a wider role (rule 19)", async () => {
+    prisma.role.findUnique = vi.fn(async ({ where }: any) => (where.name === "Read-Only" ? READ_ONLY : null));
+    await expect(provisionExternalUser({ provider: "oidc", externalIdField: "oidcSubject", externalId: "sub-1", usernameHint: "x@y", groups: [] }))
+      .rejects.toMatchObject({ httpStatus: 500 });
+    expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
   it("keeps an existing user's role when nothing maps, and suffixes a colliding new username", async () => {

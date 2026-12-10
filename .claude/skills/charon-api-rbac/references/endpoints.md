@@ -14,12 +14,19 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
 - `POST   /auth/login/password-change` — forced change, only after every factor; `passwordChangeLimiter`
 - `POST   /auth/logout`
 - `GET    /auth/me`             — 401 when signed out; else user, authProvider, role + colour,
-  permissions, totpEnabled, autoLogoutMinutes, timezone, detectedTimezone, serverTimezone
-  (drives `Charon.init()`)
+  permissions, totpEnabled, autoLogoutMinutes, timezone, detectedTimezone, serverTimezone,
+  theme + themeSource (business rule 21: the account's own theme, else the server default, else
+  null; `themeSource` is `user` / `server` / `none`),
+  deviceApprover (on the browser approver list AND the gate on — rule 20(c)) (drives `Charon.init()`)
 - `/me/timezone` (`userTimezone.ts`, behind `requireAuth`, NO function-key gate; it needs a session):
   `GET` returns `{timezone, serverTimezone, options}`; `PUT {timezone}` (Zod-strict IANA name or
   `"auto"`, audited `user.timezone.changed`); `POST /detected {timezone}` (the browser's zone on
   boot; best-effort, always 200 when authenticated)
+- `/me/theme` (`userTheme.ts`, behind `requireAuth`, NO function-key gate; it needs a session;
+  business rule 21): `GET` returns `{theme, source, own, serverDefault}`; `PUT {theme}` (checked
+  by `userThemeService → normalizeThemePreference()`, 400 on anything else, `"auto"` refused;
+  `null` hands the account back to the server default). Audited `user.theme.changed`, except a
+  band step (erdtree → erdtree), which is saved silently
 - `GET    /auth/password-policy` — PUBLIC: policy, rule labels, limits (wizard + forced change need it)
 - Self-service, `requireSessionUser` (a session, never an API token):
   `PUT /auth/password` (`passwordChangeLimiter`; revokes other sessions, rotates this one),
@@ -53,8 +60,36 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
   (current password required), `POST /auth/passkeys/register`, `PATCH|DELETE /auth/passkeys/:id`
 - `GET|PUT /auth/passkey-settings` — `authentication` read / write
 
+### Browser registration — self (`src/api/routes/authDevices.ts`, mounted at `/auth`; business rule 20)
+The registration screen's routes are in `DEVICE_GATE_ALLOWED` (`src/api/middleware/deviceGate.ts`),
+so an unregistered browser can reach them; the rest are gated like everything else.
+- `GET    /auth/device` — this browser's state (`active` / `pending` / unregistered), what the screen
+  may offer (request, self-approve, enrollment code, emailed code — `emailAvailable`), suggestedName
+- `POST   /auth/device/request` (`deviceRequestLimiter`) — ask an approver (409 when the gate is off)
+- `POST   /auth/device/self-approve` (`deviceRequestLimiter`) — only as `selfApproval` allows (20(e))
+- `POST   /auth/device/enroll` (`deviceEnrollAddressLimiter` 15 min / 20 per IP +
+  `deviceEnrollAccountLimiter` 15 min / 5 per account) — redeem a one-time code
+- `POST   /auth/device/email-code` (`selfCodeAddressLimiter` 1 h / 10 + `selfCodeAccountLimiter`
+  1 h / 3) — Self-Registration; 503 while no email channel (SMTP / Microsoft 365) is enabled
+- My browsers (`requireSessionUser`): `GET /auth/devices` (Endpoint column with `endpoints:read`),
+  `POST /auth/devices/sign-out-others`, `POST /auth/devices/:deviceId/sign-out`,
+  `PATCH|DELETE /auth/devices/:deviceId` — never the browser you are on
+
+### Browser registration — admin and approvers (`src/api/routes/devices.ts`, mounted at `/devices`)
+No function key: gated inside the file.
+- Admin-equivalent SESSION only (`requireAdminSession`: `users` AND `roles` fullwrite, an API token
+  refused): `GET|PUT /devices/approvers`, `POST /devices/approvers/preview`,
+  `GET|PUT /devices/settings` (GET adds `emailAvailable`; PUT 409 `gate_enable_refused` when the
+  actor's or every approver's browser is unregistered)
+- On the approver list (`requireDeviceApprover`, session only): `GET /devices`,
+  `GET /devices/pending-count`, `GET /devices/:id`, `POST /devices/:id/approve` (`replaceDeviceId`
+  at the person's limit), `POST /devices/:id/reject`, `POST /devices/:id/revoke`,
+  `POST /devices/enrollment-codes` — revoke and codes keep rule 10's escalation guard; approving
+  one's own browser or issuing oneself a code is 403 unless `selfApproval` covers the caller
+
 ### Users — `users read` (`src/api/routes/users.ts`)
-- `GET    /users` — accounts + isOnline / totpEnabled / passkeyCount / needsRoleReview
+- `GET    /users` — accounts + isOnline / totpEnabled / passkeyCount / needsRoleReview /
+  deviceCount / signedInDeviceCount (+ pendingDeviceCount for an approver with the browser gate on)
 - `POST   /users` (write) — local account; role may not exceed the caller (`assertGrantWithinCaller`)
 - `PUT    /users/:id/password`, `PUT /users/:id/role`, `DELETE /users/:id/totp`,
   `DELETE /users/:id/passkeys`, `DELETE /users/:id` (write) — refused on an admin-equivalent
@@ -62,6 +97,10 @@ Access gate and are CSRF-exempt (`/api/v1/auth/login` prefix).
   the target's sessions are revoked
 - `DELETE /users/:id/role-review` (write) — dismiss the new-SSO-account flag
 - `GET    /users/:id/passkeys`
+- `GET    /users/:id/devices` — the account's browsers (Endpoint column with `endpoints:read`);
+  `POST /users/:id/devices/sign-out-all`, `POST /users/:id/devices/:deviceId/sign-out`,
+  `PATCH|DELETE /users/:id/devices/:deviceId` (write; same admin-equivalent guard; never the
+  caller's own current browser)
 
 ### Roles — per route (`src/api/routes/roles.ts`)
 - `GET    /roles/functions`, `GET /roles`, `GET /roles/:id` — `roles` read
@@ -103,7 +142,7 @@ caller's own identity; `requireSessionUser` (an API token is refused) + `agentLo
 - `GET    /endpoints`
 - `GET    /endpoints/:id`                — includes tags
 - `POST   /endpoints/:id/revoke`         — `endpoints write`
-- `PATCH  /endpoints/:id/host-enforcement` — `{ mode: "monitor" | "enforce" }`; **`enforcement` fullwrite** (business rule 17); Event + `refresh-state` to that agent
+- `PATCH  /endpoints/:id/host-enforcement` — `{ mode: "monitor" | "enforce", notify? }`; **`enforcement` fullwrite** (business rule 17); Event + `refresh-state` to that agent. `notify` is a `NotifySpec` (`operationNotifyService → notifySpecSchema`: To / Cc / Bcc + email `channelIds`); the install's policy fills an empty one or refuses 400 before the write (business rule 23); answers `{ id, hostEnforcementMode, changed, notified }`
 - `GET    /endpoints/host-enforcement/always-allow` (`enforcement` read), `PUT` (**`enforcement` fullwrite**) — `{ cidrs[] }`; mounted before `/:id`
 
 ### Agent push deployments — `endpoints read` (`src/api/routes/agentDeploy.ts`, mounted at `/agent-deployments`)
@@ -129,7 +168,7 @@ caller's own identity; `requireSessionUser` (an API token is refused) + `agentLo
 - `POST   /integrations/:id/discover` — 202, queues a run (directory sources only) — `integrations write`
 - `DELETE /integrations/:id/discover` — cancel a run — **`integrations fullwrite`**
 - `POST   /integrations/:id/query` — READ-ONLY API console with the stored credentials (FMG `get`, FortiGate / Graph GET, LDAP search, Azure Resource Manager GET — plus POST to the Resource Graph query endpoint only), audited — **`integrations fullwrite`**
-- `PATCH  /integrations/:id/enforcement` — **`enforcement fullwrite`** (dry_run ⇄ enforce)
+- `PATCH  /integrations/:id/enforcement` — **`enforcement fullwrite`** (dry_run ⇄ enforce); `{ mode, notify? }` as the host switch above (business rule 23); 404 for an unknown integration; a no-op writes nothing; answers `{ ok, mode, changed, notified }`
 - `GET    /integrations/:id/enforcement-state` — `enforcement read`
 
 ### Directory — `directory read` (`src/api/routes/directory.ts`)
@@ -241,6 +280,9 @@ declares its own `requirePermission`. "sys" = `serverSettingsSystem`, "data" =
   `PUT /branding`, `POST /branding/logo` (multipart, magic-byte checked, no SVG),
   `DELETE /branding/logo` — sys write
 - `GET|PUT /server-settings/reboot` (sys read / write)
+- `GET /server-settings/default-theme` — no permission key (as in polaris; `/me/theme` echoes it
+  anyway); `PUT /default-theme {theme}` — sys write; `null` clears it; audited
+  `server.default_theme.changed` (business rule 21)
 
 **Credentials** (`credentials.ts`)
 - root mount `/credentials`: `GET /`, `GET /usage`, `GET /:id`, `GET /:id/usage` (credentials
@@ -269,3 +311,83 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 
 ### Events — `events read` (`src/api/routes/events.ts`)
 - `GET    /events` — paginated, filtered audit log
+
+### Automations — per route `automationManagement` (`src/api/routes/notificationRules.ts`, mounted at `/automations`)
+- `GET    /automations` — every automation (api_call headers masked; broken references flagged)
+- `GET    /automations/schema` — the wizard's vocabulary catalog (triggers, metrics, fields, scope conditions, channel types)
+- `GET    /automations/scope-options` — `{ assetTypes, osPlatforms, managedBy, domains, tags, roles }` for the scope builder
+- `GET    /automations/recipient-users` — the recipient picker's user list
+- `POST   /automations/dimension-values` — device-filter values (hostname / IP / MAC) — read
+- `POST   /automations/preview` — which endpoints would match / fire now — write
+- `POST   /automations/message-example` — the rendered alert message for a sample endpoint — write
+- `POST   /automations/test-delivery` — a real send of a test alert through the chosen actions (`testRun` alert) — write
+- `POST   /automations` · `PUT /automations/:id` · `DELETE /automations/:id` — write; `notification_rule.*` Events
+  (Polaris's poll-cadence, capacity-alert-hold and removal-impact endpoints are not carried.)
+
+### Alert groups — per route `automationManagement` (`src/api/routes/alertGroups.ts`, mounted at `/automations/groups`)
+- `GET    /automations/groups` · `GET /automations/groups/:id` — read
+- `GET    /automations/groups/joinable` — automations whose trigger can join a group — read
+- `GET    /automations/groups/:id/removal-impact` — what deleting the group changes — read
+- `POST   /automations/groups` · `PUT /automations/groups/:id` · `POST /automations/groups/:id/clone` · `DELETE /automations/groups/:id` — write; `alert_group.*` Events
+
+### Global quiet times — per route `automationManagement` (`src/api/routes/quietTimeSchedules.ts`, mounted at `/automations/quiet-times`; rule 22(j))
+- `GET    /automations/quiet-times` · `GET /automations/quiet-times/:id` — read
+- `GET    /automations/quiet-times/summaries` · `GET /automations/quiet-times/summaries/:id` — the summary log and one summary's covered / listed / recipients — read
+- `GET    /automations/quiet-times/summaries/:id/email?address=` — the copy one recipient got — read
+- `POST   /automations/quiet-times/summaries/:id/resend` — retry the recipients not yet reached — write; `quiet_time.summary_resent`
+- `POST   /automations/quiet-times` · `PUT /automations/quiet-times/:id` · `DELETE /automations/quiet-times/:id` — write; `quiet_time.*` Events
+
+### Delivery channels — per route `automationManagement` (`src/api/routes/notificationChannels.ts`, mounted at `/delivery-channels`)
+- `GET    /delivery-channels` · `GET /delivery-channels/:id` — read; secrets masked (rule 22g)
+- `GET    /delivery-channels/web-push` — the Web Push singleton's state — read
+- `PUT    /delivery-channels/web-push` — turn Web Push on / off — write
+- `POST   /delivery-channels/web-push/test` — a test push to the caller's own browsers — write
+- `POST   /delivery-channels` · `PUT /delivery-channels/:id` · `DELETE /delivery-channels/:id` — write (delete refused while referenced); `notification_channel.*` Events
+- `POST   /delivery-channels/:id/test` — send a test through the channel — write
+- `POST   /delivery-channels/:id/generate-vapid` — mint and seal the VAPID keypair — write
+
+### Alerts — per route `alerts` / `alertClear` (`src/api/routes/notifications.ts`, mounted at `/alerts`)
+- `GET    /alerts` — `?severity=&acknowledged=&assetId=&search=&includeCleared=&sortBy=&sortDir=&limit=&offset=`; rows carry `canAcknowledge` / `canClear` for the caller (rule 22(m)) — `alerts` read
+- `GET    /alerts/counts` — `{ live, unacknowledged, acknowledged, bySeverity }` (test alerts excluded) — `alerts` read
+- `GET    /alerts/:id` — one alert for the viewer (the ack page) — `alerts` read
+- `POST   /alerts/acknowledge` — `{ ids (≤ 2000), note?, source?: ack_page | web_push_action }` (default source `ui`) — `alerts` write, scoped below fullwrite to alerts on endpoints the caller enrolled; every id checked before any write (rule 22(m)); a required ack note is enforced
+- `POST   /alerts/clear` — `{ ids (≤ 2000) }` — `alertClear` write + the same `alerts` scope as acknowledge (rule 22(m)); runs reset actions
+
+### Maintenance schedules — per route `maintenanceManagement` (`src/api/routes/maintenanceSchedules.ts`, mounted at `/maintenance-schedules`)
+- `GET    /maintenance-schedules` — every schedule; rows carry `canEdit` for a write caller (own schedules, or all at fullwrite) — read
+- `GET    /maintenance-schedules/occurrences` — `?from=&to=` occurrences of the enabled schedules — read
+- `GET    /maintenance-schedules/server-time` — the server's zone / offset (`serverClockInfo`) for the modal's wall-clock fields — read
+- `GET    /maintenance-schedules/endpoints/:endpointId` — the endpoint's open windows, holds and schedule membership — read
+- `POST   /maintenance-schedules/endpoints/:endpointId/release` — end the endpoint's current maintenance (closes `operator`, suppressed for the occurrence) — write, endpoint must be the caller's unless fullwrite
+- `POST   /maintenance-schedules/preview` — `{ criteria?, assetIds? }` → matching endpoints (≤ 50 listed) — write
+- `POST   /maintenance-schedules` · `PUT /maintenance-schedules/:id` · `DELETE /maintenance-schedules/:id` — write; `assertScheduleInScope`: write = own schedule, explicit endpoint ids the caller enrolled, no criteria (403); fullwrite = any. Reconciles inline; writes `maintenance_schedule.*` Events
+
+### Notification preference — per route `alerts` read (`src/api/routes/notificationPreference.ts`, mounted at `/me/notification-preference`)
+- `GET    /me/notification-preference` — `{ preference, options }` for the session account
+- `PUT    /me/notification-preference` — `{ preference: email | push | any }`; a bearer with no session account gets 401
+
+### Push subscriptions — per route `alerts` read (`src/api/routes/pushSubscriptions.ts`, mounted at `/push-subscriptions`)
+- `GET    /push-subscriptions/key` — `{ enabled, publicKey }` (empty key while Web Push is off)
+- `POST   /push-subscriptions` — save this browser's subscription for the session user (`oldEndpoint` replaces a rotated one)
+- `DELETE /push-subscriptions` — remove this browser's subscription (the caller's own only)
+
+### Enforcement notifications — per route `enforcement` (`src/api/routes/enforcementNotify.ts`, mounted at `/enforcement-notify`; business rule 23)
+- `GET    /enforcement-notify/defaults` — **`enforcement fullwrite`**; what the mode-change dialog opens with: `{ notify, users, catalog, channels, policy }`
+- `GET    /enforcement-notify/policy` — `enforcement read`; `{ policy, canEdit }`, plus the picker catalogue (`users`, `catalog`, `channels`) only when `canEdit` (fullwrite)
+- `PUT    /enforcement-notify/policy` — **`enforcement fullwrite`**; `{ required, recipients? }` → `{ policy }`; one `setting.operation_notify_policy_updated` Event per real change
+
+### Conflicts — `events read` (`src/api/routes/conflicts.ts`, mounted at `/conflicts`)
+- `GET    /conflicts` — `?mine=1&kind=` — enforcement drift / error rows and duplicate endpoints, capped (`LIST_CAP`); a bearer's "mine" is empty
+- `GET    /conflicts/count` — `{ count, scope }` by the account's `conflictScope`; a bearer counts all (rule 22h)
+- `GET    /conflicts/scope` · `PUT /conflicts/scope` — `{ scope: all | mine }`, the session account's own (400 without one)
+- `POST   /conflicts/:id/retry` — `enforcement` write; re-queues the enforcement sync for a retryable enforcement conflict (never leaves dry-run); writes `conflict.retry`
+
+### Contacts (address book) — per route `contacts` (`src/api/routes/contacts.ts`, mounted at `/contacts`; rule 22(l))
+- `GET    /contacts` — `?q&origin&limit&offset` — `contacts` read; one page + `total` (limit ≤ 200); `directorySources` is always empty (no directory sync in Charon)
+- `GET    /contacts/search` — `?q` — `contacts` read, rate-limited 240/min; Charon users ∪ manual contacts, deduped by address (user wins), ≤ 50
+- `POST   /contacts/preview` — `contacts` read; `{ assetCondition?, assetAllDevices?, assetIds? }` → `{ matchCount, unmonitoredCount (revoked), sample ≤ 100 }`
+- `GET    /contacts/filter-schema` — `contacts` read; the endpoint scope vocabulary + option lists (so browsing the book needs no `automationManagement`)
+- `GET    /contacts/endpoint-search` — `?q` — `contacts` read + `endpoints` read; bounded (≤ 25) non-revoked endpoints by hostname / IP, for pinning
+- `GET    /contacts/:id` — `contacts` read
+- `POST   /contacts` — `contacts` write; `createdBy` = the actor; 409 on a duplicate address; writes `contact.created`
+- `PUT    /contacts/:id` · `DELETE /contacts/:id` — `contacts` write and the row's creator, or `contacts` fullwrite (polaris rule 43(c)); writes `contact.updated` / `contact.deleted`

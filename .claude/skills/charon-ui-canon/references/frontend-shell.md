@@ -6,7 +6,8 @@ Vanilla, no build. `api.js` (CSRF-threaded fetch, 401→login), `app.js`
 (`Charon.init()` → fetch `/auth/me` → render permission-gated sidebar → page
 load; toast; theme), `table-sf.js` + `styles.css` (verbatim from polaris) +
 `charon.css` (overlay), `theme-init.js` (polaris theme system, below). Pages: login, index (dashboard), endpoints, tags,
-groups, integrations, server-settings (tabbed), events, users, account, signed-out, setup.
+groups, integrations, server-settings (tabbed), events, users, account, agent-login, device-approve,
+signed-out, setup, and device (the browser-registration screen, no app shell).
 
 ## Nav and permission gating
 
@@ -18,7 +19,12 @@ when `can(permKey, "read")` — `permKey` may be an array, any one of which suff
 - **Timezone: <zone>**. This opens app.js's own `#tz-modal` picker, which reads and writes `/me/timezone`.
 - **Layout: 16:9 / 16:10 / Auto**. This is per browser: localStorage `charon-layout` sets
   `<html data-layout>`, which styles.css's `--layout-max-width` reads.
+- **Themes: Dark / Light / Erdtree / Custom** (business rule 21; Dark / Light name a Default theme). This opens the Themes
+  dialog (`public/js/theme-picker.js`, fetched on first use by `app.js → openThemesDialog`),
+  which reads and writes `/me/theme`. It is per ACCOUNT, not per browser.
 - **My account**.
+- **My browsers**. The browsers this account signed in from (business rule 20): app.js loads
+  `user-devices.js` on first use and calls `CharonDevices.openMine()` (`/auth/devices`).
 - **Logout**.
 
 Unlike polaris, the password, two-factor and passkey setup rows are not in the menu. They live on
@@ -56,26 +62,63 @@ comment); the sidebar, login and favicon pick it up, swapping on a theme-family 
 An uploaded logo also becomes the favicon. `tests/unit/brandLogo.test.ts` covers the resolver
 and fails if `ART` names a missing file.
 
+## Registered-browser gate, client half (business rule 20)
+
+With the gate on, the server answers every data request from a browser that is not a
+registered browser of the signed-in account with one refusal, 403
+`{code:"device_not_registered"}`. `app.js` (top of the file, `window.CharonDeviceGate`) wraps
+`window.fetch` once, so both client layers and every raw fetch are covered: on that refusal
+it clears sessionStorage, Cache Storage and every localStorage key except
+`DEVICE_GATE_KEEP_KEYS` (`charon-theme`, `charon-branding`, `charon-layout`), then
+`location.replace("/device.html")`. `Charon.init()` sends the same refusal from `/auth/me` to
+the gate instead of the login page. `device.js` keeps its own copy of the keep list (it loads
+no app.js); `tests/unit/deviceGateClient.test.ts` runs the real block and holds the two lists
+equal. A new appearance-only localStorage key belongs in both lists, or the gate wipes it.
+
+The Users nav item carries `#nav-device-dot` (yellow) while browsers wait for approval:
+`refreshDeviceDot()` polls `/devices/pending-count` every 30 s, only for an approver
+(`/auth/me → deviceApprover`); `window.refreshDeviceDot` lets the Browsers slide-over
+refresh it after an approval.
+
 ## Theme system (polaris's, ported whole)
 
-Three selectable themes — `morning`, `noon` (daylight family) and `nightfall` (dark, the
-default) — plus `afternoon`, a transit palette the dial fades through but never saves. The
-retired `dark` / `light` ids match nothing and fall back to the OS preference.
+Three theme SETS per account (business rule 21, polaris rule 216), chosen in the Themes dialog
+and stored on the User (`/me/theme`; `/auth/me` carries the resolved one):
+
+- **Default** — the plain `default-dark` / `default-light` palettes (no glow, no band). The
+  install default may also say "follow the device".
+- **Erdtree** — the time-of-day themes: `morning`, `noon` (daylight family) and `nightfall`
+  (dark, the fallback), plus `afternoon`, a transit palette the dial fades through but never
+  saves. A band click is the account's choice of hour: saved to the account a second after the
+  last click, without an Event.
+- **Custom** — a Dark or Light base (borders, accent, status) with the five grounds and the text
+  colour replaced inline on `<html>` (`themeCustomVars`); text is automatic (light on dark
+  Panels, dark on light) unless chosen, with a contrast warning under 4.5:1.
+
+With no choice and no install default, the browser keeps its own time-of-day theme, as before
+rule 21. The retired `dark` / `light` ids match nothing and fall back to the OS preference.
 
 | Piece | Where |
 |---|---|
-| Token blocks, crossfade, page glows, `.theme-band` styles, view-transition types (`polaris-theme*` — keep the name, the CSS keys on it) | `public/css/styles.css` (verbatim polaris) |
-| Pre-paint resolve (`charon-theme` in localStorage → else OS: light → `morning`, otherwise `nightfall`), and following the OS while nothing is saved | `public/js/theme-init.js` (`KNOWN`) |
-| The dial: `THEMES`, `TRANSIT_THEMES`, `THEME_BAND_POS`, `advanceTheme()`, the sidebar band markup, the `themechange` event | `public/js/app.js` |
+| Token blocks (incl. `default-dark` / `default-light`), crossfade, page glows, `.theme-band` / `.theme-banner` / Themes-dialog styles, view-transition types (`polaris-theme*` — keep the name, the CSS keys on it) | `public/css/styles.css` (verbatim polaris) |
+| Pre-paint resolve on EVERY page (login, signed-out, setup, agent-login too): `charon-theme-pref` → `data-theme-set`, `charon-theme-vars` → inline tokens (untrusted: custom properties with colour-ish values only), `charon-theme` → `data-theme` (plain ids only with a preference) → else OS; following the OS while nothing is saved or while a Default follows the device | `public/js/theme-init.js` (`KNOWN`, `PLAIN`) |
+| The catalogue (`THEMES`, `TRANSIT_THEMES`, `PLAIN_THEMES`, `DEFAULT_THEME`, `_getTheme`, `isLightTheme`) and the account's theme (`normalizeThemePref`, `applyThemePref`, `adoptAccountTheme`, `themeCustomVars`, `themeTextFor`, `saveAccountTheme`, the `themesetchange` event) | `public/js/theme-core.js` (loaded before `app.js`) |
+| The dial: `THEME_BAND_POS`, `advanceTheme()`, the sidebar slot (band on Erdtree, a "Dark Theme" / "Light Theme" / "Custom Theme" banner that opens the dialog otherwise), the account menu's Themes row, the `themechange` event, `window.__charonThemeEngine` | `public/js/app.js` |
+| The Themes dialog (every pick previews live; Cancel / × / Escape / backdrop revert; Save writes) | `public/js/theme-picker.js` (own overlay — `settings-ui.js` is port-pages only) |
+| The install default | Server Settings → Customization → Default Theme card (`server-settings-customization.js`) |
 | Band art | `public/img/brand/time-strip-desktop.webp` (from polaris) |
 
 The band sits at the bottom of the sidebar, under Server Settings; one click steps to the next
 theme (delegated listener — never wire a second one). Branch on `Charon.isLightTheme()` (also
 `window.isLightTheme`), never on an id; anything that caches colours listens for
-`themechange`. Adding a theme = add it in polaris first, re-copy `styles.css`, then one entry in
-`THEMES` + `THEME_BAND_POS` + `KNOWN`. `tests/unit/themeSystem.test.ts` fails when the three
-lists disagree. Login and setup paint no wrapper fill, so the theme's sky glow shows behind
-the card as on the app pages.
+`themechange`. A preference moves the engine with `setTheme(id, phase, fromPref)` — never as a
+band click, because under a view transition the engine applies the id after `applyThemePref`
+has returned. Adding a theme = add it in polaris first, re-copy `styles.css`, then one entry in
+`THEMES` (theme-core.js) + `THEME_BAND_POS` (app.js) + `KNOWN` (theme-init.js).
+`tests/unit/themeSystem.test.ts` fails when the lists disagree or a page that loads `app.js`
+lacks `theme-core.js`; `tests/unit/themePrefDom.test.ts` pins the account layer and the dialog.
+Login and setup paint no wrapper fill, so the theme's sky glow shows behind the card as on the
+app pages.
 
 ## Page-change crossfade (polaris's, ported whole)
 
@@ -92,10 +135,18 @@ must never link `page-transitions.css` (logging in would crossfade).
 
 ## `window.Charon`
 
-`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `logout`, `setBranding`, `isLightTheme`,
-`advanceTheme` — exported by `public/js/app.js`.
+`init`, `toast`, `escapeHtml`, `csrfHeaders`, `can`, `user`, `isRestrictedRole`, `isDeviceApprover`,
+`logout`, `setBranding`, `isLightTheme`, `advanceTheme`, `openThemesDialog` — exported by `public/js/app.js`.
 Page scripts call `Charon.init()` first and build after it resolves; an unauthenticated
 `/auth/me` redirects to `/login.html`.
+
+`isRestrictedRole()` is identity, not capability: true for the built-in no-access `Restricted`
+role (business rule 19), and used only by the dashboard to swap its tiles for a
+contact-your-administrator notice. Gate controls with `can(key, level)`. Every request
+`init()` makes on every page is ungated (`/auth/me`, `/me/timezone/detected`,
+`/server-settings/branding`) or wrapped in `can()` (`/server-settings/identification`, the
+sidebar version stamp, needs `serverSettingsSystem:read`) — a Restricted session reaches no
+gated route, so an unwrapped one is a 403 on every page load.
 
 ## Setup wizard
 
@@ -113,3 +164,20 @@ copies of the stylesheet are gone. The one page the agent leans on is
 ordinary sign-in. See `charon-agent`. Form-input note that page relies on: use `type="text"`
 (with `inputmode`) rather than `type="url"` / `type="email"` — the polaris stylesheet styles
 only text, password, number and datetime-local inputs.
+
+## Alerts in the shell (business rule 22)
+
+- **Nav**: `Automations` (`/automations.html`, icon `zap`) is gated on `automationManagement`
+  in `app.js`'s nav table.
+- **Events nav dot** (`app.js → refreshConflictDot()`, also `window.refreshConflictDot`):
+  polled every 30 s; sums live conflicts (`GET /conflicts/count`, by the account's
+  `conflictScope` — rule 22h) and live unacknowledged alerts (two `GET /alerts?acknowledged=false&limit=1` totals, one
+  filtered to serious / critical); red when any conflict or serious / critical alert is live,
+  amber otherwise, hidden at zero. Each half is fetched only
+  when its key (`events:read` / `alerts:read`) is readable.
+- **Account menu → notification preference** (Email / Push / Email and push): stored on the
+  account (`/me/notification-preference`, rule 22f). Push enrollment is the consequence of the
+  choice — `push.js` is loaded on demand, registers `sw.js` and syncs this browser's
+  subscription (`/push-subscriptions`). Shown at `alerts:read`.
+- **Read-only modals**: `settings-ui.js → openModal({ readOnly: true })` locks a modal for
+  viewing (`.modal-readonly`; buttons marked `data-ro-keep` stay).

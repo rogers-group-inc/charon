@@ -155,7 +155,7 @@ async function applyDirectFortiGate(
       });
       recordEnforcementApply("fortigate", c.objectType, "error");
     }
-    await logEvent({ level: "error", action: "enforcement.error", resourceType: "integration", resourceId: integrationId, message: `Enforcement apply failed: ${err?.message}` });
+    await logEvent({ level: "error", action: "enforcement.error", resourceType: "integration", resourceId: integrationId, message: `Enforcement apply failed: ${err?.message}`, details: { endpointId: endpoint.id } });
   }
 }
 

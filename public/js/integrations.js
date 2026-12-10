@@ -88,7 +88,7 @@
       }
       document.getElementById("integrations-list").addEventListener("click", onCardClick);
       wirePageTabs();
-      loadIntegrations();
+      loadIntegrations().then(openLinkedIntegration);
       loadHealthSummary();
       pollDiscoveries();
     });
@@ -551,6 +551,29 @@
     }
   }
 
+  /**
+   * `/integrations.html?id=<integrationId>` — the link an alert, an alert email
+   * or a conflict row carries (rule 22) — opens THAT integration: its card is
+   * scrolled into view and marked, and an `integrations` write caller lands in
+   * its edit modal. An id this caller cannot see (deleted, or never existed)
+   * leaves the page as it is. Read once, after the first list load; the query
+   * string is dropped afterwards so a reload or a closed modal does not reopen it.
+   */
+  function openLinkedIntegration() {
+    var id;
+    try { id = new URLSearchParams(window.location.search).get("id"); } catch (_e) { id = null; }
+    if (!id || !findIntegration(id)) return;
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.hash); } catch (_e) { /* best effort */ }
+    var card = null;
+    var cards = document.querySelectorAll("#integrations-list .integration-card");
+    for (var i = 0; i < cards.length; i++) if (cards[i].getAttribute("data-card-id") === id) card = cards[i];
+    if (card) {
+      card.classList.add("integration-card--linked");
+      if (card.scrollIntoView) card.scrollIntoView({ block: "center" });
+    }
+    if (perms.write) openIntegrationEditModal(id);
+  }
+
   function findIntegration(id) {
     for (var i = 0; i < integrations.length; i++) if (integrations[i].id === id) return integrations[i];
     return null;
@@ -691,15 +714,26 @@
     }
   }
 
+  // Both directions open the mode-change dialog: it carries "Email
+  // notifications" (business rule 23; locked on while the install's policy
+  // requires an email).
   async function setEnforcement(intg, mode) {
-    if (mode === "enforce") {
-      var ok = await showConfirm('Enable LIVE Fortinet enforcement for "' + intg.name + '"?\n\n' +
-        "Charon will begin writing charon-* address objects, address groups and policies to the firewall. " +
-        "A human must have reviewed the intended (dry-run) changes in Sync State first.", "Enable enforcement");
-      if (!ok) return;
-    }
+    var choice = await window.CharonOperationNotify.confirmModeChange(mode === "enforce"
+      ? {
+          title: "Enable enforcement",
+          message: 'Enable LIVE Fortinet enforcement for "' + intg.name + '"?\n\n' +
+            "Charon will begin writing charon-* address objects, address groups and policies to the firewall. " +
+            "A human must have reviewed the intended (dry-run) changes in Sync State first.",
+          confirmLabel: "Enable enforcement", danger: true,
+        }
+      : {
+          title: "Switch to dry-run",
+          message: 'Switch "' + intg.name + '" to dry-run?\n\nCharon stops writing to this firewall and logs what it would change instead.',
+          confirmLabel: "Switch to dry-run",
+        });
+    if (!choice) return;
     try {
-      await window.api.patch("/integrations/" + encodeURIComponent(intg.id) + "/enforcement", { mode: mode });
+      await window.api.patch("/integrations/" + encodeURIComponent(intg.id) + "/enforcement", { mode: mode, notify: choice.notify });
       toast(mode === "enforce" ? "Enforcement is LIVE for \"" + intg.name + "\"" : "\"" + intg.name + "\" switched to dry-run", mode === "enforce" ? "error" : "success");
       loadIntegrations();
     } catch (err) {

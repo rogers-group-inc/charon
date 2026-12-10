@@ -44,6 +44,9 @@ import { setPending, peekPending, clearPending } from "../../utils/pendingAuth.j
 import { isLocked } from "../../utils/loginLockout.js";
 import { getPasskeySettings, passkeySecondFactorEnabled, userHasPasskey } from "../../services/passkeyService.js";
 import { normalizeUserTimezone, serverTimeZone } from "../../services/userTimezoneService.js";
+import { getServerDefaultTheme, resolveTheme } from "../../services/userThemeService.js";
+import { isDeviceApprover } from "../../services/deviceApproverService.js";
+import { deviceGateConfig } from "../../services/deviceGateSettingsService.js";
 
 // Capped: a failed login's Event carries whatever was typed, unauthenticated.
 const LoginSchema = z.object({
@@ -228,6 +231,7 @@ router.get("/me", async (req, res, next) => {
     const user = await prisma.user.findUnique({ where: { id: req.session.userId }, include: { role: { select: { color: true } } } });
     if (!user || !snap) return res.status(401).json({ error: "Not authenticated" });
     const session = await getSessionSettings();
+    const resolvedTheme = resolveTheme(user.themePreference, await getServerDefaultTheme());
     res.json({
       id: user.id,
       username: user.username,
@@ -242,6 +246,14 @@ router.get("/me", async (req, res, next) => {
       timezone: normalizeUserTimezone(user.timezone),
       detectedTimezone: user.detectedTimezone,
       serverTimezone: serverTimeZone(),
+      // Business rule 21: the theme to paint — the account's own choice, else
+      // the server default, else null (the browser keeps its own). On the boot
+      // request so a page repaints once, not after a second round trip.
+      theme: resolvedTheme.theme,
+      themeSource: resolvedTheme.source,
+      // Rule 20(c): on the browser approver list? Drives the pending dots and
+      // the Approve / Reject / Issue code controls. False while the gate is off.
+      deviceApprover: (await deviceGateConfig()).enabled && (await isDeviceApprover(req.session.userId)),
     });
   } catch (err) {
     next(err);

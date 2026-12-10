@@ -2,7 +2,9 @@
  * src/services/roleService.ts — CRUD over the Role table (ported from polaris).
  *
  * Built-in / protected invariants:
- *   - isProtected (Administrator): cannot be edited, renamed, or deleted.
+ *   - isProtected (Administrator / Restricted): cannot be edited, renamed, or
+ *     deleted. `Restricted` (business rule 19) holds every key at `none` and is
+ *     where a first-time SSO / LDAP user lands with no group mapping.
  *   - isBuiltIn (Operator / Read-Only): can be edited, NOT deleted.
  *   - Custom roles: full edit + delete.
  *   - Delete refuses with 409 while any user holds the role or any API token
@@ -60,7 +62,7 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 // Built-in names can't be shadowed by a custom role, even with a different case
 // (the DB unique index is case-sensitive; this guard is not).
-const RESERVED_NAMES_LC = new Set(["administrator", "operator", "read-only"]);
+const RESERVED_NAMES_LC = new Set(["administrator", "operator", "read-only", "restricted"]);
 
 export function validateRoleName(name: string): string {
   const trimmed = name.trim();

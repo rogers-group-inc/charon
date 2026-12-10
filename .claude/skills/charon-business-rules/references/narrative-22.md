@@ -196,6 +196,37 @@ starts it on leadership.
 `tests/integration/notificationEngine.test.ts` (ticks through `tests/integration/_engineTick.ts`),
 `tests/unit/notificationDelivery.test.ts`, `tests/unit/notificationEscalationService.test.ts`.
 
+
+<a id="rule-22j"></a>
+## Rule 22j — Quiet time withholds the send, never the alert — and what it withheld is reported when it ends
+
+### The decision
+
+Restored from Polaris (polaris 92, with its hold mechanics 44 and recipient exceptions 120)
+as close to verbatim as Charon's data allows. An operator wants nights and weekends without
+pages for alerts that can wait, without losing the alerts: the alert is still raised and shows
+in the Alerts panel, only who hears about it — and when — changes. Each kind of
+people-facing send is held on its own (the fire, its reminders, an escalation tier, its
+reminders), so a critical automation can page live while a warning waits for morning; an
+automation can ignore the global schedules entirely. When the stretch ends one summary email
+per reader lists what is still outstanding (or confirms nothing was), so silence is never
+mistaken for health.
+
+Charon's divergences: the scope a global schedule matches is the endpoint's facts
+(`ENDPOINT_SCOPE_SELECT`), not Polaris's asset relations; summary recipients are users, roles
+and addresses only, since Charon has no regions, tag routing or address book; the summary
+channel's sealed config is opened at send (rule 22g); Polaris's legacy `repeat.quiet`
+promotion and its migration are not carried — Charon never stored that shape.
+
+### Tests
+
+`tests/unit/quietTime.test.ts`, `tests/unit/quietTimeConfig.test.ts`,
+`tests/unit/quietTimeHoldService.test.ts`, `tests/unit/quietTimeHoldResolve.test.ts`,
+`tests/unit/quietTimeHoldAtFire.test.ts`, `tests/unit/quietTimeRecipientExceptions.test.ts`,
+`tests/unit/quietTimeSummary.test.ts`, `tests/unit/quietTimeSummaryService.test.ts`,
+`tests/unit/notificationRepeat.test.ts`, `tests/unit/notificationEscalationService.test.ts`,
+`tests/unit/quietTimeEditorDom.test.ts`, `tests/unit/quietTimeSettingsDom.test.ts`.
+
 <a id="rule-22k"></a>
 ## Rule 22k — Maintenance pauses alerting about an endpoint, and nothing else
 

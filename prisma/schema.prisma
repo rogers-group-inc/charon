@@ -961,7 +961,7 @@ model ManufacturerAlias {
 // verbatim; the one naming carry-over to know is `assetId` / `assetHostname`,
 // which in Charon hold the ENDPOINT the alert is about (Endpoint.id /
 // Endpoint.hostname) — no FK, an alert outlives the endpoint it names. Columns
-// for features Charon does not have (dependency-down blame, quiet time,
+// for features Charon does not have (dependency-down blame,
 // priority-tag severity, path-check groups) are not carried.
 
 /// An automation: a trigger (endpoint state / metric, an Event pattern, a
@@ -990,6 +990,13 @@ model NotificationRule {
   bandNotify       Json?
   resetActions     Json?
   repeat           Json? // re-send while unhandled
+  // This automation's OWN quiet time (rule 22(j), polaris 92): while one of its
+  // windows is open, every people-facing send of an alert it raises is HELD and
+  // a summary of what is still outstanding goes out when the window ends.
+  // Shape: utils/quietTime.quietTimeConfigSchema, or `{ignoreGlobal: true}`.
+  // An automation with a quiet time of its own is exempt from every global
+  // QuietTimeSchedule. NULL = the global schedules apply.
+  quietTime        Json?
   groupByAsset     Boolean  @default(false) // one alert per endpoint across its dimensions (rule 22(e))
   alertGroupId     String?
   alertGroup       AlertGroup? @relation(fields: [alertGroupId], references: [id], onDelete: SetNull)
@@ -1054,6 +1061,17 @@ model Notification {
   sendIntervalSec Int? // grouped alert update cadence
   pendingChanges  Json?
   nextUpdateDueAt DateTime?
+
+  // Quiet time (rule 22(j), polaris 92): set when this alert FIRED inside a
+  // quiet window and its people-facing sends were written `held`.
+  // `quietSource` = { kind: "automation" | "global", id, name } — the policy
+  // that owes it a summary; `quietSummarizedAt` is stamped when a summary
+  // covering it was created. Backed by the PARTIAL index
+  // `notifications_quiet_pending` (migration SQL only — Prisma cannot express
+  // it, so the schema diff reports it as drift; do not "fix" that).
+  quietHeldAt       DateTime?
+  quietSummarizedAt DateTime?
+  quietSource       Json?
 
   deliveries NotificationDelivery[]
 
@@ -1128,7 +1146,12 @@ model NotificationDelivery {
   transport      String // email | webhook | web_push | pushbullet | api_call
   target         String               @db.Text // email address / push endpoint; "" for fixed-destination channels
   meta           Json?
-  status         String               @default("pending") // pending | sent | failed
+  // pending | sent | failed | held | deferred | superseded. `held` is a row
+  // written INSIDE a quiet window (rule 22(j)): recipients snapshotted, never
+  // drained — the quiet-time summary reads it. `deferred` is a reminder / tier
+  // copy held for some readers under recipient exceptions, released at the
+  // window's end; `superseded` one a newer copy replaced.
+  status         String               @default("pending")
   attempts       Int                  @default(0)
   lastAttemptAt  DateTime?
   error          String?              @db.Text
@@ -1138,6 +1161,71 @@ model NotificationDelivery {
   @@index([notificationId])
   @@index([channelId])
   @@map("notification_deliveries")
+}
+
+// A GLOBAL quiet time (rule 22(j), polaris 92): while one of its windows is open,
+// every automation that has no quiet time of its own holds the people-facing
+// sends of the alerts this schedule selects — by device (`scope`, the
+// automations' own scope shape), by severity and by alert kind (both inside
+// `quiet`) — and a summary email of what is still outstanding goes out when the
+// window ends. Edited from Automations → Settings → Global Quiet Times. Several
+// may be enabled at once; the first (by creation) whose window is open and whose
+// filters match an alert is the one that holds it. Every time in `quiet` is
+// SERVER-LOCAL wall clock, exactly as a maintenance window's is.
+model QuietTimeSchedule {
+  id        String   @id @default(uuid())
+  name      String
+  enabled   Boolean  @default(true)
+  // notificationTypes.scopeSchema — which devices this schedule covers. {} /
+  // allAssets = every device.
+  scope     Json     @default("{}")
+  // utils/quietTime.quietTimeConfigSchema — windows, severities, alertKinds,
+  // summaryAt, summaryChannelId, recurrenceThreshold.
+  quiet     Json
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled])
+  @@map("quiet_time_schedules")
+}
+
+// One quiet-time summary email run (rule 22(j), polaris 92): the alerts a quiet
+// window held for one source — a global schedule or an automation — and the
+// per-recipient sends that reported them. Its own table rather than
+// NotificationDelivery rows because a summary is not an alert: it has no
+// notification behind it for the drain to render, and it reaches each reader
+// as their own message (per-reader zone) rather than one To line.
+//
+// `recipients` is [{ address, userId?, status: "pending"|"sent"|"failed",
+// attempts, error? }]; the quiet-time summary job retries the pending ones
+// until MAX attempts. `notificationIds` is every alert the run covered,
+// listed in the email or not, so a later reader can reconstruct what a
+// summary said from the alerts themselves. `status` rolls the recipients up:
+// pending | sent | partial | failed | empty (nothing to report, no email).
+model QuietTimeSummary {
+  id              String    @id @default(uuid())
+  sourceKind      String // automation | global
+  sourceId        String
+  sourceName      String
+  coveredFrom     DateTime
+  coveredTo       DateTime
+  notificationIds String[]  @default([])
+  listedCount     Int       @default(0)
+  recurringCount  Int       @default(0)
+  // What the email says — { outstanding: [...], recurring: [...] } as computed
+  // at creation (which IS the send time; a retry re-renders the same facts for
+  // the same reader rather than re-deciding what was outstanding).
+  details         Json      @default("{}")
+  recipients      Json      @default("[]")
+  channelId       String?
+  status          String    @default("pending")
+  createdAt       DateTime  @default(now())
+  sentAt          DateTime?
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("quiet_time_summaries")
 }
 
 /// A browser's Web Push subscription for one operator (the Web Push channel).

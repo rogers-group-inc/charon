@@ -48,6 +48,7 @@ src/
 │       │   ── automations / alerts (business rule 22, ported from polaris) ──
 │       ├── notificationRules.ts   # /automations: schema, scope-options, recipient-users, dimension-values, preview, message-example, test-delivery, CRUD (automationManagement)
 │       ├── alertGroups.ts         # /automations/groups: alert-group CRUD, joinable, clone, removal-impact (automationManagement)
+│       ├── quietTimeSchedules.ts  # /automations/quiet-times: global quiet-time CRUD + summary list / detail / email / resend (automationManagement; rule 22(j))
 │       ├── notificationChannels.ts # /delivery-channels: channel CRUD, test, generate-vapid, web-push on/off + self-test (automationManagement)
 │       ├── notifications.ts       # /alerts: list, counts, get, acknowledge (alerts:write), clear (alertClear:write)
 │       ├── notificationPreference.ts # /me/notification-preference: the caller's email / push / any (alerts:read per route; session account only)
@@ -108,6 +109,7 @@ src/
 │   │                         notificationService, notificationRuleService, alertGroupService, notificationDimensionService,
 │   │                         notificationCadenceService, notificationEscalationService, alertRenameService,
 │   │                         maintenanceScheduleService (endpoint maintenance schedules, windows, holds — rule 22(k))
+│   │                         quietTimeHoldService, quietTimeScheduleService, quietTimeSummaryService (quiet time, rule 22(j))
 │   ├── delivery (rule 22):   notificationChannelService, notificationDeliveryService (+ notificationChannels/: emailChannel,
 │   │                         webhookChannel, pushbulletChannel, webPushChannel, apiCallChannel), notificationRecipientService,
 │   │                         notificationPreferenceService, pushSubscriptionService, alertPushRecipientsService,
@@ -130,6 +132,7 @@ src/
 │   ├── deliverNotifications.ts    # leader 15-s tick: drain pending NotificationDelivery rows (≤ 3 attempts)
 │   ├── escalateNotifications.ts   # leader 60-s tick: escalation tiers + repeats of unhandled alerts
 │   ├── maintenanceScheduler.ts    # leader 30-s tick: reconcileMaintenance — open / close endpoint maintenance windows, expire holds (rule 22(k))
+│   ├── sendQuietTimeSummaries.ts  # leader 60-s tick: create due quiet-time summaries, email pending ones, release held follow-ups (rule 22(j))
 │   └── endpointSilenceJob.ts      # leader 60-s tick: online endpoints silent for 2 heartbeat intervals → offline (fleet-dark guard)
 ├── utils/
 │   ├── role.ts               # CHARON_ROLE → roleConfig() flags
@@ -192,6 +195,8 @@ src/
 │   │   ── ported from polaris: the notification engine (rule 22) ──
 │   ├── notificationTemplate.ts # alert template tokens + context ({asset.*} = the endpoint), message rendering
 │   ├── alertEmailTemplate.ts # the alert email HTML / text (letterhead, facts, footer)
+│   ├── quietTime.ts          # quiet-time policy schemas + pure window / hold math (rule 22(j), polaris verbatim)
+│   ├── quietSummaryEmailTemplate.ts # the quiet-time summary email HTML / text (rule 22(j))
 │   ├── alertSeverity.ts      # severity ordering + labels for alerts
 │   ├── alertSubject.ts       # alert email / push subject line
 │   ├── severityStyle.ts      # severity → colour tokens (email, webhook cards)

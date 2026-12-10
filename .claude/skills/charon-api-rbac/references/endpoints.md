@@ -288,6 +288,13 @@ Capacity, backups, updates and restart moved to `src/api/routes/settings/mainten
 - `GET    /automations/groups/:id/removal-impact` — what deleting the group changes — read
 - `POST   /automations/groups` · `PUT /automations/groups/:id` · `POST /automations/groups/:id/clone` · `DELETE /automations/groups/:id` — write; `alert_group.*` Events
 
+### Global quiet times — per route `automationManagement` (`src/api/routes/quietTimeSchedules.ts`, mounted at `/automations/quiet-times`; rule 22(j))
+- `GET    /automations/quiet-times` · `GET /automations/quiet-times/:id` — read
+- `GET    /automations/quiet-times/summaries` · `GET /automations/quiet-times/summaries/:id` — the summary log and one summary's covered / listed / recipients — read
+- `GET    /automations/quiet-times/summaries/:id/email?address=` — the copy one recipient got — read
+- `POST   /automations/quiet-times/summaries/:id/resend` — retry the recipients not yet reached — write; `quiet_time.summary_resent`
+- `POST   /automations/quiet-times` · `PUT /automations/quiet-times/:id` · `DELETE /automations/quiet-times/:id` — write; `quiet_time.*` Events
+
 ### Delivery channels — per route `automationManagement` (`src/api/routes/notificationChannels.ts`, mounted at `/delivery-channels`)
 - `GET    /delivery-channels` · `GET /delivery-channels/:id` — read; secrets masked (rule 22g)
 - `GET    /delivery-channels/web-push` — the Web Push singleton's state — read

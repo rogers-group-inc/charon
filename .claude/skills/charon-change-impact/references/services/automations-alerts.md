@@ -389,6 +389,8 @@ is suppressed for the rest of that occurrence.
 a new criteria field → `MAINTENANCE_CRITERIA_FIELDS`, the matcher and the modal's field list in
 `public/js/assets-maintenance.js`; a new hold kind → `MAINTENANCE_HOLD_KINDS` + its TTL.
 
+---
+
 ## services/contactService.ts
 
 **What it owns:** the address book (rule 22(l)) — `Contact` rows (manual email recipients, each
@@ -422,3 +424,76 @@ directory sync, no adopt).
 **When changing this:** the scope vocabulary (`notificationTypes/scopeConditions.ts`) changes
 what a contact filter can say — `tests/unit/contactService.test.ts`,
 `tests/unit/addressBookDom.test.ts`, `tests/unit/notificationAssetContacts.test.ts`.
+
+---
+
+## services/quietTimeHoldService.ts
+
+**What it owns:** the ONE quiet-time decision (rule 22(j), polaris 92 / 44 / 120): given a rule,
+an alert's severity / metric / endpoint and the KIND of send (`fire` | `reminder` |
+`escalation` | `escalationReminder`), is it held, by which source, until when, and for whom.
+**Public API:** `resolveQuietHold`, `resolveQuietWindow`, `quietSourceConfig`,
+`parseQuietTimeConfig`, `bumpQuietTimeCache`, `newQuietHoldMemo`, `primeQuietHoldAssets`;
+types `QuietHold`, `QuietSource`, `QuietHoldQuestion`, `QuietHoldMemo`.
+**Cross-service deps:** reads `QuietTimeSchedule`, `NotificationRule.quietTime`, `Endpoint`
+(scope facts through `notificationRuleService → ENDPOINT_SCOPE_SELECT` / `endpointScopeAsset`
+— imported both ways, so read the select at call time, never alias it at module top);
+`utils/quietTime.ts`, `utils/maintenanceRecurrence.ts`.
+**Used by:** `automationActionService.executeActions` (fire / growth), `notificationEscalationService`
+(tiers, reminders), `quietTimeSummaryService`; `notificationRuleService` and
+`quietTimeScheduleService` bump its cache on every write.
+**Invariants:** rule 22(j) — an automation's own `quietTime` (policy or `{ignoreGlobal: true}`)
+exempts it from every global schedule; an unreadable policy / row is "not quiet"; a test
+delivery is never held. Memoised per sweep (`QuietHoldMemo`) — prime endpoints in one
+`findMany`, never one query per alert (scale: 2000 endpoints).
+**When changing this:** `tests/unit/quietTimeHoldService.test.ts`,
+`quietTimeHoldResolve.test.ts`, `quietTimeHoldAtFire.test.ts`, `notificationRepeat.test.ts`.
+
+---
+
+## services/quietTimeScheduleService.ts
+
+**What it owns:** the global quiet-time schedules (Automations → Settings → Global Quiet Times)
+and the read side of the summary log.
+**Public API:** `listQuietTimeSchedules`, `getQuietTimeSchedule`, `createQuietTimeSchedule`,
+`updateQuietTimeSchedule`, `deleteQuietTimeSchedule`, `listQuietTimeSummaries`,
+`getQuietTimeSummary`.
+**Cross-service deps:** writes `QuietTimeSchedule`; reads `QuietTimeSummary`, `Notification`;
+`eventService` (`quiet_time.created` / `updated` / `deleted`); bumps `quietTimeHoldService`'s
+cache.
+**Used by:** `src/api/routes/quietTimeSchedules.ts`.
+**Invariants:** rule 22(j) — a schedule's `quiet` is `quietTimeConfigSchema` (≤ 8 windows,
+`alertKinds` allowed only here, never on an automation's own policy); deleting a schedule
+flushes its held alerts into a summary at once.
+**When changing this:** `tests/unit/quietTimeScheduleService.test.ts`,
+`tests/unit/quietTimeSettingsDom.test.ts`.
+
+---
+
+## services/quietTimeSummaryService.ts
+
+**What it owns:** what happens when a quiet stretch ends: creating the `QuietTimeSummary` rows
+(held alerts still uncleared + recurrences + live-sent alerts), emailing one copy per reader
+cut to what their held rows named, the all-quiet email, resend, and releasing split
+(recipient-exception) follow-ups whose window ended.
+**Public API:** `runQuietTimeSummaries`, `createDueSummaries`, `drainPendingSummaries`,
+`releaseHeldFollowUps`, `resendSummary`, `renderSentSummaryEmail`, `resolveSummaryChannel`,
+`summaryDue`, `buildSummaryDetails`, `recipientsFromHeldRows`, `detailsForRecipient`,
+`SUMMARY_MAX_ATTEMPTS`.
+**Cross-service deps:** reads `Notification`, `NotificationDelivery`, `NotificationRule`,
+`QuietTimeSchedule`, `NotificationChannel` (config opened with
+`notificationChannelService → openChannelConfig()` before any send — rule 22(g));
+`notificationRecipientService` (users / roles / ids only); `notificationDeliveryService →
+sendEmailThroughChannel`; `utils/quietSummaryEmailTemplate.ts`; writes `QuietTimeSummary`,
+`Notification.quietSummarizedAt`, delivery `status` (`deferred` → sent / `superseded`);
+`eventService` (`quiet_time.summary_*`).
+**Used by:** `src/jobs/sendQuietTimeSummaries.ts` (leader-only, rule 22(i)),
+`src/api/routes/quietTimeSchedules.ts` (detail / email / resend).
+**Invariants:** rule 22(j) — the summary ends the silence: every held alert is stamped covered
+whether listed or not; each reader sees only alerts their held rows named; a reader is retried
+≤ `SUMMARY_MAX_ATTEMPTS`. Charon divergence: no region / tag / contact recipient arms (Charon
+has none), so the all-quiet audience is the covered automations' static users / roles /
+addresses.
+**When changing this:** `tests/unit/quietTimeSummary.test.ts`,
+`tests/unit/quietTimeSummaryService.test.ts`, `tests/unit/quietSummaryEmailTemplate.test.ts`,
+`tests/unit/quietTimeRecipientExceptions.test.ts`.

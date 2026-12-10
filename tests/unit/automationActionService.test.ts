@@ -7,8 +7,10 @@
  * reach: the per-call dispatchId, the both-methods preference gate, the
  * escalation / reminder / growth subject prefixes and the escalation
  * per-field merge, the event no-op, and the api_call row's meta (headers
- * sealed at rest). Polaris's quiet-time, reboot, script and contact paths are
- * not part of Charon.
+ * sealed at rest), and quiet time (rule 22(j), polaris rules 92 + 120: held
+ * fire, stamp, live-source stamp, deferred split stamp, the all-clear drop and
+ * the per-reader split). Polaris's reboot, script and contact paths are not
+ * part of this module in Charon.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -20,6 +22,8 @@ process.env.CHARON_DATA_KEY = Buffer.alloc(32, 3).toString("base64");
 const h = vi.hoisted(() => ({
   expand: vi.fn(),
   compose: vi.fn(),
+  quietHold: vi.fn(),
+  quietWindow: vi.fn(),
 }));
 
 vi.mock("../../src/db.js", () => import("./_dbStub.js"));
@@ -27,6 +31,10 @@ vi.mock("../../src/services/eventService.js", (orig) => import("./_eventLogStub.
 vi.mock("../../src/services/notificationRecipientService.js", () => ({
   expandDeliveries: h.expand,
   buildComposedEmail: h.compose,
+}));
+vi.mock("../../src/services/quietTimeHoldService.js", () => ({
+  resolveQuietHold: h.quietHold,
+  resolveQuietWindow: h.quietWindow,
 }));
 
 import { prisma } from "../../src/db.js";
@@ -40,6 +48,15 @@ const CTX = { asset: "sw1", severity: "warning", message: "hot" };
 const notify = (extra: Record<string, unknown> = {}): AutomationAction => ({ type: "notify", channelId: "c1", ...extra }) as AutomationAction;
 const opts = (i = 0) => h.expand.mock.calls[i][2];
 const events = () => eventLog.logEvent.mock.calls.map((c) => c[0]);
+const SRC = { kind: "global" as const, id: "q1", name: "Nights" };
+const holdOf = (extra: Record<string, unknown> = {}) => ({
+  source: SRC,
+  config: {},
+  windowEnd: new Date(2026, 10, 14, 7, 30),
+  split: false,
+  isHeldFor: () => true,
+  ...extra,
+});
 
 beforeEach(() => {
   resetDbStub();
@@ -47,8 +64,10 @@ beforeEach(() => {
   for (const f of Object.values(h)) f.mockReset();
   h.expand.mockResolvedValue(1);
   h.compose.mockImplementation((comp: any) => ({ subject: comp.subjectTemplate ?? "Default subject", text: comp.bodyTextTemplate ?? "t", html: "h" }));
+  h.quietHold.mockResolvedValue(null);
+  h.quietWindow.mockResolvedValue(null);
   stubbed(prisma.notification.findUnique).mockResolvedValue({
-    ruleId: "r1", assetId: "a1", metric: "minutesSinceSeen", severity: "warning", testRun: false,
+    ruleId: "r1", assetId: "a1", metric: "minutesSinceSeen", severity: "warning", testRun: false, quietHeldAt: null, quietSummarizedAt: null, quietSource: null,
   });
   stubbed(prisma.notification.update).mockResolvedValue({});
   stubbed(prisma.notification.updateMany).mockResolvedValue({ count: 1 });
@@ -266,5 +285,208 @@ describe("executeActions — api_call", () => {
   it("is not people-facing: alone it never reads the alert row", async () => {
     await executeActions("n1", [api()], CTX, {});
     expect(prisma.notification.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+// ─── quiet time (rule 22(j); polaris rules 92 + 120) ────────────────────────────────────────────
+
+describe("executeActions — quiet time", () => {
+  it("a fire inside a quiet window writes held rows, stamps the alert and logs notification.quiet_held", async () => {
+    h.quietHold.mockResolvedValue(holdOf());
+    await executeActions("n1", [notify()], CTX, { ruleId: "r1", ruleName: "CPU", assetId: "a1" });
+    expect(h.quietHold).toHaveBeenCalledWith({ ruleId: "r1", severity: "warning", metric: "minutesSinceSeen", assetId: "a1" });
+    expect(opts().hold).toEqual({ kind: "global", id: "q1", windowEnd: holdOf().windowEnd });
+    const upd = stubbed(prisma.notification.update).mock.calls[0][0];
+    expect(upd.where).toEqual({ id: "n1" });
+    expect(upd.data.quietSource).toEqual(SRC);
+    expect(upd.data.quietHeldAt).toBeInstanceOf(Date);
+    const ev = events().find((e) => e.action === "notification.quiet_held")!;
+    expect(ev.message).toBe('Held for quiet time (global quiet time "Nights") — a summary of outstanding alerts goes out after 2026-11-14T07:30');
+    expect(ev.details).toEqual({ ruleId: "r1", assetId: "a1", source: SRC, windowEnd: "2026-11-14T07:30" });
+  });
+
+  it("an automation's own quiet time is named as such", async () => {
+    h.quietHold.mockResolvedValue(holdOf({ source: { kind: "automation", id: "r1", name: "CPU" } }));
+    await executeActions("n1", [notify()], CTX, {});
+    expect(events()[0].message).toContain('(automation quiet time "CPU")');
+  });
+
+  it("an alert already held is not re-stamped", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue({ ruleId: "r1", severity: "warning", testRun: false, quietHeldAt: new Date(), quietSource: SRC });
+    h.quietHold.mockResolvedValue(holdOf());
+    await executeActions("n1", [notify()], CTX, {});
+    expect(prisma.notification.update).not.toHaveBeenCalled();
+    expect(opts().hold).toBeDefined();
+  });
+
+  it("the context severity wins over the row's; the rule id falls back to exec", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue({ ruleId: null, assetId: null, metric: null, severity: "notice", testRun: false, quietHeldAt: null, quietSource: null });
+    await executeActions("n1", [notify()], { ...CTX, severity: "critical" }, { ruleId: "rX" });
+    expect(h.quietHold.mock.calls[0][0]).toMatchObject({ ruleId: "rX", severity: "critical" });
+  });
+
+  it("a test fire is never held", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue({ testRun: true });
+    h.quietHold.mockResolvedValue(holdOf());
+    await executeActions("n1", [notify()], CTX, {});
+    expect(h.quietHold).not.toHaveBeenCalled();
+    expect("hold" in opts()).toBe(false);
+  });
+
+  it("escalation and repeat passes are left to the sweep (no alert read)", async () => {
+    await executeActions("n1", [notify()], CTX, { escalation: { tier: 1, attempt: 1 } });
+    await executeActions("n1", [notify()], CTX, { repeat: { attempt: 1 } });
+    expect(prisma.notification.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("the sweep's own split hold is passed through with isHeldFor", async () => {
+    const isHeldFor = () => false;
+    await executeActions("n1", [notify()], CTX, { repeat: { attempt: 1 }, quietHold: holdOf({ split: true, isHeldFor }) as never });
+    expect(opts().hold).toEqual({ kind: "global", id: "q1", windowEnd: holdOf().windowEnd, isHeldFor });
+  });
+
+  it("a read failure delivers as usual", async () => {
+    stubbed(prisma.notification.findUnique).mockRejectedValue(new Error("db"));
+    const res = await executeActions("n1", [notify()], CTX, {});
+    expect(res.executed).toBe(1);
+    expect("hold" in opts()).toBe(false);
+  });
+
+  it("a live fire inside an open window gets its quiet source stamped (polaris rule 92(f))", async () => {
+    h.quietWindow.mockResolvedValue(SRC);
+    await executeActions("n1", [notify()], CTX, {});
+    expect(prisma.notification.updateMany).toHaveBeenCalledWith({ where: { id: "n1", quietHeldAt: null }, data: { quietSource: SRC } });
+    expect(prisma.notification.update).not.toHaveBeenCalled();
+  });
+
+  it("the live-source lookup is skipped when the row already has a source; its failure is swallowed", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue({ severity: "warning", testRun: false, quietHeldAt: null, quietSource: SRC });
+    await executeActions("n1", [notify()], CTX, {});
+    expect(h.quietWindow).not.toHaveBeenCalled();
+    h.quietWindow.mockRejectedValue(new Error("x"));
+    stubbed(prisma.notification.findUnique).mockResolvedValue({ severity: "warning", testRun: false, quietHeldAt: null, quietSource: null });
+    await expect(executeActions("n1", [notify()], CTX, {})).resolves.toEqual({ executed: 1, failed: 0 });
+    expect(prisma.notification.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("split hold (polaris rule 120): stamped AFTER the fan-out, with live/held counts, when someone was held", async () => {
+    h.quietHold.mockResolvedValue(holdOf({ split: true }));
+    h.expand.mockImplementation(async (_n: string, _t: unknown, o: any) => {
+      o.stats.live += 1;
+      o.stats.held += 2;
+      return 3;
+    });
+    await executeActions("n1", [notify()], CTX, {});
+    expect(prisma.notification.update).toHaveBeenCalledTimes(1);
+    const ev = events().find((e) => e.action === "notification.quiet_held")!;
+    expect(ev.message).toContain("(sent live to 1 excepted recipient copy)");
+    expect(ev.details).toMatchObject({ liveRows: 1, heldRows: 2 });
+  });
+
+  it("split hold that reached everyone live is not stamped held, only given its source", async () => {
+    h.quietHold.mockResolvedValue(holdOf({ split: true }));
+    h.expand.mockImplementation(async (_n: string, _t: unknown, o: any) => {
+      o.stats.live += 2;
+      return 2;
+    });
+    await executeActions("n1", [notify()], CTX, {});
+    expect(prisma.notification.update).not.toHaveBeenCalled();
+    expect(prisma.notification.updateMany).toHaveBeenCalledWith({ where: { id: "n1", quietHeldAt: null }, data: { quietSource: SRC } });
+    expect(events().some((e) => e.action === "notification.quiet_held")).toBe(false);
+  });
+
+  it("an automation with no notify action is never held or stamped", async () => {
+    h.quietHold.mockResolvedValue(holdOf());
+    await executeActions("n1", [{ type: "event" } as AutomationAction], CTX, {});
+    expect(h.quietHold).not.toHaveBeenCalled();
+    expect(prisma.notification.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("executeActions — quiet all-clear", () => {
+  const RESOLVED = { ...CTX, severity: "resolved", message: "ok" };
+  const heldRow = { ruleId: "r1", severity: "warning", testRun: false, quietHeldAt: new Date(), quietSummarizedAt: null, quietSource: SRC };
+
+  it("an all-clear of a held, unsummarised fire nobody was told about is dropped", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue(heldRow);
+    stubbed(prisma.notificationDelivery.findMany).mockResolvedValue([{ transport: "email", target: "a@x.com", status: "held", meta: null }]);
+    const res = await executeActions("n1", [notify(), { type: "api_call", method: "POST", url: "https://hook.example.com/x", timeoutSec: 10 } as AutomationAction], RESOLVED, { ruleId: "r1", assetId: "a1", ruleName: "CPU" });
+    expect(h.expand).not.toHaveBeenCalled();
+    expect(prisma.notificationDelivery.create).toHaveBeenCalled(); // the api_call is not people-facing — it runs regardless
+    expect(res).toEqual({ executed: 1, failed: 0 });
+    expect(events()[0]).toMatchObject({
+      action: "notification.quiet_allclear_dropped",
+      resourceId: "n1",
+      resourceName: "CPU",
+      details: { ruleId: "r1", assetId: "a1" },
+    });
+    expect(h.quietHold).not.toHaveBeenCalled();
+  });
+
+  it("once a summary named the alert, its all-clear goes out", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue({ ...heldRow, quietSummarizedAt: new Date() });
+    await executeActions("n1", [notify()], RESOLVED, {});
+    expect(h.expand).toHaveBeenCalledTimes(1);
+    expect("excludeRecipients" in opts()).toBe(false);
+  });
+
+  it("an all-clear of a fire that was never held goes out", async () => {
+    await executeActions("n1", [notify()], RESOLVED, {});
+    expect(h.expand).toHaveBeenCalledTimes(1);
+    expect(prisma.notificationDelivery.findMany).not.toHaveBeenCalled();
+  });
+
+  it("polaris rule 120: some readers were told live → send, skipping only the held-and-untold", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue(heldRow);
+    stubbed(prisma.notificationDelivery.findMany).mockResolvedValue([
+      { transport: "email", target: "Held@x.com, live@x.com", status: "held", meta: { cc: ["cc@x.com"], bcc: [" BCC@x.com "] } },
+      { transport: "email", target: "live@x.com", status: "sent", meta: null },
+      { transport: "web_push", target: "u", status: "held", meta: { userId: "u1" } },
+      { transport: "web_push", target: "u", status: "sent", meta: { userId: "u2" } },
+      { transport: "webhook", target: "slack", status: "held", meta: null },
+    ]);
+    await executeActions("n1", [notify()], RESOLVED, {});
+    expect(h.expand).toHaveBeenCalledTimes(1);
+    const ex = opts().excludeRecipients;
+    expect(Array.from(ex.addresses).sort()).toEqual(["bcc@x.com", "cc@x.com", "held@x.com"]);
+    expect(Array.from(ex.userIds)).toEqual(["u1"]);
+    expect(ex.chat).toBe(true);
+    expect(events().some((e) => e.action === "notification.quiet_allclear_dropped")).toBe(false);
+  });
+
+  it("polaris rule 120: a chat send that went live is not excluded", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue(heldRow);
+    stubbed(prisma.notificationDelivery.findMany).mockResolvedValue([
+      { transport: "webhook", target: "slack", status: "held", meta: null },
+      { transport: "webhook", target: "slack", status: "pending", meta: null },
+    ]);
+    await executeActions("n1", [notify()], RESOLVED, {});
+    expect(opts().excludeRecipients.chat).toBe(false);
+  });
+
+  it("the delivery read failing falls back to the whole drop", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue(heldRow);
+    stubbed(prisma.notificationDelivery.findMany).mockRejectedValue(new Error("db"));
+    await executeActions("n1", [notify()], RESOLVED, {});
+    expect(h.expand).not.toHaveBeenCalled();
+    expect(events()[0].action).toBe("notification.quiet_allclear_dropped");
+  });
+
+  // Was a bug until 2026-11-13: heldFireAudience counted the fire's own
+  // api_call row (never held, filed under `chat`) as "someone was told". An
+  // automation with a notify + an api_call action firing inside a quiet window
+  // then had its all-clear sent — Slack got "resolved" for a fire it never saw
+  // and no notification.quiet_allclear_dropped Event was written. An api_call
+  // reaches no reader, so rule 22(j) (polaris 92)'s drop stands.
+  it("an api_call row is not a reader: the all-clear of an otherwise fully held fire is still dropped", async () => {
+    stubbed(prisma.notification.findUnique).mockResolvedValue(heldRow);
+    stubbed(prisma.notificationDelivery.findMany).mockResolvedValue([
+      { transport: "email", target: "a@x.com", status: "held", meta: null },
+      { transport: "webhook", target: "slack", status: "held", meta: null },
+      { transport: "api_call", target: "https://hook.example.com/x", status: "sent", meta: { apiCall: true } },
+    ]);
+    await executeActions("n1", [notify()], RESOLVED, {});
+    expect(h.expand).not.toHaveBeenCalled();
+    expect(events().some((e) => e.action === "notification.quiet_allclear_dropped")).toBe(true);
   });
 });

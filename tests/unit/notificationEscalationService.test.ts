@@ -9,11 +9,14 @@
  *   - polaris rule 75: an AlertGroup's chain owns a grouped alert,
  *   - polaris rule 145: escalatedAt is stamped only on the first escalation;
  *     the escalationTier is the top tier reached; repeats of a tier add no Event,
- *   - clocks restart from firstSentAt when later,
+ *   - clocks restart from firstSentAt / quietSummarizedAt when later,
+ *   - rule 22(j) (polaris 92 / 120): quiet time holds a tier / reminder per send kind,
+ *     stamps the hold once with a reminders_paused Event, and the reminder that ends a
+ *     hold says so,
  *   - Charon's one pause: an alert about a revoked / deleted endpoint is not chased.
  * Plus tierIsDue / repeatIsDue edge cases.
  *
- * Not ported (no Charon counterpart): quiet time (polaris rules 44 / 92 / 120), the
+ * Not ported (no Charon counterpart): the
  * maintenance / dependency-suppression pause and the path-check pause (polaris rule 135).
  */
 
@@ -25,8 +28,15 @@ vi.mock("../../src/services/eventService.js", (orig) =>
 
 const h = vi.hoisted(() => ({
   executeActions: vi.fn(),
+  resolveQuietHold: vi.fn(),
+  primeQuietHoldAssets: vi.fn(async () => undefined),
 }));
 vi.mock("../../src/services/automationActionService.js", () => ({ executeActions: h.executeActions }));
+vi.mock("../../src/services/quietTimeHoldService.js", () => ({
+  resolveQuietHold: h.resolveQuietHold,
+  primeQuietHoldAssets: h.primeQuietHoldAssets,
+  newQuietHoldMemo: () => ({ holds: new Map(), assets: new Map() }),
+}));
 
 import { prisma } from "../../src/db.js";
 import { resetDbStub } from "./_dbStub.js";
@@ -50,7 +60,7 @@ function notif(o: Record<string, unknown> = {}) {
     id: "n1", ruleId: "r1", alertGroupId: null, assetId: null, assetHostname: "sw-core-1", severity: "warning",
     message: "cpu hot", triggeredAt: minsAgo(35), acknowledged: false, templateCtx: { asset: "sw-core-1" },
     escalationState: null, escalationFired: null, escalationTier: null, escalatedAt: null,
-    firstSentAt: null, ...o,
+    firstSentAt: null, metric: "minutesSinceSeen", quietSummarizedAt: null, ...o,
   };
 }
 const chain = (afterMins: number[], extra: Record<string, unknown> = {}) => ({
@@ -72,6 +82,8 @@ beforeEach(() => {
   resetEventLogStub();
   h.executeActions.mockReset();
   h.executeActions.mockResolvedValue({ executed: 1 });
+  h.resolveQuietHold.mockReset();
+  h.resolveQuietHold.mockResolvedValue(null);
 });
 
 describe("tierIsDue — edges", () => {
@@ -219,6 +231,14 @@ describe("runEscalationSweep — tier sends (polaris rule 145)", () => {
 });
 
 describe("runEscalationSweep — clocks", () => {
+  it("restarts from quietSummarizedAt when it is later than the fire", async () => {
+    seed([rule({ escalation: chain([30]) })], [notif({ triggeredAt: minsAgo(120), quietSummarizedAt: minsAgo(10) })]);
+    expect(await runEscalationSweep(NOW)).toBe(0);
+  });
+  it("an EARLIER quietSummarizedAt does not pull the clock back", async () => {
+    seed([rule({ escalation: chain([30]) })], [notif({ triggeredAt: minsAgo(35), quietSummarizedAt: minsAgo(200) })]);
+    expect(await runEscalationSweep(NOW)).toBe(1);
+  });
   it("restarts from a held grouped alert's firstSentAt (rule 22(e) (polaris 75))", async () => {
     seed([rule({ escalation: chain([30]) })], [notif({ triggeredAt: minsAgo(120), firstSentAt: minsAgo(29) })]);
     expect(await runEscalationSweep(NOW)).toBe(0);
@@ -257,5 +277,68 @@ describe("runEscalationSweep — endpoint-gone pause", () => {
     seed([rule({ escalation: chain([30]) })], [notif()]);
     expect(await runEscalationSweep(NOW)).toBe(1);
     expect(prisma.endpoint.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("runEscalationSweep — quiet time (rule 22(j), polaris 92 / 120)", () => {
+  const WINDOW_END = new Date("2026-08-25T18:00:00Z");
+  const hold = (split = false) => ({ source: "rule", config: {}, windowEnd: WINDOW_END, split, isHeldFor: () => !split });
+
+  it("a held tier does not move its state; the hold is stamped with ONE reminders_paused Event", async () => {
+    h.resolveQuietHold.mockResolvedValue(hold());
+    seed([rule({ escalation: chain([30]) })], [notif()]);
+    expect(await runEscalationSweep(NOW)).toBe(0);
+    expect(h.executeActions).not.toHaveBeenCalled();
+    expect(h.resolveQuietHold.mock.calls[0][0]).toMatchObject({ send: "escalation", ruleId: "r1" });
+    const [u] = updates();
+    expect(u.data.escalationState.tiers).toEqual({});
+    expect(u.data.escalationState.quietHeldSince).toBe(NOW.toISOString());
+    expect(u.data.escalationState.quietHeldCount).toBe(1);
+    const paused = eventLog.logEvent.mock.calls.map((c) => c[0]).filter((e) => e.action === "notification.reminders_paused");
+    expect(paused).toHaveLength(1);
+    expect(paused[0].message).toContain("next reminder at");
+  });
+
+  it("a hold already open only counts up — no second Event", async () => {
+    h.resolveQuietHold.mockResolvedValue(hold());
+    seed([rule({ escalation: chain([30]) })], [notif({ escalationState: { tiers: {}, quietHeldSince: minsAgo(30).toISOString(), quietHeldCount: 4 } })]);
+    await runEscalationSweep(NOW);
+    const [u] = updates();
+    expect(u.data.escalationState.quietHeldSince).toBe(minsAgo(30).toISOString());
+    expect(u.data.escalationState.quietHeldCount).toBe(5);
+    expect(eventLog.logEvent.mock.calls.filter((c) => c[0].action === "notification.reminders_paused")).toHaveLength(0);
+  });
+
+  it("a tier's repeat run asks for kind escalationReminder", async () => {
+    h.resolveQuietHold.mockResolvedValue(hold());
+    seed([rule({ escalation: chain([10], { repeatEveryMin: 5 }) })], [notif({
+      escalationState: { tiers: { "0": { firstSentAt: minsAgo(25).toISOString(), lastSentAt: minsAgo(6).toISOString(), count: 1 } } },
+    })]);
+    await runEscalationSweep(NOW);
+    expect(h.resolveQuietHold.mock.calls[0][0].send).toBe("escalationReminder");
+  });
+
+  it("a SPLIT hold sends with the hold attached and counts as sent", async () => {
+    const split = hold(true);
+    h.resolveQuietHold.mockResolvedValue(split);
+    seed([rule({ escalation: chain([30]) })], [notif()]);
+    expect(await runEscalationSweep(NOW)).toBe(1);
+    expect(h.executeActions.mock.calls[0][3].quietHold).toBe(split);
+    expect(updates()[0].data.escalationState.quietHeldSince).toBeUndefined();
+  });
+
+  it("the reminder that ends a hold says so, and clears the stamp", async () => {
+    seed([rule({ actions: [{ ...NOTIFY, repeat: { everyMin: 15, stopOn: "acknowledge" } }] })], [notif({
+      escalationState: { tiers: {}, quietHeldSince: minsAgo(120).toISOString(), quietHeldCount: 8 },
+    })]);
+    expect(await runEscalationSweep(NOW)).toBe(1);
+    const [, , ctx, opts] = h.executeActions.mock.calls[0];
+    expect(ctx["repeat.quiet"]).toContain("Reminders resumed after a quiet period");
+    expect(opts.repeat).toMatchObject({ attempt: 1, quietResumed: true });
+    const st = updates()[0].data.escalationState;
+    expect(st.quietHeldSince).toBeUndefined();
+    expect(st.quietHeldCount).toBeUndefined();
+    const repeated = eventLog.logEvent.mock.calls.map((c) => c[0]).filter((e) => e.action === "notification.repeated");
+    expect(repeated).toHaveLength(1);
   });
 });

@@ -290,7 +290,7 @@ export interface ServerClockInfo {
  * server's zone instead of guessing that the two agree.
  */
 export function serverClockInfo(now: Date = new Date()): ServerClockInfo {
-  let timeZone = "";
+  let timeZone: string;
   try {
     timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
   } catch {

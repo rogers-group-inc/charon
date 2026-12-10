@@ -3,8 +3,8 @@
  * polaris (business rule 22); "asset" / "device" here is a Charon ENDPOINT.
  *
  * Charon divergence: no Path Monitor or "Polaris host" trigger categories, no
- * Quiet time step, no script / reboot actions, no
- * Priority-tag severity, no capacity alert hold, no poll cadence (Charon's
+ * script / reboot actions, no Priority-tag
+ * severity, no capacity alert hold, no poll cadence (Charon's
  * engine evaluates current state every 60 s, so holds are entered in time).
  *
  * openAutomationWizard(existing) replaces the old single-form rule builder:
@@ -185,6 +185,7 @@ async function openAutomationWizard(existing, opts) {
       trigger: { type: "asset_metric", metric: _awDefaultAssetMetric(s), aggregation: "latest", windowSec: 0, operator: ">=", threshold: null, forDurationSec: 0 },
       reset: null, // defaulted per trigger type on Step-4 entry
       cooldownSec: null, messageTemplate: null, requireAckNote: false, groupByAsset: false, repeat: null,
+      quietTime: null,
       // No default action: the audit Event is the engine's own on every fire,
       // escalation and end, not something to add.
       actions: [], escalation: null,
@@ -210,9 +211,10 @@ async function openAutomationWizard(existing, opts) {
   _awDraftStash = null;
 
   var step = 1;
-  // Polaris's Quiet time step (between Actions and the review) is not carried:
-  // Charon has no quiet time.
-  var STEPS = ["Name", "Devices", "Trigger", "Reset", "Actions", "Summary"];
+  // Quiet time (rule 22(j) (polaris 92)) is its own step between Actions and the
+  // review: it governs every action's sends, so it is a property of the
+  // automation, not of one notify row's reminder clock.
+  var STEPS = ["Name", "Devices", "Trigger", "Reset", "Actions", "Quiet time", "Summary"];
   var visited = (editing || cloning) ? STEPS.length : 1;
   var scopePreviewTimer = null;
   var trigPreviewTimer = null;
@@ -1139,7 +1141,8 @@ async function openAutomationWizard(existing, opts) {
     '<div class="step-panel" id="aw-step-5"></div>' + // rendered on entry (actions/escalation)
     // The recipient fields use the .aw-suggest typeahead over the loaded users
     // and roles (recipient-picker.js).
-    '<div class="step-panel" id="aw-step-6"></div>'; // rendered on entry (summary + affected devices)
+    '<div class="step-panel" id="aw-step-6"></div>' + // rendered on entry (quiet time, rule 22(j) (polaris 92))
+    '<div class="step-panel" id="aw-step-7"></div>'; // rendered on entry (summary + affected devices)
 
   var footer =
     '<button class="btn btn-secondary" id="aw-cancel">' + (readOnly ? "Close" : "Cancel") + '</button>' +
@@ -5049,7 +5052,7 @@ async function openAutomationWizard(existing, opts) {
           '<span style="font-size:0.85rem">hours (optional)</span>' +
         '</div>' +
         // Quiet time used to sit here, inside each action's reminder settings
-        // (polaris business rule 44). It is the automation's own step now (polaris rule 92).
+        // (rule 22(j) (polaris 44)). It is the automation's own step now (rule 22(j) (polaris 92)).
         '<p class="aw-repeat-note" style="font-size:0.78rem;color:var(--color-text-tertiary);margin:4px 0 0"></p>' +
         '<p style="font-size:0.78rem;color:var(--color-text-tertiary);margin:2px 0 0">' +
           'Reminders re-send the notifications only — API calls and scripts run once, when the alert first fires. ' +
@@ -5139,6 +5142,22 @@ async function openAutomationWizard(existing, opts) {
     return { requireAckNote: draft.requireAckNote === true };
   }
 
+  // ─── Quiet time ───────────────────────────────────────────────────────────
+  // The automation's own quiet periods (rule 22(j) (polaris 92)) are edited on step
+  // 6 through the shared PolarisQuietTimeEditor; what this step still needs is
+  // the SERVER clock the schema payload carries, because every hour in a
+  // window is the server's wall clock.
+
+  function quietMeta() {
+    var m = repeatMeta();
+    return (m && m.quietMeta) || { maxWindows: 8, serverClock: null, help: "" };
+  }
+
+  // The per-action quiet-time controls that used to follow here (the day/hours
+  // editor inside each reminder block, rule 22(j) (polaris 44)) moved to the
+  // automation's own Quiet time step — renderStep6 — through the shared
+  // PolarisQuietTimeEditor (rule 22(j) (polaris 92)).
+
   /**
    * One follow-up block → `{ requireAckNote }`, the shape a band's `followUp`
    * stores and the rule's column mirrors.
@@ -5219,6 +5238,9 @@ async function openAutomationWizard(existing, opts) {
 
     var every = Number((block.querySelector(".aw-repeat-every") || {}).value) || 0;
     var stopAfter = Number((block.querySelector(".aw-repeat-stopafter") || {}).value) || 0;
+    // The automation's quiet time (its own step now, rule 22(j) (polaris 92)) — read off the
+    // draft so this note can still warn about the pairing with "give up after".
+    var quiet = draft.quietTime && draft.quietTime.windows && draft.quietTime.windows.length ? draft.quietTime : null;
     var bits = [];
     if (every >= 1) {
       var perDay = Math.round((24 * 60) / every);
@@ -5234,7 +5256,17 @@ async function openAutomationWizard(existing, opts) {
       bits.push('<span style="color:var(--color-warning)">This automation only clears when someone clears it by hand, so reminders will not stop on their own.</span>');
     }
     if (draftHasAnyEscalation()) {
-      bits.push("This automation also escalates; a reminder and an escalation can arrive in the same minute.");
+      bits.push("This automation also escalates; a reminder and an escalation can arrive in the same minute." +
+        (quiet ? " Both wait for the quiet period on the next step." : ""));
+    }
+    if (quiet && stopAfter) {
+      // The give-up clock is wall time from the FIRE, quiet included. Worth
+      // saying out loud: an operator reading "quiet 22:00–06:00" and "give up
+      // after 8 hours" would reasonably expect the two not to interact, and
+      // the outcome is an alert nobody is reminded about again.
+      bits.push('<span style="color:var(--color-warning)">“Give up after ' + stopAfter + ' hour' +
+        (stopAfter === 1 ? "" : "s") + '” counts quiet time too — if the quiet period outlasts it, no further ' +
+        'reminders are sent and the held one is dropped.</span>');
     }
     note.innerHTML = bits.join(" ");
   }
@@ -6312,8 +6344,122 @@ async function openAutomationWizard(existing, opts) {
     Object.keys(next).forEach(function (k) { draft[k] = next[k]; });
   }
 
-  function renderStep7() {
+  // ── Step 6: Quiet time (rule 22(j) (polaris 92)) ──────────────────────────────
+  // The automation's OWN quiet periods: while one is open, what this
+  // automation sends is held (or only its chasing is), and a summary email
+  // goes out when it ends. Rendered through the shared editor, which the
+  // global quiet-time wizard renders too, so the two never describe the same
+  // policy two ways. An automation with a quiet time here is exempt from the
+  // global schedules in Automations → Settings.
+  function quietEditorMeta() {
+    return {
+      severities: s.severities,
+      channels: _ruleChannels || [],
+      serverClock: quietMeta().serverClock,
+      showSeverities: true,
+      scope: quietScope(),
+    };
+  }
+
+  /**
+   * What this automation can actually send, per severity — the "What goes
+   * quiet" tree shows only these. Severities: the base one plus every band's
+   * (bands only where the trigger takes them). Under each: Alerts always;
+   * Reminders when a notify action at that severity repeats; Escalation
+   * alerts when a chain reaches it; their Reminders when a tier repeats. With
+   * per-severity actions off, every band runs the base actions and chain
+   * (tierForSeverity / escalationChainsForSeverity on the server).
+   */
+  function quietScope() {
+    var chainsOf = function (chain, actions) {
+      var out = [];
+      if (chain && (chain.tiers || []).length) out.push(chain);
+      (actions || []).forEach(function (a) { if (a && a.escalation && (a.escalation.tiers || []).length) out.push(a.escalation); });
+      return out;
+    };
+    var kindsFor = function (chain, actions) {
+      var chains = chainsOf(chain, actions);
+      return {
+        alerts: true,
+        alertReminders: !!draft.repeat || (actions || []).some(function (a) { return a && a.type === "notify" && !!a.repeat; }),
+        escalations: chains.length > 0,
+        escalationReminders: chains.some(function (c) { return c.tiers.some(function (t) { return t && t.repeatEveryMin; }); }),
+      };
+    };
+    var scope = {};
+    var base = kindsFor(draft.escalation, draft.actions);
+    scope[draft.severity || "warning"] = base;
+    var bands = (bandsApplicable(draft.trigger) && draft.severityBands) || [];
+    var perSev = bandActionsPerSeverityOn();
+    bands.forEach(function (b) {
+      if (!b || !b.severity || scope[b.severity]) return;
+      if (!perSev) { scope[b.severity] = base; return; }
+      // The engine's fallback (escalationChainsForSeverity): a band's own
+      // actions / chain only when it has some, else the base tier's.
+      var acts = b.actions && b.actions.length ? b.actions : draft.actions;
+      var chain = b.escalation && (b.escalation.tiers || []).length ? b.escalation : draft.escalation;
+      scope[b.severity] = kindsFor(chain, acts);
+    });
+    return scope;
+  }
+  function renderStep6() {
     var panel = document.getElementById("aw-step-6");
+    var QE = window.PolarisQuietTimeEditor;
+    var cfg = draft.quietTime && draft.quietTime.windows && draft.quietTime.windows.length ? draft.quietTime : null;
+    // Three settings, one radio group: Off (the global quiet times apply),
+    // Ignore (no quiet time at all — this automation always sends) and
+    // Override (its own windows, the global ones stand aside). Stored as null,
+    // `{ignoreGlobal: true}` and a full policy respectively.
+    var mode = cfg ? "own" : draft.quietTime && draft.quietTime.ignoreGlobal ? "ignore" : "off";
+    var radio = function (val, label, help) {
+      return '<label class="aw-quiet-mode" style="display:flex;gap:0.5rem;align-items:flex-start;margin:0 0 0.5rem;cursor:pointer">' +
+        '<input type="radio" name="aw-quiet-mode" id="aw-quiet-' + val + '" value="' + val + '"' + (mode === val ? " checked" : "") + ' style="margin-top:0.2rem">' +
+        '<span><span style="font-weight:600">' + label + '</span><br><span style="font-size:0.8rem;color:var(--color-text-tertiary)">' + help + '</span></span></label>';
+    };
+    panel.innerHTML = '<h3 style="margin:0 0 0.25rem">Quiet time?</h3>' +
+      '<p style="font-size:0.85rem;color:var(--color-text-tertiary);margin:0 0 0.75rem">' +
+        'Hours during which this automation stays quiet. The alert is still raised and shows in the Alerts panel on the Events page; ' +
+        'what changes is who hears about it and when.' +
+      '</p>' +
+      '<div class="form-group" role="radiogroup" aria-label="Quiet time">' +
+        radio("off", "Off", "No quiet time of its own. The global quiet times under Automations → Settings apply to this automation.") +
+        radio("ignore", "Ignore Global Quiet Time", "No quiet time at all. This automation sends whatever the hour, even inside a global quiet time — what a critical automation usually wants.") +
+        radio("own", "Override Global Quiet Time", "Its own quiet time, below. The global quiet times do not apply to this automation.") +
+      '</div>' +
+      '<div id="aw-quiet-fields"' + (mode === "own" ? "" : " hidden") + '>' +
+        (QE ? QE.html("awq", cfg, quietEditorMeta()) : '<p class="hint">The quiet-time editor did not load on this page.</p>') +
+      '</div>';
+    var fields = panel.querySelector("#aw-quiet-fields");
+    panel.querySelectorAll('input[name="aw-quiet-mode"]').forEach(function (r) {
+      r.addEventListener("change", function () {
+        fields.hidden = awQuietMode() !== "own";
+        syncRepeatNote();
+      });
+    });
+    if (QE) QE.wire(fields.firstElementChild, cfg, function () { syncRepeatNote(); });
+  }
+  /** "off" | "ignore" | "own" — what step 6's radio group says right now. */
+  function awQuietMode() {
+    var picked = document.querySelector('input[name="aw-quiet-mode"]:checked');
+    var v = picked ? picked.value : "off";
+    return v === "own" || v === "ignore" ? v : "off";
+  }
+  function collectStep6() {
+    var host = document.querySelector("#aw-quiet-fields .qte");
+    draft._quietProblem = null;
+    var mode = document.querySelector('input[name="aw-quiet-mode"]') ? awQuietMode() : "off";
+    if (mode === "ignore") { draft.quietTime = { ignoreGlobal: true }; return; }
+    if (mode !== "own" || !host || !window.PolarisQuietTimeEditor) { draft.quietTime = null; return; }
+    var got = window.PolarisQuietTimeEditor.collect(host);
+    if (got.error) { draft._quietProblem = got.error; return; }
+    draft.quietTime = got.config;
+  }
+  function validateStep6() {
+    return draft._quietProblem || null;
+  }
+
+  function renderStep7() {
+    var panel = document.getElementById("aw-step-7");
     panel.innerHTML = '<h3 style="margin:0 0 0.25rem">Review &amp; save</h3>' +
       '<div class="form-group" style="border:1px solid var(--color-border);border-radius:6px;padding:0.75rem">' +
         '<div style="display:flex;align-items:center;gap:0.5rem;margin:0 0 6px;flex-wrap:wrap">' +
@@ -8354,9 +8500,17 @@ async function openAutomationWizard(existing, opts) {
         (r.stopAfterHours ? ", giving up after " + escapeHtml(String(r.stopAfterHours)) + "h" : " — no limit") +
         '</span>';
     });
-    var repeatRow = repeatLines.length
+    // The automation's quiet time (rule 22(j) (polaris 92)) — one row, through the
+    // shared editor's own summariser so this page and the Settings list agree.
+    var QE = window.PolarisQuietTimeEditor;
+    var quietRow = draft.quietTime && draft.quietTime.windows && draft.quietTime.windows.length
+      ? '<dt>Quiet time</dt><dd>' + escapeHtml(QE ? QE.summary(draft.quietTime) : "configured") + ' <span style="color:var(--color-text-tertiary)">(server time; global quiet times do not apply to this automation)</span></dd>'
+      : draft.quietTime && draft.quietTime.ignoreGlobal
+        ? '<dt>Quiet time</dt><dd>None <span style="color:var(--color-text-tertiary)">(ignores the global quiet times — this automation always sends)</span></dd>'
+        : "";
+    var repeatRow = (repeatLines.length
       ? '<dt>Reminders</dt><dd>' + repeatLines.join("<br>") + '</dd>'
-      : "";
+      : "") + quietRow;
     var resetRow = (draft.resetActions && draft.resetActions.length)
       ? '<dt>When it resets</dt><dd>' + draft.resetActions.map(function (a) {
           var s = actionSummary(a);
@@ -8442,8 +8596,8 @@ async function openAutomationWizard(existing, opts) {
   }
 
   // ── Navigation ─────────────────────────────────────────────────────────
-  var COLLECT = { 1: collectStep1, 2: collectStep2, 3: collectStep3, 4: collectStep4, 5: collectStep5, 6: function () {} };
-  var VALIDATE = { 1: validateStep1, 2: validateStep2, 3: validateStep3, 4: validateStep4, 5: validateStep5, 6: function () { return null; } };
+  var COLLECT = { 1: collectStep1, 2: collectStep2, 3: collectStep3, 4: collectStep4, 5: collectStep5, 6: collectStep6, 7: function () {} };
+  var VALIDATE = { 1: validateStep1, 2: validateStep2, 3: validateStep3, 4: validateStep4, 5: validateStep5, 6: validateStep6, 7: function () { return null; } };
 
   function updateStepper() {
     document.querySelectorAll("#aw-stepper .stepper-step").forEach(function (el) {
@@ -8476,11 +8630,11 @@ async function openAutomationWizard(existing, opts) {
     document.getElementById("aw-step-" + step).classList.remove("visible");
     step = n;
     visited = Math.max(visited, n);
-    // Steps 4–6 re-render on entry (they depend on earlier steps' state).
-    // renderStep7 keeps polaris's name: it is the Summary step, step 6 here.
+    // Steps 4–7 re-render on entry (they depend on earlier steps' state).
     if (n === 4) renderStep4();
     if (n === 5) renderStep5();
-    if (n === 6) renderStep7();
+    if (n === 6) renderStep6();
+    if (n === 7) renderStep7();
     document.getElementById("aw-step-" + n).classList.add("visible");
     updateStepper();
     syncFooter();
@@ -8558,6 +8712,9 @@ async function openAutomationWizard(existing, opts) {
       // server schema is strict.
       resetActions: draft.resetActions && draft.resetActions.length ? stripMirrorMarks(draft.resetActions) : null,
       repeat: draft.repeat || null,
+      // The automation's own quiet time (rule 22(j) (polaris 92)); null = the global
+      // schedules apply.
+      quietTime: draft.quietTime || null,
     };
   }
 
@@ -8646,6 +8803,7 @@ function _awDraftFromRule(r) {
     // seeds its reset list from the trigger, a stored rule shows what it saved.
     resetActions: Array.isArray(r.resetActions) && r.resetActions.length ? JSON.parse(JSON.stringify(r.resetActions)) : null,
     repeat: r.repeat ? JSON.parse(JSON.stringify(r.repeat)) : null,
+    quietTime: r.quietTime && (r.quietTime.windows || r.quietTime.ignoreGlobal) ? JSON.parse(JSON.stringify(r.quietTime)) : null,
     // Per-severity actions are opt-in on the Actions step; a stored rule opts in
     // iff any band actually carries its own actions, escalation or follow-up
     // pair. `followUp` counts on its own: a band may state only its own reminder

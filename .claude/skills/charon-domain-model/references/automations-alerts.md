@@ -50,6 +50,17 @@ The notification engine ported from Polaris (business rule 22). Column names kee
   `respectUserPreference` in an action group offering both methods (rule 22f).
 - **User.conflictScope** — `all` (default) | `mine`; the Events page conflicts view and its
   counts (rule 22h). Set only by the account itself (`PUT /conflicts/scope`).
+- **Quiet time** (rule 22(j), polaris 92 / 120) — `NotificationRule.quietTime` is null (the
+  global schedules apply), `{ignoreGlobal: true}` (never quiet) or the automation's own policy
+  (`utils/quietTime.ts → quietTimeConfigSchema`). **QuietTimeSchedule** is a global policy
+  (`scope` over endpoints + `quiet`, which alone may carry `alertKinds`), written by
+  `quietTimeScheduleService`. A held fire stamps `Notification.quietHeldAt` + `quietSource`;
+  a fire let through an open window stamps `quietSource` alone; the summary stamps
+  `quietSummarizedAt`, and the escalation clocks restart from it. Held delivery rows are
+  `status` `held` (fire) or `deferred` (split reminder / tier copy, later sent or
+  `superseded`) and never count as sent. **QuietTimeSummary** is one summary run per
+  (source, stretch): covered alert ids, listed counts and per-recipient status in
+  `recipients`; written only by `quietTimeSummaryService`.
 
 ## Schema
 
@@ -255,7 +266,64 @@ model PushSubscription {
 
   @@index([userId])
   @@map("push_subscriptions")
-}```
+}
+
+model QuietTimeSchedule {
+  id        String   @id @default(uuid())
+  name      String
+  enabled   Boolean  @default(true)
+  // notificationTypes.scopeSchema — which devices this schedule covers. {} /
+  // allAssets = every device.
+  scope     Json     @default("{}")
+  // utils/quietTime.quietTimeConfigSchema — windows, severities, alertKinds,
+  // summaryAt, summaryChannelId, recurrenceThreshold.
+  quiet     Json
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled])
+  @@map("quiet_time_schedules")
+}
+
+// One quiet-time summary email run (rule 22(j), polaris 92): the alerts a quiet
+// window held for one source — a global schedule or an automation — and the
+// per-recipient sends that reported them. Its own table rather than
+// NotificationDelivery rows because a summary is not an alert: it has no
+// notification behind it for the drain to render, and it reaches each reader
+// as their own message (per-reader zone) rather than one To line.
+//
+// `recipients` is [{ address, userId?, status: "pending"|"sent"|"failed",
+// attempts, error? }]; the quiet-time summary job retries the pending ones
+// until MAX attempts. `notificationIds` is every alert the run covered,
+// listed in the email or not, so a later reader can reconstruct what a
+// summary said from the alerts themselves. `status` rolls the recipients up:
+// pending | sent | partial | failed | empty (nothing to report, no email).
+model QuietTimeSummary {
+  id              String    @id @default(uuid())
+  sourceKind      String // automation | global
+  sourceId        String
+  sourceName      String
+  coveredFrom     DateTime
+  coveredTo       DateTime
+  notificationIds String[]  @default([])
+  listedCount     Int       @default(0)
+  recurringCount  Int       @default(0)
+  // What the email says — { outstanding: [...], recurring: [...] } as computed
+  // at creation (which IS the send time; a retry re-renders the same facts for
+  // the same reader rather than re-deciding what was outstanding).
+  details         Json      @default("{}")
+  recipients      Json      @default("[]")
+  channelId       String?
+  status          String    @default("pending")
+  createdAt       DateTime  @default(now())
+  sentAt          DateTime?
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("quiet_time_summaries")
+}
+```
 
 `User` gains (see `identity-rbac.md` for the rest of the model):
 
@@ -269,6 +337,9 @@ Migration `prisma/migrations/20261210000000_notifications/migration.sql` also cr
 partial indexes Prisma cannot express: `notifications_group_key_live` (unique, live grouped
 alerts), `notifications_first_send_held` and `notifications_group_update_due` (the grouped
 alert first-send hold and update cadence scans).
+`prisma/migrations/20261210000200_quiet_time/migration.sql` adds the quiet-time columns and
+tables plus the partial index `notifications_quiet_pending` (on `quietHeldAt` where held and
+not yet summarised) the summary scan reads.
 
 ## Notes
 

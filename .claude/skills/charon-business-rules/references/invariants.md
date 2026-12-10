@@ -312,6 +312,25 @@ narrative by design. From rule 8 on, every invariant ends with a pointer to its
    never overlapped. A web-only or standby node never evaluates, delivers or escalates.
    → [narrative-22.md#rule-22i](narrative-22.md#rule-22i)
 
+22j. **Quiet time withholds the send, never the alert — and what it withheld is reported when it
+   ends** (polaris 92, 44, 120) — A quiet-time policy (`utils/quietTime.ts →
+   quietTimeConfigSchema`: ≤ 8 recurrence windows, per-severity `held` kinds, `summaryAt`,
+   `summaryChannelId`, `recurrenceThreshold`, recipient exceptions; `alertKinds` only on a
+   global schedule) lives on a global `QuietTimeSchedule` or on `NotificationRule.quietTime`;
+   an automation with its own — or with `{ignoreGlobal: true}` — is exempt from every global
+   schedule. `quietTimeHoldService → resolveQuietHold()` is the one decision, asked with the
+   kind of send (`fire` | `reminder` | `escalation` | `escalationReminder`) by
+   `automationActionService → executeActions()` and `notificationEscalationService`. A held
+   fire writes its notify rows `status: "held"` and stamps `quietHeldAt` / `quietSource`; API
+   calls and the Event always run; a held tier or reminder does not move `escalationState`
+   (one `notification.reminders_paused` Event per hold). With recipient exceptions the send is
+   SPLIT per address: live rows for the excepted, held / `deferred` rows for the rest.
+   `quietTimeSummaryService` (leader-only, 22(i)) ends the silence with one email per reader,
+   cut to the alerts their held rows named, stamps `quietSummarizedAt` (escalation clocks
+   restart from it) and releases the newest deferred copy. Held / deferred / superseded rows
+   never count as sent. Charon divergence: summaries route to users, roles and addresses only
+   (no regions, tags or contacts); scope matches endpoint facts.
+   → [narrative-22.md#rule-22j](narrative-22.md#rule-22j)
 22k. **Maintenance pauses alerting about an endpoint, and nothing else** (polaris 80) — An
    endpoint is in maintenance while it has an open `AssetMaintenanceWindow` (`endedAt` null),
    opened and closed only by `maintenanceScheduleService → reconcileMaintenance()` (the

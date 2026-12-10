@@ -186,6 +186,10 @@ export interface DbRule {
   /** Re-send while unhandled; null = never repeats. Read by ruleWantsContext —
    *  a repeat-only rule still needs its templateCtx snapshot. */
   repeat: RepeatConfig | null;
+  /** The automation's own quiet time (rule 22(j), polaris 92), as stored. Read by
+   *  followUpPolicy for the "paused …" clause of the reminder sentence.
+   *  Optional so a rule built without it reads as "no quiet time of its own". */
+  quietTime?: unknown;
   /** Consolidate this rule's per-component alerts into one alert per device
    *  (rule 22(e) (polaris 75)). Never read directly — go through `ruleGroupsByAsset`,
    *  which also checks the trigger actually reports per component. */

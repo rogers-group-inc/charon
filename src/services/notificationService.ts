@@ -200,6 +200,10 @@ export async function getNotificationForViewer(
       acknowledgeNote: true,
       cleared: true,
       clearedAt: true,
+      // Quiet time (rule 22(j), polaris 92): the page says when nobody has been
+      // told yet, so an acknowledger is not surprised that no email arrived.
+      quietHeldAt: true,
+      quietSummarizedAt: true,
       // Polaris business rule 145: the page says when the alert has gone over the
       // reader's head, and how far.
       escalationTier: true,

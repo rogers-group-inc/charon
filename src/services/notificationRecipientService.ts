@@ -502,8 +502,40 @@ export interface ExpandDeliveriesOptions {
    * before and the footer falls back to alert scope (see buildRecipientBlocks).
    */
   dispatchId?: string;
-  /** Filled with how many rows were written. `held` stays 0 — Charon has no
-   *  quiet-time holds; the field keeps polaris's shape. */
+  /**
+   * This send is inside a QUIET window (rule 22(j) (polaris 92)): write every row
+   * with `status: "held"` instead of `pending`, stamped with the source that
+   * held it and when its window ends.
+   *
+   * Everything else about the fan-out is unchanged on purpose — the seven
+   * recipient arms, the rule-39 preference filter, the composed body, the
+   * dispatch stamp — because the held rows ARE the record of who this alert
+   * was for: the quiet-time summary reads them to address itself, and the
+   * one resolver that knows who an action reaches must not be rebuilt beside
+   * itself. The drain never picks a held row up (it filters `pending`), so
+   * nothing leaves; the summary is what reports the alert.
+   */
+  hold?: {
+    kind: "automation" | "global"; id: string; windowEnd: Date;
+    /**
+     * Recipient exceptions (polaris business rule 120): who among the recipients this
+     * hold actually holds, by email address (null = a recipient with no
+     * address — a chat webhook, an account without one). Absent = everyone.
+     * When present the fan-out PARTITIONS: an email To line splits into a
+     * live row for the excepted addresses and a held row for the rest, and a
+     * push row is judged by its account's address.
+     */
+    isHeldFor?: (address: string | null) => boolean;
+  };
+  /**
+   * Recipients this send must NOT reach (polaris business rule 120): the all-clear of
+   * an alert whose fire was held for some recipients and went out live to
+   * others. Those it was held for were never told the alert started, so the
+   * all-clear skips them; the excepted readers who saw the fire get it.
+   * `chat` = drop the chat/webhook rows too.
+   */
+  excludeRecipients?: { addresses: Set<string>; userIds: Set<string>; chat: boolean };
+  /** Filled with how many rows went out live and how many were written held. */
   stats?: { live: number; held: number };
 }
 
@@ -512,11 +544,15 @@ export async function expandDeliveries(
   targets: DeliveryTarget[] | undefined,
   opts: ExpandDeliveriesOptions = {},
 ): Promise<number> {
-  const { assetContactEmails, composedEmail, escalation, repeat, enforceUserPreference, followUp, noAck, allClearMessage, dispatchId, stats } = opts;
+  const { assetContactEmails, composedEmail, escalation, repeat, enforceUserPreference, followUp, noAck, allClearMessage, dispatchId, hold, excludeRecipients, stats } = opts;
   // What a push or chat row says on an all-clear (see allClearMessage). Not
   // email's: its composed body already reads "resolved".
   const allClearMeta = allClearMessage !== undefined ? { allClear: true, message: allClearMessage } : {};
   if (!targets || targets.length === 0) return 0;
+  // Who this hold holds — everyone, unless the policy carries recipient
+  // exceptions (polaris business rule 120). No hold = nobody.
+  const heldFor = (address: string | null): boolean => (hold ? (hold.isHeldFor ? hold.isHeldFor(address) : true) : false);
+  const excludedAddress = (a: string): boolean => !!excludeRecipients && excludeRecipients.addresses.has(a.trim().toLowerCase());
 
   // Resolve the referenced channels once (type + enabled).
   const ids = Array.from(new Set(targets.map((t) => t.channelId).filter(Boolean)));
@@ -535,27 +571,38 @@ export async function expandDeliveries(
     transport: string,
     target: string,
     meta?: Prisma.InputJsonValue,
+    held: boolean = !!hold,
   ) => {
     const key = `${channelId}|${transport}|${target}`;
     if (seen.has(key)) return;
     seen.add(key);
-    if (stats) stats.live++;
+    if (stats) { if (held) stats.held++; else stats.live++; }
     // Fold in whichever provenance is present, and keep meta strictly
     // undefined when none is — so a caller that stamps nothing still writes a
     // byte-identical row. `dispatch` joins the two pass keys here rather than
     // getting its own column: it is read by exactly one consumer (the footer,
     // at drain time) and it has to travel on rows that otherwise carry no meta
     // at all, which is what the `?? undefined` tail below would drop.
-    const provenance = escalation || repeat || dispatchId
+    const heldStamp = held && hold;
+    const provenance = escalation || repeat || dispatchId || heldStamp
       ? ({
           ...(meta && typeof meta === "object" ? (meta as Record<string, unknown>) : {}),
           ...(escalation ? { escalation } : {}),
           ...(repeat ? { repeat } : {}),
           ...(dispatchId ? { dispatch: dispatchId } : {}),
+          ...(heldStamp ? { quietHold: { kind: hold.kind, id: hold.id, windowEnd: hold.windowEnd.toISOString() } } : {}),
         } as Prisma.InputJsonValue)
       : meta;
     rows.push({
       notificationId, channelId, transport, target, meta: provenance ?? undefined,
+      // A held row is terminal for the drain and the whole point for the
+      // summary (rule 22(j) (polaris 92)). Omitted — not `"pending"` — otherwise, so
+      // a caller that never holds writes a byte-identical row. With recipient
+      // exceptions (polaris rule 120) one send can write both kinds, and a held
+      // REMINDER or TIER copy is `deferred` instead: it is not a record for
+      // the summary but a send owed at the window's end, which
+      // quietTimeSummaryService.releaseHeldFollowUps turns back to pending.
+      ...(heldStamp ? { status: escalation || repeat ? "deferred" : "held" } : {}),
     });
   };
 
@@ -661,6 +708,8 @@ export async function expandDeliveries(
       const contactAddrs = t.recipientAssetContacts ? assetContactEmails ?? [] : [];
       const targetUsers = await usersForTarget(t, "email");
       const owners = buildAddressOwnerMap(targetUsers, t.addresses, contactAddrs);
+      // The all-clear skips whoever the fire was held for (polaris rule 120).
+      if (excludeRecipients) for (const a of Array.from(owners.keys())) if (excludedAddress(a)) owners.delete(a);
 
       // No recipients = no send (Graph rejects an empty To). Said out loud, in
       // the two forms the operator has to fix differently: an action that
@@ -693,9 +742,29 @@ export async function expandDeliveries(
         // read it as Charon mailing each of them separately, which is exactly
         // what a shared To line exists to prevent. A fact about ONE reader is
         // not worth fracturing the audience of the alert.
-        const to = Array.from(owners.keys());
-        const { cc, bcc } = dedupeEmailRecipients(to, ccResolved, bccResolved);
-        {
+        const allTo = Array.from(owners.keys());
+        const deduped = dedupeEmailRecipients(allTo, ccResolved, bccResolved);
+        const allCc = deduped.cc.filter((a) => !excludedAddress(a));
+        const allBcc = deduped.bcc.filter((a) => !excludedAddress(a));
+        // Recipient exceptions (polaris business rule 120) split the ONE row into at
+        // most two: the addresses this hold holds, written held, and the
+        // excepted ones, sent live. Each side keeps its own To/Cc/Bcc — a
+        // side whose To emptied promotes its Cc, since a send needs a To. Without
+        // exceptions there is one side and the row is exactly what it was.
+        const sides: { held: boolean; to: string[]; cc: string[]; bcc: string[] }[] = [];
+        if (hold?.isHeldFor) {
+          for (const held of [false, true]) {
+            const pick = (xs: string[]) => xs.filter((a) => heldFor(a) === held);
+            let to = pick(allTo);
+            let cc = pick(allCc);
+            const sideBcc = pick(allBcc);
+            if (to.length === 0 && cc.length > 0) { to = cc; cc = []; }
+            if (to.length > 0) sides.push({ held, to, cc, bcc: sideBcc });
+          }
+        } else {
+          sides.push({ held: !!hold, to: allTo, cc: allCc, bcc: allBcc });
+        }
+        for (const { held, to, cc, bcc } of sides) {
           // `target` IS THE TO LINE, and only the To line — polaris business rule 60
           // depends on it. The alert email's `{email.recipients}` footer names
           // who else was mailed by parsing this string (plus `meta.cc`, never
@@ -715,7 +784,7 @@ export async function expandDeliveries(
             // already encodes (only the all-clear sets it), under the name the
             // drain is asking about.
             ...(noAck ? { allClear: true } : {}),
-          });
+          }, held);
         }
       } else {
         // Plain (uncomposed) email is one row per address — the legacy shape,
@@ -726,11 +795,12 @@ export async function expandDeliveries(
         // reader is decides nothing here any more, exactly as on the composed
         // path above.
         for (const addr of owners.keys()) {
-          add(channel.id, "email", addr, noAck ? { noAck: true } : undefined);
+          add(channel.id, "email", addr, noAck ? { noAck: true } : undefined, heldFor(addr));
         }
       }
     } else if (transport === "web_push") {
-      const users = await usersForTarget(t, "web_push");
+      const users = (await usersForTarget(t, "web_push")).filter((u) =>
+        !excludeRecipients || (!excludeRecipients.userIds.has(u.id) && !(u.email && excludedAddress(u.email))));
       const subs = users.length
         ? await prisma.pushSubscription.findMany({
             where: { userId: { in: users.map((u) => u.id) } },
@@ -776,7 +846,7 @@ export async function expandDeliveries(
           ...(noAck || cannotAck.has(s.userId) ? { noAck: true } : {}),
           ...(followUp ? { followUp } : {}),
           ...allClearMeta,
-        });
+        }, heldFor(byUserEmail.get(s.userId) ?? null));
       }
       if (subs.length === 0) {
         // Push is opt-in per browser, so a perfectly valid-looking automation
@@ -792,7 +862,9 @@ export async function expandDeliveries(
       }
     } else {
       // webhook (slack/teams) + pushbullet: one row, fixed destination on the channel.
-      add(channel.id, transport, "", allClearMessage !== undefined ? allClearMeta : undefined);
+      // No address, so it follows the policy (polaris rule 120).
+      if (excludeRecipients?.chat) continue;
+      add(channel.id, transport, "", allClearMessage !== undefined ? allClearMeta : undefined, heldFor(null));
     }
   }
 

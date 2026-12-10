@@ -51,12 +51,28 @@
  * Repeats land on the 60s tick, so real spacing is everyMin + up to 60s of
  * jitter. That is fine at a 5-minute floor — don't "fix" the drift.
  *
- * CHARON: Polaris's quiet-time holds (polaris rules 44 / 92), dependency
- * suppression and path-check pauses are not ported — Charon has none of them.
- * Two pauses survive: an alert about an endpoint that has been revoked or
- * deleted (nobody should be chased about a device that no longer exists;
- * clearSuppressedAlerts retires those alerts), and an alert about an endpoint
- * in a maintenance window (rule 22(k)) — frozen, not chased, until it ends.
+ * QUIET TIME (rule 22(j); polaris 92, which widened polaris 44): every DUE send in both
+ * passes asks the one resolver (quietTimeHoldService.resolveQuietHold) — the
+ * automation's own quiet time, else a global schedule — naming its KIND: a
+ * tier's first run is an `escalation`, a tier's repeat an `escalationReminder`,
+ * the repeat pass a `reminder`; the policy holds each kind per severity. A
+ * held send is HELD, not skipped: its state does not move, so it goes out on
+ * the first sweep after the window ends. That is the whole mechanism, and it is why
+ * nothing here needs to know when the window ends in order to schedule
+ * anything: a held send is simply an overdue one. The hold is recorded on
+ * `escalationState.quietHeldSince` / `quietHeldCount`, and that stamp is what
+ * lets the reminder which follows say how long the alert has been active
+ * ({repeat.quiet}, plus the "· ACTIVE 9h 12m" subject marker) — the operator's
+ * question after a silent night is "how long has this been going on", not
+ * "which reminder number is this". An alert whose FIRE was held is reported by
+ * the quiet-time summary; its clocks count from `quietSummarizedAt`.
+ *
+ * CHARON: Polaris's dependency suppression and path-check pauses are not
+ * ported — Charon has neither. Two pauses survive: an alert about an endpoint
+ * that has been revoked or deleted (nobody should be chased about a device
+ * that no longer exists; clearSuppressedAlerts retires those alerts), and an
+ * alert about an endpoint in a maintenance window (rule 22(k)) — frozen, not
+ * chased, until it ends.
  *
  * Rendering context = the fire-time Notification.templateCtx snapshot (exact
  * fire-time metric/asset values, survives asset deletion) plus the live
@@ -73,6 +89,9 @@ import {
   formatElapsed,
   notificationsPageUrl,
 } from "../utils/notificationTemplate.js";
+import { formatLocalIsoMinute } from "../utils/maintenanceRecurrence.js";
+import { resolveQuietHold, newQuietHoldMemo, primeQuietHoldAssets, type QuietHold } from "./quietTimeHoldService.js";
+import type { QuietSend } from "../utils/quietTime.js";
 import { logEvent, logEventsBatch, type LogEventInput } from "./eventService.js";
 import { executeActions } from "./automationActionService.js";
 import {
@@ -143,9 +162,19 @@ interface TierState {
 // newly-entered band's escalation timers restart from band-entry rather than
 // the original fire. Absent for single-severity alerts (timers run off
 // triggeredAt). Stamped by the engine's applyBandTransition.
+//
+// quietHeldSince / quietHeldCount (rule 22(j) (polaris 44)): when the first reminder
+// of the CURRENT hold was withheld for quiet time, and how many have been.
+// Present only while a hold is open — cleared by the reminder that finally
+// goes out. Top-level rather than inside the repeat TierState because a hold
+// is not a send: TierState's three fields all describe a delivery that
+// happened, and overloading `lastSentAt` with "would have sent" is exactly
+// what would make the reminder clock drift.
 type EscalationState = {
   tiers: Record<string, TierState>;
   bandSince?: string;
+  quietHeldSince?: string;
+  quietHeldCount?: number;
 };
 
 function stateOf(raw: unknown): EscalationState {
@@ -154,6 +183,8 @@ function stateOf(raw: unknown): EscalationState {
   return {
     tiers: { ...tiers },
     ...(typeof o.bandSince === "string" ? { bandSince: o.bandSince } : {}),
+    ...(typeof o.quietHeldSince === "string" ? { quietHeldSince: o.quietHeldSince } : {}),
+    ...(typeof o.quietHeldCount === "number" ? { quietHeldCount: o.quietHeldCount } : {}),
   };
 }
 
@@ -327,6 +358,9 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
       triggeredAt: true, acknowledged: true, templateCtx: true, escalationState: true,
       // Polaris business rule 145: the tiers that ever sent, and the pill's level.
       escalationFired: true, escalationTier: true, escalatedAt: true,
+      // Quiet time (rule 22(j), polaris 92): `metric` is the alert KIND a global
+      // schedule filters on; `quietSummarizedAt` restarts the clocks below.
+      metric: true, quietSummarizedAt: true,
       // The released first send of a held grouped alert: its clocks start there.
       firstSentAt: true,
     },
@@ -350,6 +384,25 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
   const stateUpdates: { id: string; state: EscalationState; fired?: { list: EscalationFiredRecord[]; tier: number; at: Date | null } }[] = [];
   /** One Event per alert that reached a NEW tier this sweep (polaris business rule 145). */
   const tierEvents: LogEventInput[] = [];
+  // Is this alert quiet at THIS instant (rule 22(j) (polaris 92))? Answered by the
+  // one resolver every send consults — the automation's own quiet time first,
+  // else the global schedules — and memoised per rule + severity + kind +
+  // device, because an all-assets automation with hundreds of live alerts
+  // must not evaluate the same recurrence for every one of them. The device
+  // rows a scoped global schedule needs are read once for the whole candidate
+  // set here, not once per alert in the loop.
+  const quietMemo = newQuietHoldMemo();
+  await primeQuietHoldAssets(notifAssetIds, quietMemo);
+  /** Reminders whose hold STARTED this sweep — one Event each, written after
+   *  the loop so the notification pass stays free of extra awaits. */
+  const quietPausedEvents: {
+    notificationId: string;
+    ruleName: string;
+    assetId: string | null;
+    assetHostname: string | null;
+    resumesAt: string | null;
+  }[] = [];
+
   let tierRuns = 0;
   let repeatRuns = 0;
 
@@ -369,6 +422,37 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
 
     const state = stateOf(n.escalationState);
 
+    // QUIET TIME (rule 22(j) (polaris 92)) — asked of every DUE send in both passes,
+    // per kind: a tier's first run is an `escalation`, its repeat runs are
+    // `escalationReminder`s, the repeat pass is `reminder`s, and the policy
+    // says per severity which of them it holds. A due send that is held is
+    // HELD, not skipped: its state does not move, so it goes out on the first
+    // sweep after the window ends. A due send that is not held goes out as
+    // usual, even mid-window — that is what "untick Escalation alerts" means.
+    //
+    // The hold stamp survives from rule 22(j) (polaris 44) and still does its one job: the
+    // reminder that ends a hold says how long the alert has been active. It is
+    // stamped once per hold, with ONE `reminders_paused` Event — an eight-hour
+    // window ticks 480 times.
+    let heldSomething = false;
+    let quietWindowEnd: Date | null = null;
+    // Recipient exceptions (polaris business rule 120) make a hold SPLIT: the pass is
+    // not skipped but runs with the hold attached, so it goes out live to the
+    // excepted readers and is written held for everyone else, who get the
+    // newest held copy when the window ends (quietTimeSummaryService.
+    // releaseHeldFollowUps). The pass then counts as sent and its clock moves
+    // — the readers who were told were told on time.
+    let splitHold: QuietHold | undefined;
+    const quietHeld = async (send: QuietSend): Promise<boolean> => {
+      splitHold = undefined;
+      const hold = await resolveQuietHold({ ruleId: n.ruleId, severity: n.severity, metric: n.metric, assetId: n.assetId, send, now, memo: quietMemo });
+      if (!hold) return false;
+      if (hold.split) { splitHold = hold; return false; }
+      heldSomething = true;
+      quietWindowEnd = quietWindowEnd ?? hold.windowEnd;
+      return true;
+    };
+
     // Value-driven escalation: the alert's CURRENT band (its severity) selects
     // which chains apply — the band's level chain + its actions' chains (empty
     // band → the base actions' chains, matching the engine's action fallback).
@@ -376,8 +460,15 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
     // entered band's tiers start their timers fresh.
     const chains = escalationChainsForSeverity(rule, n.severity);
 
-    // Timers run from band-entry when banded (bandSince), else the fire time.
+    // Timers run from band-entry when banded (bandSince), else the fire time —
+    // and never from before a quiet-time SUMMARY named this alert
+    // (rule 22(j), polaris 92): the summary is the first anyone heard of it, so the tiers and
+    // reminders count from there rather than firing the moment the window
+    // ends about an alert the summary just listed. A shifted start rather than
+    // seeded state keys, because a tier with a state entry and no repeat is
+    // "already ran" to tierIsDue forever.
     let startAt = state.bandSince ? new Date(state.bandSince) : n.triggeredAt;
+    if (n.quietSummarizedAt && n.quietSummarizedAt.getTime() > startAt.getTime()) startAt = n.quietSummarizedAt;
     // Likewise from a held grouped alert's first send (rule 22(e) (polaris 75)): the
     // hold is time nobody knew, and must not count toward a tier or reminder.
     if (n.firstSentAt && n.firstSentAt.getTime() > startAt.getTime()) startAt = n.firstSentAt;
@@ -399,6 +490,8 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
         const tierKey = escalationTierStateKey(chain.key, idx);
         if (!tierIsDue(tier, startAt, state.tiers[tierKey], now)) continue;
         const prev = state.tiers[tierKey];
+        // A tier's first run is an escalation alert; its repeats are its reminders.
+        if (await quietHeld(prev ? "escalationReminder" : "escalation")) continue;
 
         // Context: fire-time snapshot + live escalation tokens. Pre-feature
         // notifications (no templateCtx) get a minimal context from the row.
@@ -419,6 +512,7 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
           ruleName: rule.name,
           ruleEmailComposition: rule.emailComposition,
           escalation: { tier: idx + 1, attempt },
+          ...(splitHold ? { quietHold: splitHold } : {}),
           actor: "system:notification-escalation",
         });
 
@@ -450,7 +544,8 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
     // BOTH. The reminder is deliberately NOT suppressed in that sweep —
     // skipping it would drift the clock and make "every 15 minutes" a lie. The
     // wizard warns about the pairing at authoring time instead.
-    // PER ACTION. Each repeating notify action carries its own clock and its own `a<i>:repeat` progress, so two of them in one
+    // PER ACTION. Each repeating notify action carries its own clock, its own
+    // quiet windows and its own `a<i>:repeat` progress, so two of them in one
     // severity can chase at different cadences — which is the whole point of
     // "Repeat this action" living on the action row. Severity still selects
     // WHICH actions these are (`effectiveActionsForSeverity`'s band fallback),
@@ -470,15 +565,23 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
       const prevRepeat = state.tiers[stateKey] ?? state.tiers[REPEAT_STATE_KEY];
       if (stopsOnAck && n.acknowledged) continue;
       if (!repeatIsDue(repeatCfg, startAt, prevRepeat, now)) continue;
+      if (await quietHeld("reminder")) continue;
       const attempt = (prevRepeat?.count ?? 0) + 1;
       const elapsed = formatElapsed(now.getTime() - n.triggeredAt.getTime());
+      // The reminder that ENDS a hold says so, and says how long the alert has
+      // been active — the question someone reads it to answer. Carried as a
+      // token rather than prepended to the body so an operator's own template
+      // can place it, and so the push body gets the same sentence through
+      // followUpLine. The hold is per NOTIFICATION now (rule 22(j) (polaris 92) holds every
+      // action's sends alike), so any reminder that follows one may say so.
+      const resumedFromQuiet = !!state.quietHeldSince;
       const ctx: Record<string, string> = {
         ...followUpContext(n, rule),
         "repeat.attempt": String(attempt),
         "repeat.elapsed": elapsed,
-        // Kept as an always-empty token so a template ported from Polaris that
-        // places {repeat.quiet} renders cleanly (Charon has no quiet time).
-        "repeat.quiet": "",
+        "repeat.quiet": resumedFromQuiet
+          ? `Reminders resumed after a quiet period — this alert has been active for ${elapsed}.`
+          : "",
       };
       const { executed } = await executeActions(n.id, [action], ctx, {
         assetId: n.assetId,
@@ -486,7 +589,8 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
         ruleId: n.ruleId ?? rule.id,
         ruleName: rule.name,
         ruleEmailComposition: rule.emailComposition,
-        repeat: { attempt, elapsed },
+        repeat: { attempt, elapsed, ...(resumedFromQuiet ? { quietResumed: true } : {}) },
+        ...(splitHold ? { quietHold: splitHold } : {}),
         actor: "system:notification-repeat",
       });
       if (executed > 0) {
@@ -495,9 +599,31 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
           lastSentAt: now.toISOString(),
           count: attempt,
         };
+        // The hold is closed by the SEND, not by the window ending: a reminder
+        // whose channel was dead retries next sweep and must still be the one
+        // that reports the silence.
+        delete state.quietHeldSince;
+        delete state.quietHeldCount;
         dirty = true;
         repeatRuns++;
       }
+    }
+
+    // Something due was held this sweep: stamp the hold (once per hold, one
+    // Event) so the send that ends it can report the silence.
+    if (heldSomething) {
+      state.quietHeldCount = (state.quietHeldCount ?? 0) + 1;
+      if (!state.quietHeldSince) {
+        state.quietHeldSince = now.toISOString();
+        quietPausedEvents.push({
+          notificationId: n.id,
+          ruleName: rule.name,
+          assetId: n.assetId,
+          assetHostname: n.assetHostname,
+          resumesAt: quietWindowEnd ? formatLocalIsoMinute(quietWindowEnd) : null,
+        });
+      }
+      dirty = true;
     }
 
     if (firedChanged) {
@@ -523,7 +649,11 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
     }
   }
 
-  if (stateUpdates.length === 0) return 0;
+  // NOT `tierRuns === 0 && repeatRuns === 0`: a quiet hold produces a state
+  // update and no execution at all, and returning early on the counters alone
+  // would drop the very stamp that lets the post-quiet reminder report the
+  // silence — the whole feature, lost to an optimization for the common case.
+  if (stateUpdates.length === 0 && quietPausedEvents.length === 0) return 0;
 
   if (stateUpdates.length > 0) {
     await prisma.$transaction(
@@ -543,6 +673,21 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
         }),
       ),
     );
+  }
+
+  for (const q of quietPausedEvents) {
+    await logEvent({
+      action: "notification.reminders_paused",
+      resourceType: "notification",
+      resourceId: q.notificationId,
+      resourceName: q.ruleName,
+      actor: "system:notification-repeat",
+      level: "info",
+      message:
+        `Reminders paused for quiet time${q.assetHostname ? ` on ${q.assetHostname}` : ""}` +
+        (q.resumesAt ? ` — next reminder at ${q.resumesAt}` : ""),
+      details: { assetId: q.assetId, resumesAt: q.resumesAt, assetHostname: q.assetHostname },
+    }).catch(() => {});
   }
 
   // One Event PER ALERT that reached a new tier (polaris business rule 145) — on the
@@ -569,7 +714,7 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
   }
 
   logger.debug(
-    { tierRuns, repeatRuns, notifications: stateUpdates.length },
+    { tierRuns, repeatRuns, quietHolds: quietPausedEvents.length, notifications: stateUpdates.length },
     "escalation sweep",
   );
   return tierRuns + repeatRuns;

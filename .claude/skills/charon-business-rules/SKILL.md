@@ -125,6 +125,7 @@ rule from 8 on has a narrative file.
 | 22g | Delivery secrets are sealed, masked and follow their destination (channel config, api_call headers; polaris 114(h), Charon 3, 11a) | invariants | narrative-22 |
 | 22h | "My conflicts" is a view preference on the account (`User.conflictScope`; badge and dot count by it; a bearer counts all; polaris 141(g)) | invariants | narrative-22 |
 | 22i | The engine, delivery drain and escalation sweep run once, on the leader, never overlapped (Charon 5) | invariants | narrative-22 |
+| 22j | Quiet time withholds the send, never the alert; held sends are summarised when it ends (polaris 92, 44, 120) | invariants | narrative-22 |
 | 22k | Maintenance pauses alerting about an endpoint, and nothing else: no fire in a window, down alerts retired, others frozen; holds around agent upgrade / reinstall / uninstall; write = own schedules (polaris 80) | invariants | narrative-22 |
 | 22l | The address book routes alerts to manual contacts responsible for the triggering endpoint, resolved at fire time with no fleet scan; writes owner-only below `contacts` fullwrite (polaris 43(c)) | invariants | narrative-22 |
 | 22m | Acknowledging or clearing an alert reaches only the endpoints you brought in, below Full Read-Write (owner half of polaris 141(e); no tag half) | invariants | narrative-22 |

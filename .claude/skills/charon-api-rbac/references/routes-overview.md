@@ -41,6 +41,7 @@ Order inside `router.ts` matters:
 | 16 | `/group-mappings` | `src/api/routes/groupMappings.ts` | `users` fullwrite |
 | 17 | `/me/notification-preference` | `src/api/routes/notificationPreference.ts` | none at the mount — per route `alerts` read; the caller's own row only (rule 22f) |
 | 18 | `/automations/groups` | `src/api/routes/alertGroups.ts` | per route `automationManagement` read / write — mounted ABOVE `/automations` so the literal path is never taken for an `:id` |
+| 18a | `/automations/quiet-times` | `src/api/routes/quietTimeSchedules.ts` | per route `automationManagement` read / write — mounted ABOVE `/automations` like groups (rule 22(j)) |
 | 19 | `/automations` | `src/api/routes/notificationRules.ts` | per route `automationManagement` read / write |
 | 20 | `/delivery-channels` | `src/api/routes/notificationChannels.ts` | per route `automationManagement` read / write |
 | 21 | `/alerts` | `src/api/routes/notifications.ts` | per route `alerts` read / write; clear `alertClear` write |

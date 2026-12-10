@@ -47,6 +47,7 @@ import userTimezoneRouter from "./routes/userTimezone.js";
 import notificationRulesRouter from "./routes/notificationRules.js";
 import maintenanceSchedulesRouter from "./routes/maintenanceSchedules.js";
 import alertGroupsRouter from "./routes/alertGroups.js";
+import quietTimeSchedulesRouter from "./routes/quietTimeSchedules.js";
 import notificationChannelsRouter from "./routes/notificationChannels.js";
 import notificationsRouter from "./routes/notifications.js";
 import notificationPreferenceRouter from "./routes/notificationPreference.js";
@@ -135,6 +136,8 @@ router.use("/events", requirePermission("events", "read"), eventsRouter);
 // as a rule id. Every route in these files declares its own gate
 // (automationManagement / alerts / alertClear), as polaris does.
 router.use("/automations/groups", alertGroupsRouter);
+// Global quiet times (rule 22(j)) — above /automations for the same reason.
+router.use("/automations/quiet-times", quietTimeSchedulesRouter);
 router.use("/automations", notificationRulesRouter);
 router.use("/delivery-channels", notificationChannelsRouter);
 router.use("/alerts", notificationsRouter);

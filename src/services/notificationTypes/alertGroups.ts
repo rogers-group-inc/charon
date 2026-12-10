@@ -9,6 +9,10 @@ import { defaultAlertEmailTemplate } from "../../utils/alertEmailTemplate.js";
 import { SEVERITIES, EVENT_LEVELS, CLEAR_BEHAVIORS, COMPARATORS, AGGREGATIONS, severityRank, SCOPE_FIELD_OPS } from "./scopeConditions.js";
 import { ASSET_METRICS, BOOLEAN_METRICS, BOOLEAN_METRIC_LABELS, ASSET_STATE_FIELDS, CHANGE_TYPES, TRIGGER_GROUP_OPS, type Trigger } from "./triggers.js";
 import { RECIPIENT_ROUTED_TYPES, CHANNEL_TYPE_META, RESET_MODES, RESET_EVENT_SUGGESTIONS, API_CALL_METHODS, type RepeatConfig, type EscalatableAction, type SeverityBand, type EmailComposition, type EscalationConfig, type AutomationAction, type EscalationV2Config } from "./actions.js";
+import { MAX_QUIET_WINDOWS } from "../../utils/quietTime.js";
+// The wizard picks quiet windows in the SERVER's wall clock and has no
+// business asking another router for the time.
+import { serverClockInfo } from "../../utils/maintenanceRecurrence.js";
 import { DEVICE_FILTER_DIMENSIONS } from "./specificity.js";
 import { METRIC_DIMENSIONS, FIELD_DIMENSIONS, STATE_FIELD_DIMENSIONS, triggerIsPerDimension } from "./dimensions.js";
 import { REPEATABLE_ACTION_TYPES } from "./ruleSchema.js";
@@ -901,6 +905,18 @@ export function buildSchemaCatalog() {
       actionTypes: REPEATABLE_ACTION_TYPES,
       stopOnOptions: ["acknowledge", "clear"],
       maxStopAfterHours: 720,
+      // Quiet time (rule 22(j), polaris 44). `serverClock` is the load-bearing one:
+      // every window is SERVER-local wall clock, so a browser prefilling
+      // 22:00 from its own clock would save a window that opens hours off at
+      // the site (the same trap maintenanceRecurrence.serverClockInfo exists
+      // for). `holds` states what quiet does NOT stop, because that is the
+      // thing an operator assumes wrongly.
+      quietMeta: {
+        maxWindows: MAX_QUIET_WINDOWS,
+        holds: ["reminder"],
+        serverClock: serverClockInfo(),
+        help: "Reminders due inside a quiet period are held, not skipped: when it ends, the next reminder goes out immediately and states how long the alert has been active. The first alert, escalations and reset notifications are never quiet.",
+      },
     },
     // Severity-band vocabulary for the wizard's per-severity action sections.
     bandMeta: {

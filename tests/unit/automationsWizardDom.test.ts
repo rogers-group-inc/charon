@@ -4,20 +4,21 @@
  *
  * Trimmed port of polaris's 5.5k-line test of the same name. Polaris's file
  * pins a great deal Charon does not carry (hardware sensors, scripts, reboot
- * booking, the capacity alert hold, quiet time, the address book, region /
+ * booking, the capacity alert hold, the address book, region /
  * tag recipient pills, path checks, poll cadence). What is kept is the spine
  * every Charon automation walks through:
  *
  *   - the modal opens (with every module it reads at assembly loaded — a
  *     missing one reproduces the "wizard silently fails to open" bug);
- *   - six steps, Name → Devices → Trigger → Reset → Actions → Summary, no
- *     Quiet time step;
+ *   - seven steps, Name → Devices → Trigger → Reset → Actions → Quiet time →
+ *     Summary (the Quiet time step is rule 22(j), polaris 92);
  *   - the Devices step offers Charon's endpoint fields and their live values
  *     (GET /automations/scope-options), not polaris's manufacturer / model;
  *   - the Trigger step offers Charon's three categories and seeds a new rule
  *     with Charon's first endpoint metric;
- *   - a rule walked to the Summary saves a body the REAL ruleInputSchema
- *     accepts, carrying no polaris-only key;
+ *   - the Quiet time step defaults to Off (the global quiet times apply), so a
+ *     rule walked to the Summary saves `quietTime: null` in a body the REAL
+ *     ruleInputSchema accepts, carrying no polaris-only key;
  *   - view mode (automationManagement:read without write) locks the dialog.
  *
  * @vitest-environment happy-dom
@@ -117,23 +118,22 @@ beforeAll(() => {
   g._ruleChannels = null;
   g._ruleRecipientUsers = null;
   g._looksLikeDeviceId = () => false;
-  // Page order: automations-ui, condition-builder, scope-vocabulary,
-  // recipient-picker, the wizard split.
-  for (const f of ["automations-ui.js", "condition-builder.js", "scope-vocabulary.js", "recipient-picker.js"]) {
+  // Page order: automations-ui, condition-builder, recurrence-editor,
+  // quiet-time-editor, scope-vocabulary, recipient-picker, the wizard split.
+  for (const f of ["automations-ui.js", "condition-builder.js", "recurrence-editor.js", "quiet-time-editor.js", "scope-vocabulary.js", "recipient-picker.js"]) {
     (0, eval)(readFileSync(resolve(JS, f), "utf8"));
   }
   (0, eval)(wizardSource());
 });
 
 describe("automation wizard (Charon)", () => {
-  it("opens a six-step wizard with no Quiet time step", async () => {
+  it("opens a seven-step wizard with a Quiet time step", async () => {
     await g.openAutomationWizard(null);
     expect(toastErrors).toEqual([]);
     const steps = Array.from(document.querySelectorAll("#aw-stepper .stepper-step")).map((s) => (s.textContent || "").replace(/^\s*\d+\s*/, "").trim());
-    expect(steps).toEqual(["Name", "Devices", "Trigger", "Reset", "Actions", "Summary"]);
+    expect(steps).toEqual(["Name", "Devices", "Trigger", "Reset", "Actions", "Quiet time", "Summary"]);
     expect(lastModalOptions).toMatchObject({ wide: true, stepper: true });
-    expect(document.querySelector("#aw-step-7")).toBeNull();
-    expect(document.body.innerHTML).not.toMatch(/quiet time/i);
+    expect(document.querySelector("#aw-step-7")).not.toBeNull();
     expect(visibleStep()).toBe("aw-step-1");
   });
 
@@ -188,13 +188,21 @@ describe("automation wizard (Charon)", () => {
     }
     expect(toastErrors).toEqual([]);
     expect(visibleStep()).toBe("aw-step-6");
+    // The Quiet time step: Off (the global quiet times apply) by default, the
+    // editor hidden until "Override Global Quiet Time" is picked.
+    expect($<HTMLInputElement>("#aw-quiet-off").checked).toBe(true);
+    expect(document.querySelector<HTMLElement>("#aw-quiet-fields")!.hidden).toBe(true);
+    expect(document.querySelector("#aw-quiet-fields .qte")).not.toBeNull();
+    click("#aw-next");
+    await wait();
+    expect(visibleStep()).toBe("aw-step-7");
     click("#aw-save");
     await wait(50);
     expect(toastErrors).toEqual([]);
     expect(savedPayloads).toHaveLength(1);
     const body = savedPayloads[0]!;
     expect(body.name).toBe("Silent endpoint");
-    expect(body).not.toHaveProperty("quietTime");
+    expect(body.quietTime).toBeNull();
     expect(body).not.toHaveProperty("severityFromPriorityTag");
     expect(() => ruleInputSchema.parse(body)).not.toThrow();
   });

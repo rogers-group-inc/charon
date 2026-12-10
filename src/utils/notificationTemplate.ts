@@ -92,6 +92,7 @@ const PLACEMENT: Record<string, Placement> = {
   "{severity}": { section: "alert" },
   "{severity.upper}": { section: "alert" },
   "{severity.color}": { section: "alert" },
+  "{repeat.quiet}": { section: "escalation", sentOn: "reminder" },
   "{alert.change}": { section: "alert", appliesTo: "component", sentOn: "update" },
   "{dimension}": { section: "component", appliesTo: "component" },
   "{dimension.label}": { section: "component", appliesTo: "component" },
@@ -210,6 +211,7 @@ const RAW_TEMPLATE_VARIABLES: Array<Omit<TemplateVariable, keyof Placement>> = [
   { token: "{escalation.elapsed}", label: "Escalation elapsed", description: "Time since the notification fired (e.g. 1h 30m)", group: "escalation" },
   { token: "{repeat.attempt}", label: "Reminder number", description: "Which reminder this is (empty on the initial notification)", group: "escalation" },
   { token: "{repeat.elapsed}", label: "Reminder elapsed", description: "Time since the alert fired, on a reminder (e.g. 1h 30m)", group: "escalation" },
+  { token: "{repeat.quiet}", label: "Quiet period ended", description: "On the first reminder after a quiet period, a sentence saying reminders have resumed and how long the alert has been active. Empty on every other send", group: "escalation" },
   { token: "{alert.change}", label: "What changed", description: "On the update sent when a grouped alert gains a member, what changed — e.g. \"Update: host-b joined.\" Empty on every other send", group: "notification" },
   { token: "{repeat.policy}", label: "Reminder policy", description: "Whether this alert will keep reminding, in words — e.g. \"Reminders every 15 minutes until acknowledged.\" Empty (and its row prunes away) when the automation doesn't repeat", group: "escalation" },
   { token: "{escalation.policy}", label: "Escalation policy", description: "Whether this alert goes over the reader's head if they leave it — e.g. \"Escalates in 30 minutes if not acknowledged.\" Empty when the automation has no escalation at the severity it fired at", group: "escalation" },
@@ -344,6 +346,13 @@ export interface TemplateContextParts {
   /** Which reminder this is; empty on the initial notification. */
   repeatAttempt?: number;
   repeatElapsed?: string;
+  /**
+   * On the reminder that ENDS a quiet-time hold: reminders have resumed, and
+   * the alert has been active this long (rule 22(j), polaris 44). Supplied by the
+   * escalation sweep's repeat pass; empty everywhere else, including on the
+   * ordinary reminders inside a repeat schedule with no quiet time at all.
+   */
+  repeatQuiet?: string;
   /**
    * On the `[UPDATED]` send of a grouped alert (rule 22(e) (polaris 75)): which
    * components joined or came back (`describeGroupChanges`). Empty on every
@@ -553,8 +562,11 @@ export function buildTemplateContext(parts: TemplateContextParts): Record<string
     // email if these keys were absent. The sweep's repeat pass supplies them.
     "repeat.attempt": parts.repeatAttempt !== undefined ? String(parts.repeatAttempt) : "",
     "repeat.elapsed": str(parts.repeatElapsed),
-    // Same present-but-empty contract as the pair above: the default body
-    // prints it on every send.
+    // Same present-but-empty contract as the pair above, and for the same
+    // reason: the default body prints this token on EVERY send, so a missing
+    // key would show the literal braces on the initial alert.
+    "repeat.quiet": str(parts.repeatQuiet),
+    // Same contract again: the default body prints it on every send.
     "alert.change": str(parts.groupChange),
     // Present-but-empty everywhere they don't apply, for the same reason the
     // four above are: the renderer leaves an UNKNOWN token in place, so a
@@ -730,9 +742,13 @@ export function ackUrlForPush(notificationId: string): string {
  * what the email said about the same alert: both are the strings the engine
  * snapshotted at fire time. Returns "" when the automation neither repeats nor
  * escalates, which is the signal to leave the body exactly as it was.
+ *
+ * The quiet-period sentence leads when there is one, because on that send it
+ * is the news and the policy sentences behind it are the background — a phone
+ * notification is read one line at a time.
  */
 export function followUpLine(ctx: Record<string, string>): string {
-  return [ctx["repeat.policy"], ctx["escalation.policy"]]
+  return [ctx["repeat.quiet"], ctx["repeat.policy"], ctx["escalation.policy"]]
     .filter((s) => s && s.trim())
     .join(" ");
 }

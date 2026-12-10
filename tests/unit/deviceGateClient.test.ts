@@ -108,7 +108,8 @@ describe("registered-browser gate client (app.js)", () => {
     };
     expect(keys(read("js/device.js"), "KEEP_KEYS")).toEqual(keys(APP, "DEVICE_GATE_KEEP_KEYS"));
     // The keys are the ones the shell actually uses for appearance.
-    expect(APP).toContain('THEME_STORAGE_KEY = "charon-theme"');
+    // The theme key lives in theme-core.js since the account-theme port (rule 21).
+    expect(read("js/theme-core.js")).toContain('THEME_STORAGE_KEY = "charon-theme"');
     expect(APP).toContain('LAYOUT_STORAGE_KEY = "charon-layout"');
     expect(APP).toContain('BRAND_CACHE_KEY = "charon-branding"');
   });

@@ -332,4 +332,4 @@ and the Alerts slide-in hides the verbs on rows the caller cannot reach.
 
 ### Tests
 
-`tests/unit/alertAckScope.test.ts`.
+`tests/unit/alertAckScope.test.ts`, `tests/integration/alertAckRoute.test.ts`.

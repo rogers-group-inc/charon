@@ -13,6 +13,10 @@
  *     (on the row's acknowledgedVia and in the audit Event), and `source` is a
  *     CLOSED set
  *   - the note policy is refused by the WRITE, not by any form
+ *   - rule 22(m) (polaris rule 141(e), owner half): at alerts:write the verbs
+ *     reach only alerts on endpoints the caller enrolled; an alert on someone
+ *     else's endpoint, or one naming no endpoint, needs Full Read-Write; every
+ *     id is judged before any write; GET / rows carry canAcknowledge / canClear
  *
  * Not ported: polaris's region cases (404-not-403 outside the caller's
  * region, the admin-equivalent exemption) — Charon has no regions, so an
@@ -51,7 +55,20 @@ app.use((req: any, _res, next) => { req.session = { userId: "u-ack", username: "
 app.use("/api/v1/alerts", notificationsRouter);
 app.use(errorHandler);
 
-async function makeAlert(over?: { requireAckNote?: boolean }) {
+const OWN_HOST = "ack-test-own.example.com";
+const OTHER_HOST = "ack-test-other.example.com";
+const CODE_PREFIX = "ACKT";
+
+/** An endpoint brought in by an invitation code `owner` created (rule 22(m) ownership). */
+async function makeEndpoint(hostname: string, owner: string) {
+  const code = await prisma.invitationCode.create({ data: { codeHash: `h-${Math.random()}`, codePrefix: CODE_PREFIX, createdBy: owner } });
+  return prisma.endpoint.create({ data: { hostname, invitationCodeId: code.id } });
+}
+
+/** By default the alert names an endpoint the session's operator enrolled. */
+async function makeAlert(over?: { requireAckNote?: boolean; endpoint?: "own" | "other" | "none" }) {
+  const which = over?.endpoint ?? "own";
+  const ep = which === "none" ? null : await makeEndpoint(which === "own" ? OWN_HOST : OTHER_HOST, which === "own" ? "ack-operator" : "someone-else");
   const rule = await prisma.notificationRule.create({
     data: {
       name: `${RULE_NAME}-${Math.random().toString(36).slice(2, 8)}`,
@@ -64,7 +81,7 @@ async function makeAlert(over?: { requireAckNote?: boolean }) {
     },
   });
   return prisma.notification.create({
-    data: { ruleId: rule.id, assetHostname: HOST, severity: "critical", message: `${HOST} is non-compliant` },
+    data: { ruleId: rule.id, assetId: ep?.id ?? null, assetHostname: HOST, severity: "critical", message: `${HOST} is non-compliant` },
   });
 }
 
@@ -72,6 +89,8 @@ async function wipe() {
   await prisma.notification.deleteMany({ where: { assetHostname: HOST } });
   await prisma.notificationRule.deleteMany({ where: { name: { startsWith: RULE_NAME } } });
   await prisma.event.deleteMany({ where: { action: "notification.acknowledged", actor: "ack-operator" } });
+  await prisma.endpoint.deleteMany({ where: { hostname: { in: [OWN_HOST, OTHER_HOST] } } });
+  await prisma.invitationCode.deleteMany({ where: { codePrefix: CODE_PREFIX } });
 }
 
 dbDescribe("GET /api/v1/alerts/:id + POST /acknowledge (the acknowledge page)", () => {
@@ -138,6 +157,50 @@ dbDescribe("GET /api/v1/alerts/:id + POST /acknowledge (the acknowledge page)", 
     const res = await request(app).post("/api/v1/alerts/acknowledge").send({ ids: [n.id], note: "   " });
     expect(res.status).toBe(400);
     expect((await prisma.notification.findUniqueOrThrow({ where: { id: n.id } })).acknowledged).toBe(false);
+  });
+
+  it("rule 22(m): at write, an alert on someone else's endpoint cannot be acknowledged or cleared", async () => {
+    const n = await makeAlert({ endpoint: "other" });
+    h.grants = { alerts: "write", alertClear: "write" };
+    const ack = await request(app).post("/api/v1/alerts/acknowledge").send({ ids: [n.id] });
+    expect(ack.status).toBe(403);
+    const clear = await request(app).post("/api/v1/alerts/clear").send({ ids: [n.id] });
+    expect(clear.status).toBe(403);
+    const row = await prisma.notification.findUniqueOrThrow({ where: { id: n.id } });
+    expect(row).toMatchObject({ acknowledged: false, cleared: false });
+  });
+
+  it("rule 22(m): one out-of-scope alert refuses the whole selection", async () => {
+    const mine = await makeAlert();
+    const theirs = await makeAlert({ endpoint: "other" });
+    const res = await request(app).post("/api/v1/alerts/acknowledge").send({ ids: [mine.id, theirs.id] });
+    expect(res.status).toBe(403);
+    expect((await prisma.notification.findUniqueOrThrow({ where: { id: mine.id } })).acknowledged).toBe(false);
+  });
+
+  it("rule 22(m): an alert naming no endpoint needs Full Read-Write", async () => {
+    const n = await makeAlert({ endpoint: "none" });
+    expect((await request(app).post("/api/v1/alerts/acknowledge").send({ ids: [n.id] })).status).toBe(403);
+    h.grants = { alerts: "fullwrite" };
+    expect((await request(app).post("/api/v1/alerts/acknowledge").send({ ids: [n.id] })).status).toBe(200);
+  });
+
+  it("rule 22(m): Full Read-Write reaches someone else's endpoint", async () => {
+    const n = await makeAlert({ endpoint: "other" });
+    h.grants = { alerts: "fullwrite" };
+    const res = await request(app).post("/api/v1/alerts/acknowledge").send({ ids: [n.id] });
+    expect(res.status).toBe(200);
+  });
+
+  it("rule 22(m): list rows say which verbs THIS caller has", async () => {
+    const mine = await makeAlert();
+    const theirs = await makeAlert({ endpoint: "other" });
+    h.grants = { alerts: "write", alertClear: "write" };
+    const res = await request(app).get("/api/v1/alerts?search=ack-test-endpoint");
+    expect(res.status).toBe(200);
+    const byId = new Map((res.body.notifications as Array<{ id: string; canAcknowledge: boolean; canClear: boolean }>).map((r) => [r.id, r]));
+    expect(byId.get(mine.id)).toMatchObject({ canAcknowledge: true, canClear: true });
+    expect(byId.get(theirs.id)).toMatchObject({ canAcknowledge: false, canClear: false });
   });
 
   it("an alertClear:write caller clears it", async () => {

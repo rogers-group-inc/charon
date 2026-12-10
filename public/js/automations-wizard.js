@@ -223,7 +223,7 @@ async function openAutomationWizard(existing, opts) {
   // label already, so it passes straight through.
   function stateEnumValueLabel(field, value) {
     if (field === "monitorStatus") return monStatusWord(value);
-    // Controller link (business rule 59) reads as a sentence in the trigger
+    // Controller link (polaris business rule 59) reads as a sentence in the trigger
     // prose — "Controller link is Down" — so it takes the same capitalized
     // form the asset-details badge uses rather than the stored lowercase.
     // The option VALUE is untouched, so what saves is unchanged.
@@ -271,7 +271,7 @@ async function openAutomationWizard(existing, opts) {
     tunnelName: "which IPsec tunnel — click to pick (blank compares every monitored tunnel)",
   };
   // What blank means on the ONE condition that isn't pinned-only: a PoE fault
-  // reads every PoE-capable port, pinned or not (business rule 57's carve-out),
+  // reads every PoE-capable port, pinned or not (polaris business rule 57's carve-out),
   // so the hint must not promise "monitored interface" — on a switch with
   // nothing pinned, blank still compares all 48 ports.
   var DIM_INTEGRAL_PLACEHOLDER_POE_FAULT =
@@ -313,12 +313,12 @@ async function openAutomationWizard(existing, opts) {
     manufacturerPattern: { label: "Manufacturer", rep: "cpuPct", device: true },
     modelPattern: { label: "Model", rep: "cpuPct", device: true },
     ifNamePattern: { label: "Interface name", rep: "ifOperStatus" },
-    // Business rule 133(g): the ports' own tags, whole names (awInterfaceTagMatch).
+    // Polaris business rule 133(g): the ports' own tags, whole names (awInterfaceTagMatch).
     ifTag: { label: "Interface tag", rep: "ifOperStatus" },
     tunnelName: { label: "IPsec tunnel name", rep: "ipsecStatus" },
     mountPathPattern: { label: "Storage mount", rep: "storageUsedPct" },
     sdwanRulePattern: { label: "SD-WAN rule name", rep: "sdwanRuleStatus" },
-    // Business rule 98: a comparison on the member's current address, not a
+    // Polaris business rule 98: a comparison on the member's current address, not a
     // pattern — its row draws is / is not + an address (tgMemberIpControlHtml).
     // Offered only when the server publishes its targets (a pre-upgrade server
     // would refuse the key).
@@ -455,7 +455,7 @@ async function openAutomationWizard(existing, opts) {
    * Which of the two per-recipient delivery METHODS a channel type is, or "" for
    * a chat / Pushbullet channel that posts to one fixed destination and has no
    * per-user recipients at all. The vocabulary the preference checkbox is
-   * gated on — see business rule 39.
+   * gated on — see rule 22(f) (polaris 39).
    */
   function channelMethod(type) {
     if (type === "web_push") return "push";
@@ -970,7 +970,7 @@ async function openAutomationWizard(existing, opts) {
     return (_ruleChannels || []).filter(function (c) { return c.type === "smtp" || c.type === "oauth_m365"; });
   }
   /**
-   * Business rule 190 / 190(a): the script action's "send email through
+   * Polaris business rule 190 / 190(a): the script action's "send email through
    * Polaris" block — the Notify action's channel checklist (email channels
    * only: a script's message has no push form) and its To / Cc / Bcc token
    * fields, the same pills, typeahead and address book. Resolved to addresses
@@ -1027,7 +1027,7 @@ async function openAutomationWizard(existing, opts) {
     if (why) why.textContent = !hasChans ? "Add an SMTP or Microsoft 365 channel on the Delivery tab first." : agentRun ? "Only a script that runs on the Polaris server can send email." : "";
     box.querySelector(".sa-email-fields").hidden = !(on.checked && !on.disabled);
   }
-  /** The script action's email block as stored (rule 190(a)), or null when off. */
+  /** The script action's email block as stored (polaris rule 190(a)), or null when off. */
   function collectScriptEmail(box) {
     var on = box.querySelector(".sa-email-on");
     if (!on || !on.checked) return null;
@@ -1048,7 +1048,7 @@ async function openAutomationWizard(existing, opts) {
   function availableActionTypes() {
     return (s.actionTypes || [{ type: "notify", label: "Send a notification" }]).filter(function (t) {
       if (t.type === "script") return Array.isArray(_awScripts) && permAtLeast("automationScripts", "write");
-      // Business rule 115(c): saving a reboot action needs the grant that
+      // Polaris business rule 115(c): saving a reboot action needs the grant that
       // reboots a device by hand — the server's 403 is the authority.
       if (t.type === "reboot") return permAtLeast("assets", "write");
       return true;
@@ -1070,7 +1070,7 @@ async function openAutomationWizard(existing, opts) {
   var PATH_MONITOR = s.pathMonitor || { metrics: [], changeTypes: [], agentRule: null, serverLabel: "" };
   // Which part of Path Monitor the trigger step shows: a measurement crossing
   // a threshold (the condition tree), the route changing (the traceroute
-  // change Event) or the certificate changing (business rule 85(c)). Seeded
+  // change Event) or the certificate changing (polaris business rule 85(c)). Seeded
   // from the stored trigger. Each change mode stores its own change type.
   var PATH_MODE_CHANGE_TYPES = { route: "path_check_path_changed", cert: "path_check_tls_cert_changed" };
   var _pathMode = !(draft.trigger && draft.trigger.type === "change") ? "measure"
@@ -1139,7 +1139,7 @@ async function openAutomationWizard(existing, opts) {
     // below stays valid and the step keys find no visible submit to press.
     '<button class="btn btn-primary" id="aw-save" style="display:none">' + (editing ? "Save changes" : cloning && !importing ? "Create clone" : "Create automation") + '</button>';
 
-  // Business rule 177: what this automation names that no longer exists, from
+  // Polaris business rule 177: what this automation names that no longer exists, from
   // the list row (GET /automations carries brokenReferences). Shown above the
   // steps on edit, view and clone, so the parts that do nothing are named
   // before anyone steps through them.
@@ -1367,7 +1367,7 @@ async function openAutomationWizard(existing, opts) {
   /** The Devices step's one-line lead, which depends on what the trigger can
    *  actually be filtered BY. This line used to tell an audit-event operator
    *  that the step was ignored — and it was, silently discarding whatever was
-   *  picked here (business rule 46). It no longer is, so the copy has to say
+   *  picked here (polaris business rule 46). It no longer is, so the copy has to say
    *  what a filter now means for it, including the part that surprises: an
    *  event about an integration or a user names no device, so a filtered
    *  automation cannot fire on one. */
@@ -1559,7 +1559,7 @@ async function openAutomationWizard(existing, opts) {
     if (tr.type === "event" || tr.type === "change") return tr.type;
     return "device";
   }
-  // ── Path Monitor (business rule 85, 2026-10-05) ──────────────────────────
+  // ── Path Monitor (polaris business rule 85, 2026-10-05) ──────────────────────────
   // Its conditions are stored as plain asset_metric / change triggers (the
   // server's `pathMonitor` block names which), so the category is decided by
   // WHAT a trigger watches, not by its type. The condition tree gets a third
@@ -2127,7 +2127,7 @@ async function openAutomationWizard(existing, opts) {
     // combobox / cue / note machinery applies unchanged); the fixed "matches"
     // is honest — the stored dimensionFilter is a positive pattern, there is
     // no negative to offer.
-    // The SD-WAN member IP filter (business rule 98) is a COMPARISON, so its
+    // The SD-WAN member IP filter (polaris business rule 98) is a COMPARISON, so its
     // row says "is / is not <address>" instead of "matches <pattern>". Stored
     // as one string ("!= 0.0.0.0") on the leaf's dimensionFilter, which is
     // what lets it ride the same compile / lift as every other filter row.
@@ -2201,7 +2201,7 @@ async function openAutomationWizard(existing, opts) {
     // The missed-poll count USED to ride this row ("after N missed poll(s)").
     // It doesn't any more: on a sole `monitor status is down` condition the
     // trigger's own "Sustained for (polls)" field below the tree IS that count
-    // (business rule 36), so the row carried a second box saying the same thing
+    // (polaris business rule 36), so the row carried a second box saying the same thing
     // in different words — and the field below, which the operator could also
     // fill in, was collected by nothing. One control, one number.
     // The row keeps its two async notes (see line2): the multi-condition
@@ -2216,7 +2216,7 @@ async function openAutomationWizard(existing, opts) {
     // reads false forever.
     var stateMeta = isState && s.fieldMeta ? s.fieldMeta[leaf.field] : null;
     var enumState = !!stateMeta && (stateMeta.kind === "enum" || stateMeta.equalityOnly === true);
-    // A failed-polls field (rule 118(b)) has ONE number, and it is the
+    // A failed-polls field (polaris rule 118(b)) has ONE number, and it is the
     // "Sustained for (polls)" box below the tree — the row carries no operator
     // or value of its own. Hidden inputs keep tgCollectLeaf's shape; collect
     // writes the box's count onto the condition (see collectStep3).
@@ -2555,7 +2555,7 @@ async function openAutomationWizard(existing, opts) {
   var RATIO_WINDOW_DEFAULT_SEC = 900;
   var RATIO_WINDOW_MIN_SEC = 300;
   var RATIO_WINDOW_MAX_SEC = 86400;
-  /** Count-window bounds (business rule 66). The cap mirrors WINDOW_POLLS_FIELD
+  /** Count-window bounds (rule 22(c) (polaris 66)). The cap mirrors WINDOW_POLLS_FIELD
    *  server-side, which is itself what keeps `windowPolls + forPolls - 1` inside
    *  the engine's 200-reading SERIES_CAP. */
   var COUNT_WINDOW_MAX_POLLS = 100;
@@ -2635,7 +2635,7 @@ async function openAutomationWizard(existing, opts) {
     // WHICH HALF IS THE TRUTH. For a hold the COUNT is (the engine counts
     // readings — `forPolls`), so a cadence arriving later leaves the count
     // alone and re-derives the seconds mirror. For a windowed ratio's History
-    // the SECONDS are (`windowSec` is the measurement — business rule 29c), so
+    // the SECONDS are (`windowSec` is the measurement — polaris business rule 29c), so
     // the cadence repaints the count instead. Getting this backwards is how an
     // async cadence answer silently halved a stored hold.
     // A ratio's History is LOCKED to seconds; every other field starts
@@ -2699,7 +2699,7 @@ async function openAutomationWizard(existing, opts) {
    * live), the same rendered-not-omitted pattern the base field takes.
    */
   function ratioSustainFieldHtml(tr) {
-    // Shown for a ratio's History AND for a count window (business rule 66) —
+    // Shown for a ratio's History AND for a count window (rule 22(c) (polaris 66)) —
     // the two windows that leave a hold axis free beside them. Its LABEL and
     // note change with which one it is; syncDurationRequirement owns both live.
     // A hold axis is free beside a WINDOW — a ratio's History, or a count
@@ -2743,7 +2743,7 @@ async function openAutomationWizard(existing, opts) {
    * it the reading is dropped and any live alert on that device clears.
    *
    * It exists because the loss measurement stopped trimming outages out of its
-   * own window (business rule 29). A device back from a 55-minute outage now
+   * own window (polaris business rule 29). A device back from a 55-minute outage now
    * genuinely reads ~92% for the rest of the window, and this is the control
    * that decides whether that deserves an alert. Prefilled from the server's
    * `readingCeilingDefault` (100 — suppressing only a total outage, so every
@@ -2898,7 +2898,7 @@ async function openAutomationWizard(existing, opts) {
       if (note) {
         note.style.display = wrap && wrap.style && wrap.style.display === "none" ? "none" : "";
         // The missed-poll count is the one poll field whose wall clock is not
-        // count × interval — each miss also costs its timeout (business rule 36).
+        // count × interval — each miss also costs its timeout (polaris business rule 36).
         note.textContent = input.getAttribute("data-down-threshold") === "1"
           ? downAfterNoteFor(input.value)
           : cadenceNoteFor(input.value, fieldUnit(input), input.getAttribute("data-group-size"));
@@ -3024,7 +3024,7 @@ async function openAutomationWizard(existing, opts) {
   // source at all and always fell back to "unavailable".
 
   /** Drop every missedPolls — and the dependency-down toggle, which has the
-   *  same bare-trigger-only rule (business rule 78) — in a trigger tree (see
+   *  same bare-trigger-only rule (polaris business rule 78) — in a trigger tree (see
    *  the call site in collectStep3). */
   function stripMissedPolls(node) {
     if (!node) return;
@@ -3034,7 +3034,7 @@ async function openAutomationWizard(existing, opts) {
     (node.children || []).forEach(stripMissedPolls);
   }
   /**
-   * "Dependency-Down Bypass" (business rule 78) — the Actions step's row under
+   * "Dependency-Down Bypass" (polaris business rule 78) — the Actions step's row under
    * the In-app Alert card, beside "Require Acknowledgement". It was rendered on
    * the Trigger step as well while the placement was undecided (2026-09-21);
    * the operator chose the Actions step, so this is the ONE copy, bound to
@@ -3246,7 +3246,7 @@ async function openAutomationWizard(existing, opts) {
     var aggs = root ? root.querySelectorAll(".scr-row .tgl-agg") : [];
     var aggregated = false;
     Array.prototype.forEach.call(aggs, function (el) { if (el.value && el.value !== "latest") aggregated = true; });
-    // THE ONE KNOB (business rule 36). A trigger whose ONLY condition is
+    // THE ONE KNOB (polaris business rule 36). A trigger whose ONLY condition is
     // `monitor status is down` has a single number to state, and this is the
     // field that states it: how many polls in a row the device must miss before
     // Polaris calls it down. It is not a hold on top of that verdict — it IS
@@ -3286,11 +3286,11 @@ async function openAutomationWizard(existing, opts) {
     // has to be re-decided here rather than at render, because switching a
     // condition's aggregation flips the mode under a field that already exists.
     var windowed = ratio || aggregated;
-    // THE THIRD MODE (business rule 66). An aggregate — and only an aggregate —
+    // THE THIRD MODE (rule 22(c) (polaris 66)). An aggregate — and only an aggregate —
     // may state its window as a COUNT of readings instead of a span of time:
     // "the last 10 responses", recomputed at each one, with the hold below
     // counting recalculations. A ratio is excluded because its window IS the
-    // ratio's denominator over time (business rule 29f), and `latest` because
+    // ratio's denominator over time (polaris business rule 29f), and `latest` because
     // it has no window at all. The picker is the authority while it is on
     // screen; off screen the mode falls back to what the trigger can express.
     var unitSel = panel.querySelector("#tf-window-unit");
@@ -3307,7 +3307,7 @@ async function openAutomationWizard(existing, opts) {
     // count of probes: over the shortest legal window this fleet's cadence
     // gives you this many, and loss can only land on multiples of 1/that.
     var minPolls = ratio ? Math.max(1, Math.round(RATIO_WINDOW_MIN_SEC / (cadSec > 0 ? cadSec : CADENCE_FALLBACK_SEC))) : 0;
-    // RESPONSE TIME defaults to a count window of 10 (business rule 67): a
+    // RESPONSE TIME defaults to a count window of 10 (polaris business rule 67): a
     // missed poll there is worth its timeout and an outage resets the window,
     // so readings are what the metric is actually measured in. The operator can
     // still change the number or switch back to minutes — the default is where
@@ -3373,7 +3373,7 @@ async function openAutomationWizard(existing, opts) {
         setPollFieldSec(input, RATIO_WINDOW_MIN_SEC);
       }
     }
-    // The ceiling is packet loss's alone, not every ratio's (business rule 85).
+    // The ceiling is packet loss's alone, not every ratio's (polaris business rule 85).
     var ceilingWrap = panel.querySelector(".aw-ratio-ceiling");
     if (ceilingWrap) ceilingWrap.style.display = root && root.querySelector('.scr-row[data-ceiling="1"]') ? "" : "none";
     // THE SECOND FIELD serves both windows that leave room for a hold beside
@@ -3471,7 +3471,7 @@ async function openAutomationWizard(existing, opts) {
       '<div style="margin:0.5rem 0"><button type="button" class="btn btn-sm btn-secondary" id="aw-trigger-test">Test against current data</button></div>' +
       '<div id="aw-trigger-preview"></div>';
   }
-  // ── Severity from the Priority tag (business rule 136(e)) ───────────────
+  // ── Severity from the Priority tag (polaris business rule 136(e)) ───────────────
   // Offered only for a bare "monitor status is down" (the device's tag) or
   // "interface oper status is down" (the port's tag), and only when the server
   // publishes the capability. On, the Alert severity select hides: the
@@ -3515,7 +3515,7 @@ async function openAutomationWizard(existing, opts) {
     return !!(subject && cb && cb.checked);
   }
 
-  // ── Capacity alert hold (business rule 105) ──────────────────────────────
+  // ── Capacity alert hold (polaris business rule 105) ──────────────────────────────
   // capacityWatch writes capacity.severity_changed / _recovered only once a
   // severity change has held for this long. It is ONE global setting — it
   // decides when the Event exists at all, so every automation and the Events
@@ -3635,20 +3635,20 @@ async function openAutomationWizard(existing, opts) {
       html += '<p style="font-size:0.82rem;color:var(--color-text-tertiary);margin:0 0 0.5rem">Add conditions and combine them with AND/OR groups — drag the <span class="aw-grip" style="cursor:default">&#x2842;</span> handle to move them. ' + escapeHtml(tgMeta.anyDimensionNote || "") + '</p>' +
         '<div id="aw-trig-root">' + tgGroupHtml(tree, 0, kind) + '</div>' +
         // A windowed ratio's field is its History (a measurement WINDOW, which
-        // is genuinely seconds — business rule 29c), so only a non-ratio hold
+        // is genuinely seconds — polaris business rule 29c), so only a non-ratio hold
         // seeds from the stored count.
         durationFieldHtml(
           'id="tf-duration-min"', triggerDurationSec(tr),
           // A COUNT window states its own number outright, so it seeds the box
           // directly rather than being divided out of the seconds mirror. So
           // does a down automation's missed-poll count, which is this same field
-          // wearing its third job (business rule 36) — and seeding it from
+          // wearing its third job (polaris business rule 36) — and seeding it from
           // `missedPolls` is what keeps a stored "down after 10" from opening at
           // the default the moment the row control stopped carrying it. A rule
           // authored before the count existed seeds at that default, which is
           // the number already governing its devices.
           isDownDetectionLeaf(tr) ? missedPollsOf(tr)
-            // A failed-polls trigger (rule 118(b)) states its count on the
+            // A failed-polls trigger (polaris rule 118(b)) states its count on the
             // condition; the box shows it, and a legacy hold stacked on top
             // (before 118(b) folded it) still wins so nothing reads shorter.
             : triggerFailedPolls(tr) != null ? (storedHoldPolls(tr) || triggerFailedPolls(tr))
@@ -3766,7 +3766,7 @@ async function openAutomationWizard(existing, opts) {
       // Adding, removing or retyping a condition can change what the duration
       // field IS — a sole `monitor status is down` condition makes it the
       // missed-poll count, a second condition makes it an ordinary hold again
-      // (business rule 36). The tree's own mutations arrive as clicks and drops,
+      // (polaris business rule 36). The tree's own mutations arrive as clicks and drops,
       // which the panel's delegated `input` listener never sees, so the syncs
       // have to run from here too. BEFORE the sentence: it re-collects, and a
       // field still dressed for the other job would be collected as the wrong
@@ -3887,7 +3887,7 @@ async function openAutomationWizard(existing, opts) {
         var cNum = cRaw === "" ? null : Math.max(0, Math.min(100, Number(cRaw)));
         tgStampCeiling(tree, cNum !== null && isFinite(cNum) ? cNum : null);
         var ratio = !!root.querySelector('.scr-row[data-ratio="1"]');
-        // COUNT WINDOW (business rule 66): the field states readings, not
+        // COUNT WINDOW (rule 22(c) (polaris 66)): the field states readings, not
         // minutes, so the count is stamped as `windowPolls` and the seconds
         // tgStampWindows already wrote stay on as the wall-clock mirror — which
         // is what sizes the engine's sample fetch. Stamped AFTER tgStampWindows
@@ -3914,7 +3914,7 @@ async function openAutomationWizard(existing, opts) {
         // aggregate has no hold at all — its period is the measurement window —
         // while a ratio and a count window each leave the hold axis free.
         var holdPolls = aggregated ? (secondField ? pollFieldCount(sEl) : 0) : pollFieldCount(dEl);
-        // The dependency-down toggle (business rule 78) has NO editor on this
+        // The dependency-down toggle (polaris business rule 78) has NO editor on this
         // step — it lives on the Actions step — so the rebuilt trigger below
         // would drop a stored key every time this step is collected (the
         // wizard-step-collector-strips trap). Carry it across by hand.
@@ -3942,7 +3942,7 @@ async function openAutomationWizard(existing, opts) {
         // single-leaf tree down to that bare trigger, so anything still
         // composite here must shed its counts rather than 400 on save.
         if (draft.trigger && draft.trigger.type === "composite") stripMissedPolls(draft.trigger);
-        // THE ONE KNOB (business rule 36). A sole `monitor status is down`
+        // THE ONE KNOB (polaris business rule 36). A sole `monitor status is down`
         // condition has exactly one number, and the duration field states it:
         // the polls the device must miss in a row before Polaris calls it down
         // — which is also when this alert fires, because the alert's condition
@@ -3959,7 +3959,7 @@ async function openAutomationWizard(existing, opts) {
           // Still a bare down trigger: the Actions-step answer stands.
           if (prevDepDown && ddMeta) draft.trigger[ddMeta.dependencyDownKey] = true;
         }
-        // THE SAME ONE KNOB for "failed polls in a row" (business rule 118(b)):
+        // THE SAME ONE KNOB for "failed polls in a row" (polaris business rule 118(b)):
         // the device's own counter is the run, so the box's count becomes the
         // condition (`>= N`) and the hold is zeroed — a hold on top would wait
         // out N more polls the counter has already counted.
@@ -3993,7 +3993,7 @@ async function openAutomationWizard(existing, opts) {
     var baseSel = multiSevOn(panel) ? panel.querySelector("#aw-trig-root .scg-sev") : panel.querySelector("#aw-trigger-severity");
     if (baseSel) draft.severity = baseSel.value;
     collectBands(panel); // severity tiers live with the trigger (step 3)
-    // Business rule 136(e): forced off when the trigger no longer qualifies,
+    // Polaris business rule 136(e): forced off when the trigger no longer qualifies,
     // so a stale tick never reaches the server's validatePrioritySeverity.
     var prioCb = panel.querySelector("#aw-prio-sev");
     draft.severityFromPriorityTag = !!(prioCb && prioCb.checked && prioritySeverityApplicable(draft.trigger));
@@ -4022,7 +4022,7 @@ async function openAutomationWizard(existing, opts) {
   /** The saturation ceiling ("ignore readings at or above") is packet loss's
    *  alone — the server's `saturationCeilingMetrics`. A path check's failure
    *  rate is a windowed ratio too, but 100% there is the alert, not an outage
-   *  some other automation owns (business rule 85). */
+   *  some other automation owns (polaris business rule 85). */
   function isCeilingMetric(m) {
     return (s.saturationCeilingMetrics || ["probeLossPct"]).indexOf(m) !== -1;
   }
@@ -4168,7 +4168,7 @@ async function openAutomationWizard(existing, opts) {
     return aggregated;
   }
   /**
-   * Stamp the COUNT window (business rule 66) onto every aggregated non-ratio
+   * Stamp the COUNT window (rule 22(c) (polaris 66)) onto every aggregated non-ratio
    * leaf, and STRIP it from every other one. The strip half is the load-bearing
    * half, exactly as it is for the saturation ceiling: switching a condition
    * back to minutes, or onto packet loss, or down to `latest`, must not leave a
@@ -4199,14 +4199,14 @@ async function openAutomationWizard(existing, opts) {
   function triggerDurationUnit(tr) {
     if (!tr) return "polls";
     var leaves = tr.type === "composite" ? tgLeaves(tr) : [tr];
-    // A stored COUNT window (business rule 66) states its own unit outright:
+    // A stored COUNT window (rule 22(c) (polaris 66)) states its own unit outright:
     // `windowPolls` IS a number of readings, so the field reads in polls and
     // `windowSec` beside it is only the wall-clock mirror.
     if (leaves.some(tgLeafCountWindow)) return "polls";
     return leaves.some(tgLeafAggregated) ? "min" : "polls";
   }
   /** A leaf whose measurement window is a COUNT of readings. Never a ratio (its
-   *  window is the ratio's own denominator, business rule 29f) and never
+   *  window is the ratio's own denominator, polaris business rule 29f) and never
    *  `latest` (no window at all) — both mirror triggerWindowPolls server-side. */
   function tgLeafCountWindow(leaf) {
     if (!leaf || leaf.type === "asset_state") return false;
@@ -4217,7 +4217,7 @@ async function openAutomationWizard(existing, opts) {
   /** Every metric condition on screen is response time. Response time is the
    *  one metric whose misses have a DURATION (the probe timeout) and whose
    *  outages reset the window, so it is the one the count-window default is
-   *  chosen for — see business rule 67. A mixed tree keeps the plain default. */
+   *  chosen for — see polaris business rule 67. A mixed tree keeps the plain default. */
   function triggerIsResponseTime(panel) {
     var root = panel && panel.querySelector("#aw-trig-root");
     var sels = root ? root.querySelectorAll(".scr-row .tgl-what") : [];
@@ -4277,7 +4277,7 @@ async function openAutomationWizard(existing, opts) {
    * what the engine actually counts — `forDurationSec` is its wall-clock mirror
    * — so it is also what the field shows, unconverted.
    */
-  /** Write the failed-polls count onto every failed-polls condition (rule 118(b)). */
+  /** Write the failed-polls count onto every failed-polls condition (polaris rule 118(b)). */
   function stampFailedPolls(node, n) {
     if (!node) return;
     if (Array.isArray(node.children)) { node.children.forEach(function (c) { stampFailedPolls(c, n); }); return; }
@@ -4313,7 +4313,7 @@ async function openAutomationWizard(existing, opts) {
   function triggerSustainSec(tr) {
     if (!tr) return 0;
     var leaves = tr.type === "composite" ? tgLeaves(tr) : [tr];
-    // A COUNT window (business rule 66) is the second shape with a hold axis
+    // A COUNT window (rule 22(c) (polaris 66)) is the second shape with a hold axis
     // free beside its window, so its stored hold belongs in this field too —
     // without this the breach counter opens at 0 on every stored rule and one
     // save silently drops it.
@@ -4586,7 +4586,7 @@ async function openAutomationWizard(existing, opts) {
     return "reading";
   }
   /**
-   * "Raise one alert per device" (business rule 75).
+   * "Raise one alert per device" (rule 22(e) (polaris 75)).
    *
    * Rendered only when the trigger actually reports per component, because
    * that is the only case where there is anything to fold — and a checkbox
@@ -4700,7 +4700,7 @@ async function openAutomationWizard(existing, opts) {
       // back under the line. Seconds remain what is stored (data-sec).
       // On a DOWN automation this count is not just the alert's clock: the probe
       // loop holds the device in Recovering until that many polls have answered
-      // (business rule 36), so the pill and the alert end together. Say so here
+      // (polaris business rule 36), so the pill and the alert end together. Say so here
       // — it is the difference between a number that delays an email and one
       // that changes what the Assets list reads.
       var downReset = isDownDetectionTrigger(tr);
@@ -4859,7 +4859,7 @@ async function openAutomationWizard(existing, opts) {
           // A reset condition is MEASURED the way the trigger is — the reset step
           // has no window control of its own, and adding one would be a second
           // minutes field next to "must stay true for", i.e. exactly the
-          // measurement-window-vs-hold-clock confusion business rule 29c exists
+          // measurement-window-vs-hold-clock confusion polaris business rule 29c exists
           // to remove. tgCollectLeaf always writes windowSec 0 (step 3 stamps it
           // from its duration field), so without this an aggregated reset leaf
           // was refused by validateStep4 with a message naming a field that
@@ -5039,7 +5039,7 @@ async function openAutomationWizard(existing, opts) {
           '<span style="font-size:0.85rem">hours (optional)</span>' +
         '</div>' +
         // Quiet time used to sit here, inside each action's reminder settings
-        // (business rule 44). It is the automation's own step now (rule 92).
+        // (polaris business rule 44). It is the automation's own step now (polaris rule 92).
         '<p class="aw-repeat-note" style="font-size:0.78rem;color:var(--color-text-tertiary);margin:4px 0 0"></p>' +
         '<p style="font-size:0.78rem;color:var(--color-text-tertiary);margin:2px 0 0">' +
           'Reminders re-send the notifications only — API calls and scripts run once, when the alert first fires. ' +
@@ -5272,7 +5272,7 @@ async function openAutomationWizard(existing, opts) {
   }
   function renderStep5() {
     var panel = document.getElementById("aw-step-5");
-    // Business rule 145, before any row renders: every firing Notify gets its
+    // Polaris business rule 145, before any row renders: every firing Notify gets its
     // stable id ON THE DRAFT (so the rows and the reset links agree), and a
     // stored reset Notify that is still an exact copy of a trigger Notify — the
     // pre-feature mirror — becomes a link to it, once per draft.
@@ -5292,7 +5292,7 @@ async function openAutomationWizard(existing, opts) {
     // The in-app alert is genuinely unremovable: every delivery row hangs off
     // the Notification id, as do the escalation sweep, acknowledge/clear and
     // the rule state machine. Its audit Event is written by the engine on every
-    // fire, escalation and end (business rule 146) — there is no action for it.
+    // fire, escalation and end (polaris business rule 146) — there is no action for it.
     var cardTitle = "In-app Alert";
     var cardHelp = isEC
       ? "Every fire creates an in-app alert (the Alerts tab). This is built in and can’t be removed — notifications, API calls and scripts all hang off it. The message template below customizes the alert text — {value} is the source event’s own message; leave blank for the default."
@@ -5305,7 +5305,7 @@ async function openAutomationWizard(existing, opts) {
     // the alert being raised rather than about what is sent, and outside every
     // collapse body so a folded severity still states them.
     var html = '<h3 style="margin:0 0 0.25rem">What should happen?</h3>' +
-      // DELIVERED BY A GROUP (business rule 75). While this automation belongs
+      // DELIVERED BY A GROUP (rule 22(e) (polaris 75)). While this automation belongs
       // to an AlertGroup the group does the telling — its recipients, its
       // escalation chain, its reminder cadence. Everything below still SAVES,
       // and is what this automation goes back to if it ever leaves the group,
@@ -5325,7 +5325,7 @@ async function openAutomationWizard(existing, opts) {
         // used to live here. It moved into each severity section — see
         // followUpBlockHtml.
         //
-        // Consolidating per device (business rule 75) stays HERE, and not in
+        // Consolidating per device (rule 22(e) (polaris 75)) stays HERE, and not in
         // followUpBlockHtml beside it, because it is a property of the alert
         // RECORD rather than of a severity: that block is cloned per band, and
         // "how many alerts exist" cannot have a different answer per tier.
@@ -5363,7 +5363,7 @@ async function openAutomationWizard(existing, opts) {
     // choose between them. A single list opens.
     html += '<div class="form-group aw5-sev" id="aw-base-sec" style="' + (perSev ? "border-left:3px solid " + sevColor(draft.severity) + ";padding-left:0.6rem" : "") + '">' +
       followUpBlockHtml({ requireAckNote: draft.requireAckNote }, true, perSev ? draft.severity : null) +
-      // Business rule 78 — the one place the dependency-down toggle lives.
+      // Polaris business rule 78 — the one place the dependency-down toggle lives.
       dependencyDownRowHtml(draft.trigger) +
       actionCardHtml(perSev ? "t5:base" : null, perSev, baseLabel, perSev && basePhrase ? basePhrase : "", "",
         (perSev ? '<p class="aw5-help">These actions also run at higher severities that don’t define their own.</p>'
@@ -5410,7 +5410,7 @@ async function openAutomationWizard(existing, opts) {
     // ── Reset Action ──────────────────────────────────────────────────────
     // Every clear path today writes cleared/clearedBy and nothing else, so
     // "tell the NOC it came back" wasn't expressible. A reset Notify MATCHES a
-    // trigger Notify by default (business rule 145): same channels and
+    // trigger Notify by default (polaris business rule 145): same channels and
     // recipients, followed live, with a Customize switch to diverge — and,
     // where the trigger's severity escalates, an escalation reset for the
     // tiers that actually sent. Rows appear only from + Add Action.
@@ -5459,7 +5459,7 @@ async function openAutomationWizard(existing, opts) {
     // The reset rows' "Resets" picker and escalation tiers follow the trigger
     // side as it is BUILT — a Notify added, removed or re-channelled, an
     // escalation tier added — anywhere on the step but the reset card itself
-    // (business rule 145). Nothing is ADDED to the reset list by this: new
+    // (polaris business rule 145). Nothing is ADDED to the reset list by this: new
     // reset rows come only from its own + Add Action. Delegated so it covers
     // rows added later; the timeout lets a row's own handlers (and its
     // removal) settle first.
@@ -5487,7 +5487,7 @@ async function openAutomationWizard(existing, opts) {
       // Brand-new automation: the audit Event is present by default on BOTH
       // halves, so a recovery is recorded the way the firing is (the draft's
       // `actions` seeds the same row). Nothing else is added for the operator:
-      // a reset Notify comes from + Add Action (business rule 145).
+      // a reset Notify comes from + Add Action (polaris business rule 145).
       ? []
       : (draft.resetActions || []);                         // stored, or explicitly off
     resetHost.innerHTML = "";
@@ -5515,7 +5515,7 @@ async function openAutomationWizard(existing, opts) {
       var ack = block.querySelector(".aw-require-ack-note");
       if (ack) ack.addEventListener("change", function () { collectStep5(); });
     });
-    // The Dependency-Down Bypass row (business rule 78): onto the draft at
+    // The Dependency-Down Bypass row (polaris business rule 78): onto the draft at
     // once, like the ack-note box above it.
     var depAw = panel.querySelector("#aw-dep-down");
     if (depAw) depAw.addEventListener("change", function () { collectStep5(); });
@@ -5749,7 +5749,7 @@ async function openAutomationWizard(existing, opts) {
     if (bn.onResolved === false) return;
     if ((draft.resetActions || []).length) return;
     // "reuse" re-ran the trigger's Notify actions on recovery, which is now
-    // exactly a reset Notify MATCHING each of them (business rule 145).
+    // exactly a reset Notify MATCHING each of them (polaris business rule 145).
     ensureNotifyIds();
     var adopted = bn.resolvedMode === "dedicated"
       ? (bn.resolvedActions || []).slice()
@@ -6631,7 +6631,7 @@ async function openAutomationWizard(existing, opts) {
   function foldActionRow(row, collapsed) {
     row._awFolded = !!collapsed;
     row.querySelectorAll(":scope > .aw-action-fields, :scope > .aw-esc-sec, :scope > .aw-reset-link").forEach(function (el) {
-      // A reset row MATCHING its trigger action (business rule 145) shows no
+      // A reset row MATCHING its trigger action (polaris business rule 145) shows no
       // channel / recipient fields at all: what it sends is that action's.
       var hide = collapsed || (row._awMatched && el.classList.contains("aw-action-fields"));
       el.style.display = hide ? "none" : "";
@@ -6648,10 +6648,10 @@ async function openAutomationWizard(existing, opts) {
 
   function addActionRow(host, action, escalatable, repeatable) {
     // A row the operator ADDED (no stored action behind it) — a new reset
-    // Notify defaults to matching a trigger action (business rule 145).
+    // Notify defaults to matching a trigger action (polaris business rule 145).
     var isNewRow = !action;
     action = action || { type: "notify", channelId: channels.length ? channels[0].id : "" };
-    // A recovery is no reason to reboot anything (business rule 115(c)): the
+    // A recovery is no reason to reboot anything (polaris business rule 115(c)): the
     // reset list never offers it — unless a stored row already holds one, so
     // the operator can see it and remove it rather than have it vanish.
     var inReset = !!(host && host.closest && host.closest("#aw-reset-actions"));
@@ -6683,7 +6683,7 @@ async function openAutomationWizard(existing, opts) {
     row._awRepeatable = !!repeatable;
     // A FIRING Notify (the lists that pass `repeatable`) carries a stable id so
     // a reset action can point at it across edits — rows are positional, and
-    // removing one shifts the rest (business rule 145).
+    // removing one shifts the rest (polaris business rule 145).
     if (repeatable && action.type === "notify") row._awActionId = action.id || newActionId();
     host.appendChild(row);
     // Set the value explicitly rather than trusting the `selected` attribute
@@ -6726,7 +6726,7 @@ async function openAutomationWizard(existing, opts) {
     }
     if (escalatable && action.type !== "event" && action.type !== "reboot") wireEscSection(row.querySelector(":scope > .aw-esc-sec"), action.escalation || null);
     // A Notify directly in the reset list answers for a trigger Notify
-    // (business rule 145). Not one nested in an escalation-reset override,
+    // (polaris business rule 145). Not one nested in an escalation-reset override,
     // which sits inside a reset row and is a plain delivery.
     if (host && host.id === "aw-reset-actions" && action.type === "notify") wireResetLink(row, action, isNewRow || !!action._awRetyped);
     row.querySelector(":scope > div > .aw-collapse").addEventListener("click", function () {
@@ -6776,7 +6776,7 @@ async function openAutomationWizard(existing, opts) {
       // to edit rather than an empty page.
       var customEmail = !!(comp && (comp.subjectTemplate || comp.bodyTextTemplate || comp.bodyHtmlTemplate));
       var selIds = actionChannelIds(action);
-      // Rule 177: a stored action naming a channel that no longer exists says
+      // Polaris rule 177: a stored action naming a channel that no longer exists says
       // so here, beside the boxes, rather than showing nothing ticked.
       var deletedChans = selIds.filter(function (id) { return !chanById(id); }).length;
       if (!selIds.length && channels.length) selIds = [channels[0].id];
@@ -6829,7 +6829,7 @@ async function openAutomationWizard(existing, opts) {
               // The {ack} caveat is here rather than only on a reset action's
               // copy of this editor because one string backs every notify
               // action; an operator who moves the token into a reset email
-              // needs to know it renders away there (business rule 25).
+              // needs to know it renders away there (polaris business rule 25).
               '<code>{ack}</code> becomes the recipient’s one-click acknowledge link — blank, and pruned away with its button, on an email announcing the alert is over — <code>{asset.link}</code> opens the device, and ' +
               '<code>{chart.cpu}</code> / <code>{chart.memory}</code> / <code>{chart.responseTime}</code> embed the last hour as charts, ' +
               '<code>{chart.sdwanLatency}</code> / <code>{chart.sdwanJitter}</code> / <code>{chart.sdwanLoss}</code> chart the SD-WAN health check an SD-WAN alert fired on (and replace the three above on one), and ' +
@@ -7182,7 +7182,7 @@ async function openAutomationWizard(existing, opts) {
       if (saRecips) wireRecipBoxes(saRecips, function () { /* collected on save; the summary names no one */ });
       syncScriptBits();
     } else if (t === "reboot") {
-      // Business rule 115(c): books a reboot of the triggering device through
+      // Polaris business rule 115(c): books a reboot of the triggering device through
       // the reboot scheduler — the same opt-ins, HA refusal, maintenance hold
       // and results email as the Status row's Reboot.
       var rm = s.rebootMeta || { defaultAt: "02:00", defaultMinGapHours: 24, maxMinGapHours: 720, help: "" };
@@ -7238,7 +7238,7 @@ async function openAutomationWizard(existing, opts) {
   }
   /** Ready-made event triggers. Choosing one fills the event fields; nothing
    *  is stored about the choice, so the operator can edit the result freely.
-   *  Business rule 212: a new device skips an account's FIRST device by
+   *  Polaris business rule 212: a new device skips an account's FIRST device by
    *  default — remove the firstDeviceForAccount row to fire on that too. */
   function eventPresets() {
     return [
@@ -7394,7 +7394,7 @@ async function openAutomationWizard(existing, opts) {
       var args = box.querySelector(".sa-args").value; if (args.trim()) a3.argsTemplate = args;
       var to = box.querySelector(".sa-timeout").value;
       if (to !== "" && !isNaN(Number(to))) a3.timeoutSec = Number(to);
-      // Business rule 190: only a server run carries the email block.
+      // Polaris business rule 190: only a server run carries the email block.
       var em = a3.runOn === "server" ? collectScriptEmail(box) : null;
       if (em) a3.email = em;
       return a3;
@@ -7508,14 +7508,14 @@ async function openAutomationWizard(existing, opts) {
     // every band inherits when it says nothing of its own.
     var baseBlock = followUpBlocks(panel)[0];
     if (baseBlock) draft.requireAckNote = collectFollowUp(baseBlock).requireAckNote;
-    // Consolidating per device (business rule 75). Read from the control when
+    // Consolidating per device (rule 22(e) (polaris 75)). Read from the control when
     // it is on screen; FORCED OFF when it is not, which is the case that
     // matters: an operator who ticked it on a PoE-fault trigger and then
     // switched the trigger to CPU would otherwise post a flag the server
     // refuses, and get a 400 pointing at a checkbox no longer rendered.
     var groupEl = panel.querySelector("#aw-group-by-asset");
     draft.groupByAsset = groupEl ? !!groupEl.checked : false;
-    // Business rule 78 — only when its box is on screen: the control renders
+    // Polaris business rule 78 — only when its box is on screen: the control renders
     // for a bare down trigger alone, and a hidden control must never post (or
     // strip) a key the operator did not touch.
     var depEl = panel.querySelector("#aw-dep-down");
@@ -7582,7 +7582,7 @@ async function openAutomationWizard(existing, opts) {
     }
   }
 
-  // ─── Reset actions that MATCH a trigger action (business rule 145) ────────
+  // ─── Reset actions that MATCH a trigger action (polaris business rule 145) ────────
   //
   // A reset Notify answers for one trigger Notify, named by the trigger
   // action's stable `id`. Two modes:
@@ -7602,7 +7602,7 @@ async function openAutomationWizard(existing, opts) {
 
   /**
    * Drop the retired "Create an Event" action from every list on the draft
-   * (business rule 146: the engine writes the Event itself). A tier left with
+   * (polaris business rule 146: the engine writes the Event itself). A tier left with
    * no action did nothing before either, so it goes too.
    */
   function stripEventActions() {
@@ -8148,7 +8148,7 @@ async function openAutomationWizard(existing, opts) {
     } else if (a.type === "script") {
       if (!a.scriptId) return label + ": pick a script.";
       if (a.email) {
-        // Mirrors scriptEmailHasTo on the server (rule 190(a)).
+        // Mirrors scriptEmailHasTo on the server (polaris rule 190(a)).
         var em2 = a.email;
         if (!(em2.channelIds && em2.channelIds.length)) return label + ": tick the email channel the script sends through.";
         var emHasTo = (em2.recipientUserIds && em2.recipientUserIds.length) || (em2.addresses && em2.addresses.length) ||
@@ -8212,7 +8212,7 @@ async function openAutomationWizard(existing, opts) {
       }
     }
     // Reset actions the operator configured themselves — a customized row and
-    // every per-tier escalation override (business rule 145). A MATCHED row is
+    // every per-tier escalation override (polaris business rule 145). A MATCHED row is
     // its trigger action, which is validated above.
     var resets = draft.resetActions || [];
     for (var ri = 0; ri < resets.length; ri++) {
@@ -8318,7 +8318,7 @@ async function openAutomationWizard(existing, opts) {
     var ackNoteRow = ackNoteLines.length
       ? '<dt>Acknowledging</dt><dd>' + ackNoteLines.join("<br>") + '</dd>'
       : "";
-    // Business rule 78 — only when ON, like the ack-note row: off is what
+    // Polaris business rule 78 — only when ON, like the ack-note row: off is what
     // every automation authored before the toggle does.
     var depDownRow = leafAlertsWhenDependencyDown(draft.trigger)
       ? '<dt>Dependency down</dt><dd>still alerts, naming the upstream device that is down</dd>'

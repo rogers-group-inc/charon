@@ -134,9 +134,9 @@ describe("executeActions — fan-out", () => {
   });
 });
 
-// ─── rule 39: the both-methods gate ─────────────────────────────────────────────────────
+// ─── rule 22(f) (polaris 39): the both-methods gate ─────────────────────────────────────────────────────
 
-describe("executeActions — respectUserPreference (rule 39)", () => {
+describe("executeActions — respectUserPreference (rule 22(f) (polaris 39))", () => {
   it("is absent when the action does not ask", async () => {
     await executeActions("n1", [notify()], CTX, {});
     expect("enforceUserPreference" in opts()).toBe(false);

@@ -74,7 +74,7 @@ async function clearVanishedStates(
   }
   for (const { st, reason } of vanished) {
     if (st.state === "firing") {
-      // On a GROUPED alert (business rule 75) most departures are not clears:
+      // On a GROUPED alert (rule 22(e) (polaris 75)) most departures are not clears:
       // ask before logging, so the audit trail does not say "Cleared" about an
       // alert that is still up.
       const alsoFiring = await stillFiringElsewhere(st, rule);
@@ -100,7 +100,7 @@ async function clearVanishedStates(
   }
 }
 
-/** Tick order. Polaris runs per-core CPU rules last (its rule 89 handoff);
+/** Tick order. Polaris runs per-core CPU rules last (polaris rule 89 handoff);
  *  Charon has no such pair, so the order is the rules' own. Kept so the
  *  engine's entry point ports verbatim. */
 export function evaluationOrder<T extends { trigger: unknown }>(rules: T[]): T[] {
@@ -110,11 +110,11 @@ export function evaluationOrder<T extends { trigger: unknown }>(rules: T[]): T[]
 export async function evaluateThresholdRule(
   rule: DbRule,
   shadowIndex?: ShadowIndex,
-  /** The TICK's pending sends (business rule 75). Owned by
+  /** The TICK's pending sends (rule 22(e) (polaris 75)). Owned by
    *  evaluateAllNotificationRules and drained once every rule has run, so a
    *  grouped alert sends once however many contributions arrived. */
   pendingSends: PendingSends = new Map(),
-  /** The TICK's live-alert index (business rule 75). Only an AlertGroup member
+  /** The TICK's live-alert index (rule 22(e) (polaris 75)). Only an AlertGroup member
    *  needs it: its alert may have been opened by a different automation. */
   tickIndex: TickAlertIndex | null = null,
 ): Promise<void> {
@@ -160,7 +160,7 @@ export async function evaluateThresholdRule(
   // dedicated pass after this loop, which is why the firing branches below
   // hand recovery off rather than acting on the trigger's own reading.
   const resetTree = rule.reset.mode === "condition" ? (rule.reset.condition ?? null) : null;
-  // GROUPED ALERTS (business rule 75). When this rule consolidates per device,
+  // GROUPED ALERTS (rule 22(e) (polaris 75)). When this rule consolidates per device,
   // fire() stops writing and starts BUFFERING: the eight ports a failing PSU
   // faults land in one `readings` loop, and a read-modify-write per reading
   // would be eight reads, eight updates and eight sends on precisely the tick
@@ -361,7 +361,7 @@ export async function evaluateThresholdRule(
     }
   }
 
-  // GROUPED ALERTS (business rule 75). Every contribution that crossed into
+  // GROUPED ALERTS (rule 22(e) (polaris 75)). Every contribution that crossed into
   // firing this tick is in the buffer; turn each asset's into ONE alert.
   //
   // Placed HERE, straight after the readings loop, for one hard reason: the
@@ -371,7 +371,7 @@ export async function evaluateThresholdRule(
   // device-down, vanished-state) all read `states`, which is the snapshot —
   // they cannot see these rows and have no business with them: a contribution
   // that only just fired has not gone out of scope or been superseded.
-  // Business rule 193: the devices this rule READ (not only the failing ones)
+  // Rule 22(e) (polaris 193): the devices this rule READ (not only the failing ones)
   // are the denominator of a group's percent threshold. Live readings only —
   // a device in maintenance is neither failing nor reporting.
   if (groupBuf) await recordFoldReporting(rule, readings, tickIndex);
@@ -451,7 +451,7 @@ export async function evaluateThresholdRule(
   if (rule.reset.mode === "timed" && rule.reset.afterSec) {
     const afterSec = rule.reset.afterSec;
     if (ruleGroupsByAsset(rule)) {
-      // GROUPED ALERTS (business rule 75): a timed reset times the ALERT, not
+      // GROUPED ALERTS (rule 22(e) (polaris 75)): a timed reset times the ALERT, not
       // each contribution.
       //
       // `firedAt` is per state row and contributions join on different ticks,
@@ -593,11 +593,11 @@ function leafTruthByAssetDim(leaf: CompositeLeaf, readings: Reading[]): Map<stri
  * evaluates each half where that half actually lives.
  *
  * And the fallback is EXACTLY as wrong for a leaf in the firing row's OWN
- * dimension space (business rule 32(b)). A leaf that is about interfaces and has
+ * dimension space (polaris business rule 32(b)). A leaf that is about interfaces and has
  * no reading for port2 has not said port2 recovered — it has said nothing
  * about port2 — and folding in "some other port on this switch is fine"
  * answered a question nobody asked. That is not hypothetical: a
- * `poeStatus == fault` automation covers UNPINNED ports (rule 57's carve-out)
+ * `poeStatus == fault` automation covers UNPINNED ports (polaris rule 57's carve-out)
  * while its seeded reset leaf, `poeStatus != fault`, does not qualify for the
  * carve-out, so the faulted port produced no reset reading at all — and every
  * healthy port on the switch stood in for it and cleared the alert. Hence
@@ -776,7 +776,7 @@ async function applySustainedRecovery(
 
 export async function evaluateCompositeRule(
   rule: DbRule,
-  /** The TICK's pending sends and live-alert index (business rule 75) — a
+  /** The TICK's pending sends and live-alert index (rule 22(e) (polaris 75)) — a
    *  composite may be a member of an AlertGroup. */
   pendingSends: PendingSends = new Map(),
   tickIndex: TickAlertIndex | null = null,
@@ -816,7 +816,7 @@ export async function evaluateCompositeRule(
     }
   }
 
-  // GROUPED ALERTS (business rule 75). A composite is the natural whole-device
+  // GROUPED ALERTS (rule 22(e) (polaris 75)). A composite is the natural whole-device
   // contribution to an AlertGroup — it already fires once per asset at
   // dimensionKey "", which is exactly one contribution. It can never group on
   // its OWN (the per-rule checkbox refuses it as redundant), so the buffer is
@@ -903,10 +903,10 @@ export async function evaluateCompositeRule(
     }
   }
 
-  // GROUPED ALERTS (business rule 75): land this composite's contributions
+  // GROUPED ALERTS (rule 22(e) (polaris 75)): land this composite's contributions
   // before the sweeps below, for the same reason the threshold path does —
   // a state row must never be left `firing` with no notification behind it.
-  // Business rule 193: every live asset the tree had evidence for is reporting.
+  // Rule 22(e) (polaris 193): every live asset the tree had evidence for is reporting.
   if (groupBuf) {
     await recordFoldReporting(rule, activeAssets.filter((a) => evaluatedIds.has(a.id)).map((a) => ({ assetId: a.id, dimKey: "" })), tickIndex);
   }

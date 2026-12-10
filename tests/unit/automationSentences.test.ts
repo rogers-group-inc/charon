@@ -435,7 +435,7 @@ describe("makeAutomationSentences", () => {
     expect(s.triggerSentence({ type: "event", actionPattern: "agent.disconnected" })).not.toContain("saying");
   });
 
-  it("the new-device preset reads as a sentence (business rule 212)", () => {
+  it("the new-device preset reads as a sentence (polaris business rule 212)", () => {
     const s = make(SCHEMA as never);
     const base = { type: "event", actionPattern: "auth.device.new", resourceType: "user" };
     expect(s.triggerSentence({ ...base, detailsMatch: { firstDeviceForAccount: "false" } }))
@@ -479,7 +479,7 @@ describe("makeAutomationSentences", () => {
     expect(s.isTriggerScoped({ type: "composite", kind: "asset" })).toBe(true);
     expect(s.isTriggerScoped({ type: "composite", kind: "host" })).toBe(false);
     expect(s.isTriggerScoped({ type: "host_metric" })).toBe(false);
-    // Business rule 46: an audit-event automation can name devices now.
+    // Polaris business rule 46: an audit-event automation can name devices now.
     expect(s.isTriggerScoped({ type: "event" })).toBe(true);
     expect(s.isTriggerScoped({ type: "asset_metric" })).toBe(true);
   });
@@ -531,7 +531,7 @@ describe("makeAutomationSentences", () => {
     expect(out).toBe("When <strong>Monitor status equals down</strong> — <strong>critical</strong>.");
   });
 
-  it("says when a down automation still alerts for a dependency-down device (business rule 78)", () => {
+  it("says when a down automation still alerts for a dependency-down device (polaris business rule 78)", () => {
     const s = make(SCHEMA as never);
     const on = s.triggerSentence({ type: "asset_state", field: "monitorStatus", operator: "==", value: "down", missedPolls: 3, alertWhenDependencyDown: true });
     expect(on).toContain("still when the device is <strong>dependency-down</strong>, naming the upstream device");
@@ -856,7 +856,7 @@ describe("state-leaf dimensions + hostnamePattern", () => {
     const f = s.triggerFormula({ type: "asset_state", field: "ipsecStatus", operator: "!=", value: "up" });
     expect(f.lines[0]).toBe('IPsec tunnel status != "up"');
   });
-  it("reads a failed-polls condition as the stream failing N polls in a row, with no comparison and no hold (rule 118(b))", () => {
+  it("reads a failed-polls condition as the stream failing N polls in a row, with no comparison and no hold (polaris rule 118(b))", () => {
     const s = make({
       ...SCHEMA,
       fieldMeta: {

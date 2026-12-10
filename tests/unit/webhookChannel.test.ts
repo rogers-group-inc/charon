@@ -1,7 +1,7 @@
 /**
  * tests/unit/webhookChannel.test.ts — Slack / Teams / generic webhook delivery
- * (CQ-T010). The escaping rules themselves (rule 109) are pinned in depth by
- * webhookTextEscaping.test.ts and the real host guard (rule 110) by
+ * (CQ-T010). The escaping rules themselves (polaris rule 109) are pinned in depth by
+ * webhookTextEscaping.test.ts and the real host guard (polaris rule 110) by
  * ssrfOutboundCallers.test.ts; this suite covers every body shape and the
  * send path with netGuard and guardedFetch mocked at the module boundary.
  */

@@ -217,7 +217,7 @@ describe("reset modes", () => {
 });
 
 describe("notify actions", () => {
-  it("accepts the minimal shape and the identity / reset-linking fields (rule 145)", () => {
+  it("accepts the minimal shape and the identity / reset-linking fields (polaris rule 145)", () => {
     expect(notifyActionSchema.safeParse(notify()).success).toBe(true);
     expect(notifyActionSchema.safeParse(notify({ id: "a1", matchActionId: "a0", customized: true })).success).toBe(true);
   });

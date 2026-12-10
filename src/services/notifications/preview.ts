@@ -328,7 +328,7 @@ export async function previewRule(rawInput: PreviewRuleInput): Promise<PreviewRe
   } else {
     // Event / change drafts have nothing to evaluate against current data —
     // they fire on new audit events. What they DO have, once the operator
-    // narrows them (business rule 46), is a device filter with a definite
+    // narrows them (polaris business rule 46), is a device filter with a definite
     // membership right now, and that is the half the Devices step is asking
     // about. So: list it, and say plainly that the list is who it would fire
     // ABOUT rather than who is currently triggering it.

@@ -38,7 +38,7 @@ export function eventEndpointId(ev: { resourceType: string | null; resourceId: s
  * An event trigger's action pattern as an anchored, case-insensitive matcher —
  * `*` is the only wildcard. Linear (utils/wildcard.compileGlob), never a regex:
  * the old `*` → `.*` translation let a stored `****…x` backtrack
- * combinatorially on every Event.action in the tail (business rule 116). The
+ * combinatorially on every Event.action in the tail (polaris business rule 116). The
  * name is kept for its callers; the result has `.test` like a RegExp.
  */
 export function globToRegExp(glob: string): PatternMatcher {
@@ -202,7 +202,7 @@ export async function runEventTail(rules: DbRule[]): Promise<void> {
     trigger: Extract<Trigger, { type: "event" }> | Extract<Trigger, { type: "change" }>;
     /** Does this rule's scope name devices? Precomputed per rule, not per
      *  event: a 1000-event batch would otherwise re-walk the same scope object
-     *  a thousand times. See business rule 46. */
+     *  a thousand times. See polaris business rule 46. */
     scoped: boolean;
   };
   const compiled: CompiledMatcher[] = eventRules.flatMap((r): CompiledMatcher[] => {
@@ -241,7 +241,7 @@ export async function runEventTail(rules: DbRule[]): Promise<void> {
     await primeAssetDetailCache(eventAssetIds);
   }
   for (const ev of events) {
-    // Business rule 106: the record that an alert email went out is never a
+    // Rule 22(d) (polaris 106): the record that an alert email went out is never a
     // trigger or a reset. Skipped before BOTH matcher sets; the cursor still
     // advances past it with the rest of the batch.
     if (!eventFeedsAutomations(ev.action)) continue;
@@ -269,7 +269,7 @@ export async function runEventTail(rules: DbRule[]): Promise<void> {
       }
       const assetId = eventEndpointId(ev);
       const detail = assetId ? await assetDetail(assetId) : null;
-      // Device filter (business rule 46). Read BEFORE the fired stamp below,
+      // Device filter (polaris business rule 46). Read BEFORE the fired stamp below,
       // not with the state gates further down: an automation whose filter
       // doesn't name this device isn't watching this event at all, so it must
       // not suppress its own reset either. An event that names no asset — an

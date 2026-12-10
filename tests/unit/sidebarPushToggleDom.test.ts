@@ -1,7 +1,7 @@
 /**
  * tests/unit/sidebarPushToggleDom.test.ts
  *
- * The account menu's NOTIFICATION PREFERENCE row (business rule 39), which
+ * The account menu's NOTIFICATION PREFERENCE row (rule 22(f) (polaris 39)), which
  * replaced the "Enable push" / "Disable push" toggle this file used to pin.
  *
  * Two properties it exists to protect:

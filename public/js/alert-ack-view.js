@@ -65,7 +65,7 @@
    * when — then the acknowledgement once there is one.
    *
    * The note is shown BACK. Requiring a note and then displaying it nowhere is
-   * what left the in-app note write-only for a whole release (business rule 25).
+   * what left the in-app note write-only for a whole release (polaris business rule 25).
    */
   function factsHtml(a) {
     var rows = [];
@@ -88,13 +88,13 @@
 
   /** The test-run / quiet-time flags, the alert's own sentence, then the facts. */
   function headerHtml(a) {
-    // Held for quiet time (business rule 92): raised, nobody emailed or pushed
+    // Held for quiet time (polaris business rule 92): raised, nobody emailed or pushed
     // yet. Said here because the person acknowledging it is often the one who
     // noticed no email came.
     var quiet = a.quietHeldAt && !a.quietSummarizedAt
       ? '<span class="ack-testflag" title="No email, push or chat message has gone out; a summary email is sent when the quiet period ends">Held for quiet time</span>'
       : "";
-    // Gone over the first reader's head (business rule 145): the person
+    // Gone over the first reader's head (polaris business rule 145): the person
     // acknowledging should know whether the next tier has already been told.
     var escalated = a.escalationTier && !a.cleared
       ? '<span class="ack-testflag ack-escalated" title="An escalation tier has been notified about this alert">Escalated' +

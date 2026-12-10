@@ -75,7 +75,7 @@ function makeAutomationSentences(s) {
   // ── Down detection ──────────────────────────────────────────────────────
   // A `monitor status == down` automation does not merely READ the column — its
   // missedPolls count is what the probe loop compares consecutiveFailures
-  // against for every device it covers (business rule 36). Four surfaces have to
+  // against for every device it covers (polaris business rule 36). Four surfaces have to
   // agree on the question "is this one of those?": the wizard's condition row,
   // the automations list's type badge, the asset Alerts tab, and the passive
   // pill's explanation — so the predicate is exported rather than re-derived.
@@ -114,7 +114,7 @@ function makeAutomationSentences(s) {
   function leafDeclaresDownCount(leaf) {
     return isDownDetectionLeaf(leaf) && leaf.missedPolls != null;
   }
-  // ── Failed polls in a row (business rule 118(b)) ────────────────────────
+  // ── Failed polls in a row (polaris business rule 118(b)) ────────────────────────
   // The same one-knob shape as down detection: a `holdCounted` field's row has
   // no operator or value, the "Sustained for (polls)" box is the count, and it
   // is stored on the condition itself as `>= N` with no hold stacked on top —
@@ -138,7 +138,7 @@ function makeAutomationSentences(s) {
     })(tr);
     return best;
   }
-  // ── Dependency-down alerting (business rule 78) ─────────────────────────
+  // ── Dependency-down alerting (polaris business rule 78) ─────────────────────────
   // A down automation may opt to still alert about a device that is
   // dependency-suppressed (Dep. Down), naming the upstream device. The key
   // rides the trigger like `missedPolls`, and its NAME comes from the catalog:
@@ -281,7 +281,7 @@ function makeAutomationSentences(s) {
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return "«" + list[i].name + "»";
     return id + " (not found)";
   }
-  /** A "table with history" widget's NAME for its id (business rule 202),
+  /** A "table with history" widget's NAME for its id (polaris business rule 202),
    *  off /schema's `entityTables`. Same quoting as checkNameOf. */
   function entityTableNameOf(id) {
     var list = s.entityTables || [];
@@ -316,7 +316,7 @@ function makeAutomationSentences(s) {
     var n = typeof leaf.forecastDays === "number" && leaf.forecastDays >= 1 ? Math.round(leaf.forecastDays) : (s.forecastDaysDefault || 14);
     return " (" + n + (n === 1 ? " day" : " days") + " out)";
   }
-  /** A leaf's COUNT window (business rule 66), or 0. Mirrors triggerWindowPolls
+  /** A leaf's COUNT window (rule 22(c) (polaris 66)), or 0. Mirrors triggerWindowPolls
    *  server-side: never on a ratio (its window is its own denominator) and never
    *  on `latest` (no window at all), so the prose can't claim a count the engine
    *  would ignore. Kept inside the pure factory — it reads the same draft the
@@ -503,7 +503,7 @@ function makeAutomationSentences(s) {
     } else if (tr.type === "asset_state") {
       var trVal = tr.value == null || tr.value === "" ? "…"
         : (tr.field === "monitorStatus" ? monStatusWord(tr.value) : String(tr.value));
-      // A failed-polls condition (rule 118(b)) reads as the stream failing, the
+      // A failed-polls condition (polaris rule 118(b)) reads as the stream failing, the
       // count stated once — no comparison, and no hold (the count IS the hold).
       out = isFailedPollsLeaf(tr)
         ? "When <strong>" + escapeHtml(tgLeafPhrase(tr)) + "</strong>"
@@ -520,7 +520,7 @@ function makeAutomationSentences(s) {
       // one that fires on everything unless the sentence says the word.
       var dmt = (tr.detailsMatch && typeof tr.detailsMatch === "object") ? tr.detailsMatch : {};
       var dmKeys = Object.keys(dmt);
-      // Business rule 212: the new-device preset reads as what it means.
+      // Polaris business rule 212: the new-device preset reads as what it means.
       var plainDevice = tr.actionPattern === "auth.device.new" && !tr.minLevel &&
         dmKeys.every(function (k) { return k === "firstDeviceForAccount"; });
       if (plainDevice) {
@@ -545,7 +545,7 @@ function makeAutomationSentences(s) {
     if ((tr.type === "asset_metric" || tr.type === "host_metric" || tr.type === "asset_state") && tr.forDurationSec > 0) {
       out += ", sustained for <strong>" + holdPhrase(tr) + "</strong>";
     }
-    // Business rule 78 — the one thing this automation does that a plain down
+    // Polaris business rule 78 — the one thing this automation does that a plain down
     // automation does not, so the sentence has to say it: a reader comparing
     // two down automations in the list is otherwise looking at identical prose.
     if (leafAlertsWhenDependencyDown(tr)) {
@@ -656,7 +656,7 @@ function makeAutomationSentences(s) {
     // the whole point of the view. Every other aggregation always prints one,
     // falling back to the floor when the trigger carries no window at all (which
     // the wizard refuses to save, but a hand-written rule can).
-    // A COUNT window prints as the count (business rule 66) — "avg(RTT, 10p)"
+    // A COUNT window prints as the count (rule 22(c) (polaris 66)) — "avg(RTT, 10p)"
     // says the window is ten readings, where "10m" would claim a clock the rule
     // does not keep.
     var win = agg === "latest" ? ""

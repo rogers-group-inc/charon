@@ -25,7 +25,7 @@ function awIsFilterLeaf(node) { return !!node && node.type === "asset_filter"; }
 
 /** "!= 0.0.0.0" → {operator, ip}; null for anything else. The browser twin of
  *  notificationTypes.parseMemberIpFilter, minus the address validation the
- *  server does on save (business rule 98). */
+ *  server does on save (polaris business rule 98). */
 function awParseMemberIp(raw) {
   var m = /^\s*(==|!=)\s*(\S+)\s*$/.exec(String(raw == null ? "" : raw));
   return m ? { operator: m[1], ip: m[2] } : null;

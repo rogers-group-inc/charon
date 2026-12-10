@@ -31,7 +31,7 @@ export function readingContextParts(
   reading: Reading,
   now: Date,
   composite?: CompositeFireInfo,
-  /** The contributions on a GROUPED alert (business rule 75). When present,
+  /** The contributions on a GROUPED alert (rule 22(e) (polaris 75)). When present,
    *  {dimension} names the whole set rather than this one reading's component
    *  — the alert IS about all of them, and a sentence naming one of eight
    *  faulted ports would be the storm's problem in a single message. */
@@ -195,7 +195,7 @@ export function ruleWantsContext(rule: DbRule): boolean {
 }
 
 /** A grouped alert's snapshot answers to its GROUP's delivery too (business
- *  rule 75): the group may escalate, remind or compose an email where its
+ *  rule 22(e) (polaris 75)): the group may escalate, remind or compose an email where its
  *  member would not, and the sweep renders those from `templateCtx`. Whether
  *  the group governs this device is only settled at delivery, so an automation
  *  in any group snapshots; the cost stays on grouped alerts. */

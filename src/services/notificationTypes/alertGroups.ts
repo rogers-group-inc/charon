@@ -393,8 +393,8 @@ export function describeGroupChanges(
 
 /**
  * Fold one batch of changes into those already waiting to be sent, so an
- * update email names each component once with its LATEST state (business rule
- * 75, the update cadence). A component that joined and recovered inside the
+ * update email names each component once with its LATEST state (rule 22(e),
+ * polaris 75, the update cadence). A component that joined and recovered inside the
  * same interval was never worth an email and drops out; one that recovered and
  * faulted again reads as "back"; later states replace earlier ones otherwise.
  */

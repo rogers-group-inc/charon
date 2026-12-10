@@ -31,7 +31,7 @@
  * templateCtx rendering and batched state writes; a second job would re-load
  * every enabled rule and re-query the unhandled set every minute for nothing.
  *
- * PER ACTION (business rule 56): the clock belongs to the notify action, not to
+ * PER ACTION (polaris business rule 56): the clock belongs to the notify action, not to
  * the rule — `repeatingActionsForSeverity` resolves which actions are repeating
  * at the alert's current severity and on what interval, each keyed
  * `a<i>:repeat` (repeatStateKey) beside that action's escalation tiers. Two
@@ -51,7 +51,7 @@
  * Repeats land on the 60s tick, so real spacing is everyMin + up to 60s of
  * jitter. That is fine at a 5-minute floor — don't "fix" the drift.
  *
- * CHARON: Polaris's quiet-time holds (rules 44 / 92), maintenance windows,
+ * CHARON: Polaris's quiet-time holds (polaris rules 44 / 92), maintenance windows,
  * dependency suppression and path-check pauses are not ported — Charon has
  * none of them. The one pause that survives is an alert about an endpoint
  * that has been revoked or deleted: nobody should be chased about a device
@@ -259,7 +259,7 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
     if (allEscalationsOf(rule).length > 0 || allRepeatsOf(rule).length > 0) rules.set(r.id, rule);
   }
 
-  // ALERT GROUPS (business rule 75). A grouped alert's escalation chain and
+  // ALERT GROUPS (rule 22(e) (polaris 75)). A grouped alert's escalation chain and
   // reminder cadence belong to the GROUP, not to whichever member automation
   // happened to raise it — that is the whole point of the split, and it is also
   // what keeps `escalationState`'s `a<i>:t<j>` keys meaningful: one action list
@@ -317,14 +317,14 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
         { alertGroupId: { in: Array.from(groups.keys()) } },
       ],
       triggeredAt: { lte: new Date(now.getTime() - minAfterMin * 60_000) },
-      // A grouped alert still holding its first send (business rule 75) has
+      // A grouped alert still holding its first send (rule 22(e) (polaris 75)) has
       // told nobody yet, so there is nothing to escalate or remind about.
       NOT: { firstSendDueAt: { not: null }, firstSentAt: null },
     },
     select: {
       id: true, ruleId: true, alertGroupId: true, assetId: true, assetHostname: true, severity: true, message: true,
       triggeredAt: true, acknowledged: true, templateCtx: true, escalationState: true,
-      // Business rule 145: the tiers that ever sent, and the pill's level.
+      // Polaris business rule 145: the tiers that ever sent, and the pill's level.
       escalationFired: true, escalationTier: true, escalatedAt: true,
       // The released first send of a held grouped alert: its clocks start there.
       firstSentAt: true,
@@ -346,14 +346,14 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
   }
 
   const stateUpdates: { id: string; state: EscalationState; fired?: { list: EscalationFiredRecord[]; tier: number; at: Date | null } }[] = [];
-  /** One Event per alert that reached a NEW tier this sweep (business rule 145). */
+  /** One Event per alert that reached a NEW tier this sweep (polaris business rule 145). */
   const tierEvents: LogEventInput[] = [];
   let tierRuns = 0;
   let repeatRuns = 0;
 
   for (const n of notifs) {
     // Whoever owns this alert's delivery: its AlertGroup when it has one
-    // (business rule 75), else its automation. Everything downstream — the
+    // (rule 22(e) (polaris 75)), else its automation. Everything downstream — the
     // chains, the reminder clock, the composed email, the per-chain stopOn —
     // reads this one object, so the grouped and ungrouped paths stay the same
     // code rather than growing a parallel copy that can drift.
@@ -376,11 +376,11 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
 
     // Timers run from band-entry when banded (bandSince), else the fire time.
     let startAt = state.bandSince ? new Date(state.bandSince) : n.triggeredAt;
-    // Likewise from a held grouped alert's first send (business rule 75): the
+    // Likewise from a held grouped alert's first send (rule 22(e) (polaris 75)): the
     // hold is time nobody knew, and must not count toward a tier or reminder.
     if (n.firstSentAt && n.firstSentAt.getTime() > startAt.getTime()) startAt = n.firstSentAt;
     let dirty = false;
-    // Business rule 145: tiers reaching their FIRST send this sweep.
+    // Polaris business rule 145: tiers reaching their FIRST send this sweep.
     let fired = parseEscalationFired(n.escalationFired);
     let firedChanged = false;
     let topTier = n.escalationTier ?? 0;
@@ -412,7 +412,7 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
           assetId: n.assetId,
           // PROVENANCE, not policy: which AUTOMATION this alert came from, so a
           // script run and the audit details still name it even when an
-          // AlertGroup supplied the actions (business rule 75).
+          // AlertGroup supplied the actions (rule 22(e) (polaris 75)).
           ruleId: n.ruleId ?? rule.id,
           ruleName: rule.name,
           ruleEmailComposition: rule.emailComposition,
@@ -431,7 +431,7 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
           };
           dirty = true;
           tierRuns++;
-          // A tier's FIRST send is an escalation (business rule 145); its
+          // A tier's FIRST send is an escalation (polaris business rule 145); its
           // repeats are reminders and add nothing here.
           if (!prev) {
             const next = appendEscalationFired(fired, { severity: n.severity, chain: chain.key, tier: idx, at: now.toISOString() });
@@ -543,7 +543,7 @@ export async function runEscalationSweep(now = new Date()): Promise<number> {
     );
   }
 
-  // One Event PER ALERT that reached a new tier (business rule 145) — on the
+  // One Event PER ALERT that reached a new tier (polaris business rule 145) — on the
   // alert (details name its endpoint), so the Events tab and an event
   // automation can see which alert went over whose head. A tier's REPEAT
   // runs are not new escalations and write nothing. Batched: one insert however

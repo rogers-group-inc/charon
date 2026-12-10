@@ -1,5 +1,5 @@
 /**
- * Per-user notification preference (business rule 39).
+ * Per-user notification preference (rule 22(f) (polaris 39)).
  *
  * The two pure halves are tested here because both fail SILENTLY in the
  * direction that matters: getting `preferenceAllowsTransport` backwards, or

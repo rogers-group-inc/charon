@@ -11,8 +11,8 @@
  * defaults (port 587, STARTTLS); applyBrandLetterhead (untouched without the
  * token, the logo attached only when the HTML references its cid); and the
  * drain's own decisions — the legacy per-address body (View link, the
- * acknowledge line, `noAck` leaving it off — rule 25), a composed email with
- * no To refusing, TEST marking (rule 65), a disabled channel failing for good,
+ * acknowledge line, `noAck` leaving it off — polaris rule 25), a composed email with
+ * no To refusing, TEST marking (polaris rule 65), a disabled channel failing for good,
  * a Slack channel without a webhook, an unknown channel type, a transport
  * error retrying until MAX_ATTEMPTS, the error clipped to 500 chars, the
  * web-push payload (deep link, asset button, ack button, follow-up line), a
@@ -220,7 +220,7 @@ describe("drainPendingDeliveries — email", () => {
     expect(sent).toMatchObject({ where: { id: { in: ["d1"] } }, data: { status: "sent" } });
   });
 
-  it("leaves the acknowledge line off a noAck address (rule 25) and the links off with no public URL", async () => {
+  it("leaves the acknowledge line off a noAck address (polaris rule 25) and the links off with no public URL", async () => {
     deliveryRows = [row({ meta: { noAck: true } })];
     await drainPendingDeliveries();
     expect(h.sendSmtpEmail.mock.calls[0][1].text).toBe("Minutes since last seen is 97 min\n\nView: https://charon.example/automations.html");
@@ -251,7 +251,7 @@ describe("drainPendingDeliveries — email", () => {
     expect(updateFor("d1")).toMatchObject({ status: "pending", error: "composed email delivery has no To recipients" });
   });
 
-  it("marks a test fire TEST on both the composed and the legacy path (rule 65)", async () => {
+  it("marks a test fire TEST on both the composed and the legacy path (polaris rule 65)", async () => {
     const test = { ...NOTIFICATION, testRun: true };
     deliveryRows = [
       row({ id: "d-c", notification: test, meta: { composed: true, to: ["a@x.com"], subject: "Disk full", text: "t" } }),

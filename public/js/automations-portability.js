@@ -244,7 +244,7 @@
       try { host = new URL(action.url).host; } catch (_e) { /* keep the raw string */ }
       deps.add("apiEndpoint", host, label);
     } else if (action.type === "reboot") {
-      // Stripped like every other acting action (business rule 115(c)): an
+      // Stripped like every other acting action (polaris business rule 115(c)): an
       // imported automation never reboots anything until someone holding
       // assets:write adds the action back. Named so the importer knows.
       deps.add("rebootAction", action.when === "now" ? "reboot right away" : "reboot at " + (action.at || "02:00"), label);
@@ -271,7 +271,7 @@
   /** Every action is delivery wiring this install may not have, so none is
    *  exported — each is named as a dependency instead. The retired `event`
    *  action is dropped silently: the engine writes the audit Event itself
-   *  (business rule 146), so an imported automation still logs every fire. */
+   *  (polaris business rule 146), so an imported automation still logs every fire. */
   function portableActions(actions, label, cat, deps) {
     (Array.isArray(actions) ? actions : []).forEach(function (a, i) {
       var l = label + " " + (i + 1);
@@ -674,7 +674,7 @@
     "targets", "clearBehavior", "clearAfterSec", // legacy mirror — see above
     "id", "createdAt", "updatedAt", "createdBy", // server-owned
     "devicesSummary", "triggerSummary", "resetSummary", "actionsSummary", "triggerType", // list-render extras
-    "brokenReferences", // server-computed (business rule 177), never stored
+    "brokenReferences", // server-computed (polaris business rule 177), never stored
   ];
 
   function forCodeView(body) {

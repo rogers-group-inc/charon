@@ -13,8 +13,8 @@
  *   - Charon's one pause: an alert about a revoked / deleted endpoint is not chased.
  * Plus tierIsDue / repeatIsDue edge cases.
  *
- * Not ported (no Charon counterpart): quiet time (rules 44 / 92 / 120), the
- * maintenance / dependency-suppression pause and the path-check pause (rule 135).
+ * Not ported (no Charon counterpart): quiet time (polaris rules 44 / 92 / 120), the
+ * maintenance / dependency-suppression pause and the path-check pause (polaris rule 135).
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -137,7 +137,7 @@ describe("runEscalationSweep — early exits", () => {
     expect(where.triggeredAt).toEqual({ lte: minsAgo(10) });
     expect(where.cleared).toBe(false);
     expect(where.OR[0]).toEqual({ ruleId: { in: ["r1", "r2"] } });
-    // A held grouped first send (rule 75) is never a candidate.
+    // A held grouped first send (rule 22(e) (polaris 75)) is never a candidate.
     expect(where.NOT).toEqual({ firstSendDueAt: { not: null }, firstSentAt: null });
   });
 
@@ -156,7 +156,7 @@ describe("runEscalationSweep — early exits", () => {
   });
 });
 
-describe("runEscalationSweep — tier sends (rule 145)", () => {
+describe("runEscalationSweep — tier sends (polaris rule 145)", () => {
   it("first tier send records state, tier, escalatedAt and one notification.escalated Event", async () => {
     seed([rule({ escalation: chain([30]) })], [notif()]);
     expect(await runEscalationSweep(NOW)).toBe(1);
@@ -219,7 +219,7 @@ describe("runEscalationSweep — tier sends (rule 145)", () => {
 });
 
 describe("runEscalationSweep — clocks", () => {
-  it("restarts from a held grouped alert's firstSentAt (rule 75)", async () => {
+  it("restarts from a held grouped alert's firstSentAt (rule 22(e) (polaris 75))", async () => {
     seed([rule({ escalation: chain([30]) })], [notif({ triggeredAt: minsAgo(120), firstSentAt: minsAgo(29) })]);
     expect(await runEscalationSweep(NOW)).toBe(0);
     resetDbStub();
@@ -228,7 +228,7 @@ describe("runEscalationSweep — clocks", () => {
   });
 });
 
-describe("runEscalationSweep — alert groups (rule 75)", () => {
+describe("runEscalationSweep — alert groups (rule 22(e) (polaris 75))", () => {
   it("a grouped alert escalates on the GROUP's chain even when its rule has none", async () => {
     const group = { id: "g1", name: "core group", description: null, emailComposition: null, escalation: chain([30]), actions: [], repeat: null };
     seed([], [notif({ alertGroupId: "g1" })], [group]);

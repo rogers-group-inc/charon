@@ -58,7 +58,7 @@ export interface SummarizableTrigger {
   field?: string;
   aggregation?: string;
   windowSec?: number;
-  /** A COUNT window (business rule 66) — the last N readings that produced a
+  /** A COUNT window (rule 22(c) (polaris 66)) — the last N readings that produced a
    *  value. Wins over `windowSec`, which is only its wall-clock mirror here. */
   windowPolls?: number | null;
   operator?: string;

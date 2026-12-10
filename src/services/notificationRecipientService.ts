@@ -134,7 +134,7 @@ export interface RecipientUser {
    * the role matrix, away from any request, via the shared rankMeets ladder —
    * never re-derived here. A recipient who cannot acknowledge is mailed the
    * SAME alert with the Acknowledge button omitted, and gets no Acknowledge
-   * action on a push (business rule 25). Unknown = true: an account whose role
+   * action on a push (polaris business rule 25). Unknown = true: an account whose role
    * we could not read keeps the button, and the page refuses if it must.
    */
   canAcknowledge: boolean;
@@ -142,7 +142,7 @@ export interface RecipientUser {
    * How this account wants to be alerted — "email" | "push" | "any". Read on
    * every recipient resolution but consulted ONLY by a notify action that
    * opted in (`respectUserPreference`) inside an action group offering both
-   * methods; see business rule 39. Unknown / unset normalizes to "email",
+   * methods; see rule 22(f) (polaris 39). Unknown / unset normalizes to "email",
    * which is the pre-feature behaviour for every account.
    */
   notificationPreference: NotificationPreference;
@@ -344,7 +344,7 @@ function buildAddressOwnerMap(
  * ONE substitution per notification, not per recipient. The acknowledge URL
  * names the alert and nothing else, so every reader of a shared body gets the
  * same working link — which is why a composed email is a single message again
- * (business rule 25). This used to be `applyAckToRows`, fanning the To line out
+ * (polaris business rule 25). This used to be `applyAckToRows`, fanning the To line out
  * into one delivery row per person so each could carry a token of their own.
  *
  * Re-prunes after filling: substituting a URL OR blanking it (no
@@ -424,7 +424,7 @@ export interface ExpandDeliveriesOptions {
    * Set by the CALLER (automationActionService), because the question it
    * answers — does this action group carry both an email and a push channel? —
    * is about the actions[] list being executed, which no single target can
-   * see. Business rule 39: in a single-method group the preference is ignored
+   * see. Rule 22(f) (polaris 39): in a single-method group the preference is ignored
    * outright, since honouring it there would delete the alert for anyone who
    * prefers the method on offer instead of routing it.
    *
@@ -437,7 +437,7 @@ export interface ExpandDeliveriesOptions {
    *
    * Set by the CALLER (automationActionService) for an all-clear — the reset
    * actions and the severity-band "resolved" actions, the three sends that
-   * announce the alert is OVER (business rule 25). There is nothing left to
+   * announce the alert is OVER (polaris business rule 25). There is nothing left to
    * acknowledge by the time they land: the engine clears the notification in
    * the same breath, and `/alert-ack.html` answers a cleared alert with "It
    * resolved on its own or someone cleared it, so there is nothing to
@@ -568,7 +568,7 @@ export async function expandDeliveries(
     const addUsers = (us: RecipientUser[]) => us.forEach((u) => map.set(u.id, u));
     // Drop recipients whose own preference refuses this transport — but ONLY
     // when the action asked for it AND the caller confirmed the action group
-    // offers both methods (business rule 39). Applied to USERS alone: a typed
+    // offers both methods (rule 22(f) (polaris 39)). Applied to USERS alone: a typed
     // address or an address-book contact has no account and therefore no
     // preference, and withholding their copy on a preference they never
     // expressed would be inventing one for them.
@@ -663,8 +663,8 @@ export async function expandDeliveries(
 
       if (composedBody) {
         // ONE row for the whole action — every recipient on one To line, never
-        // a copy per person and never a copy per group of them (business rule
-        // 25). Two things used to split a composed send and no longer do: the
+        // a copy per person and never a copy per group of them (polaris business
+        // rule 25). Two things used to split a composed send and no longer do: the
         // reader's timezone (the body renders in the INSTALL's zone, and names
         // that zone — `{time.zone}` — so a reader elsewhere converts rather
         // than guesses) and the reader's acknowledge capability (a read-only
@@ -679,7 +679,7 @@ export async function expandDeliveries(
         const to = Array.from(owners.keys());
         const { cc, bcc } = dedupeEmailRecipients(to, ccResolved, bccResolved);
         {
-          // `target` IS THE TO LINE, and only the To line — business rule 60
+          // `target` IS THE TO LINE, and only the To line — polaris business rule 60
           // depends on it. The alert email's `{email.recipients}` footer names
           // who else was mailed by parsing this string (plus `meta.cc`, never
           // `meta.bcc`), so folding a Bcc address in here would print a blind

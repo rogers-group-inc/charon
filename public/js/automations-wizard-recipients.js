@@ -176,7 +176,7 @@ function ruleRecipientGroups(rule, catalogs) {
   }
   (rule.resetActions || []).forEach(function (a) {
     addNotify(a, "When it clears", false);
-    // Escalation-reset overrides (business rule 145) reach their own people.
+    // Escalation-reset overrides (polaris business rule 145) reach their own people.
     // A tier WITHOUT an override resets through its own Notify actions, whose
     // recipients are already listed under the escalation above.
     var custom = (a && a.resetEscalation && a.resetEscalation.custom) || {};

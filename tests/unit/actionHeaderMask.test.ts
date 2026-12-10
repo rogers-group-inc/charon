@@ -1,7 +1,7 @@
 /**
  * tests/unit/actionHeaderMask.test.ts
  *
- * Business rule 114(h): an api_call action's custom headers are secrets —
+ * Rule 22(g) (polaris 114(h)): an api_call action's custom headers are secrets —
  * masked in every response, and preserve-on-echo on save only from a stored
  * action with the SAME url and header name (the rule-111 shape: a stored
  * token never follows an edited destination). rbacLeftovers.test.ts covers the

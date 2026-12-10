@@ -216,7 +216,7 @@ export function leadingRun<T>(readings: readonly T[], meets: (v: T) => boolean):
 }
 
 /**
- * POLL-GROUP AGGREGATION (business rule 66): the readings that produced a value
+ * POLL-GROUP AGGREGATION (rule 22(c) (polaris 66)): the readings that produced a value
  * are cut into DISJOINT groups of N, newest-first, and each group is aggregated
  * into one reading.
  *
@@ -300,12 +300,12 @@ export interface ProbeEntry {
    *  recorded before the column existed. */
   timeoutMs: number | null;
   /** True when this failed probe is the one that declared (or continued) an
-   *  outage — `AssetMonitorSample.assetDown`, business rule 29h. */
+   *  outage — `AssetMonitorSample.assetDown`, polaris business rule 29h. */
   assetDown: boolean;
 }
 
 /**
- * RESPONSE TIME'S OWN WINDOW (business rule 67), applied before the rolling
+ * RESPONSE TIME'S OWN WINDOW (polaris business rule 67), applied before the rolling
  * aggregate turns it into readings.
  *
  * Two things happen here that no other metric wants, and both exist because a
@@ -325,7 +325,7 @@ export interface ProbeEntry {
  *     timeouts of an outage would sit in the window for ten polls after the
  *     device came back, so a recovered device would keep alerting about a
  *     slowness that was really the outage the down automation already owns —
- *     the same failure rule 29h exists to stop for packet loss, in the metric
+ *     the same failure polaris rule 29h exists to stop for packet loss, in the metric
  *     next door. It is also what keeps (1) safe: filling misses with the
  *     timeout is only honest while the device is still considered reachable.
  *
@@ -350,7 +350,7 @@ export function prepareResponseTimeWindow(entries: readonly ProbeEntry[]): Array
 /** The measurement window as a COUNT OF READINGS, or 0 when the trigger states
  *  a wall-clock window instead. Only ever set alongside a real aggregation:
  *  `latest` has nothing to measure over, and a windowed ratio's window IS its
- *  reading (business rule 29f), so neither accepts one. */
+ *  reading (polaris business rule 29f), so neither accepts one. */
 export function triggerWindowPolls(
   trigger: { windowPolls?: number | null; aggregation?: string } | null | undefined,
 ): number {
@@ -372,7 +372,7 @@ export function triggerWindowPolls(
  *    still has to make progress, or its hold could never be satisfied.
  *  - **A qualifying reading extends, a non-qualifying one zeroes.** There is no
  *    decay: this is a consecutive run, not the leaky bucket the probe loop
- *    keeps for down detection (business rule 30), which is counting something
+ *    keeps for down detection (polaris business rule 30), which is counting something
  *    else — misses outstanding, not a condition holding.
  */
 export function advanceRun(
@@ -824,7 +824,7 @@ const FAILED_POLLS_FIELDS: ReadonlySet<string> = new Set<string>([
 ]);
 
 /**
- * Business rule 118(b) — a "failed polls in a row" condition states its own
+ * Polaris business rule 118(b) — a "failed polls in a row" condition states its own
  * count, and a poll-counted hold on top would wait that many polls AGAIN (the
  * engine's hold counts observations the device's counter already counted). So a
  * trigger carrying any such condition and a `forPolls` hold is folded: each

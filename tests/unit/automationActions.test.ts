@@ -64,7 +64,7 @@ import { sendApiCall } from "../../src/services/notificationChannels/apiCallChan
 import { drainPendingDeliveries, emailSentEventsFor, type DeliveryRow } from "../../src/services/notificationDeliveryService.js";
 import { eventFeedsAutomations, type AutomationAction } from "../../src/services/notificationTypes.js";
 // The channels send through utils/guardedFetch (undici + a connect-time netGuard
-// lookup, rule 110). These tests stub the global fetch, so route it there; the
+// lookup, polaris rule 110). These tests stub the global fetch, so route it there; the
 // connect-time guard itself is pinned in tests/unit/guardedFetch.test.ts.
 vi.mock("../../src/utils/guardedFetch.js", () => ({
   guardedFetch: (url: string, init: unknown) => (globalThis.fetch as unknown as (u: string, i: unknown) => Promise<Response>)(url, init),
@@ -118,7 +118,7 @@ describe("executeActions", () => {
   });
 
   it("a grouped alert's update says what changed, in the subject and the body", async () => {
-    // Business rule 75: a port that recovers and faults again leaves the count
+    // Rule 22(e) (polaris 75): a port that recovers and faults again leaves the count
     // where it was, so "[UPDATED · 2]" alone read as the same email twice.
     const ctx = { ...CTX, "alert.change": "Update: port7 is in fault again after recovering for 32m." };
     await executeActions("n1", [{ type: "notify", channelId: "c1" }], ctx, { growth: { count: 2, change: "port7 back" } });
@@ -140,7 +140,7 @@ describe("executeActions", () => {
     // The "resolved" pseudo-severity is what the three all-clear paths
     // (fireResolved, fireReset, the operator-clear path) already stamp to
     // colour the email green, so it is also what tells the expander this send
-    // has nothing left to acknowledge — business rule 25. Anything else is a
+    // has nothing left to acknowledge — polaris business rule 25. Anything else is a
     // fire, and must not pass the flag at all: `undefined` is the shape that
     // keeps a firing send byte-identical.
     await executeActions("n1", [{ type: "notify", channelId: "c1" }], { ...CTX, severity: "resolved" }, {});
@@ -357,7 +357,7 @@ describe("emailSentEventsFor — the asset Event for a sent alert email", () => 
     expect(clear!.details).toMatchObject({ allClear: true, pushFallback: true });
   });
 
-  it("business rule 106: the email Event can never fire or reset an automation", () => {
+  it("rule 22(d) (polaris 106): the email Event can never fire or reset an automation", () => {
     const [e] = emailSentEventsFor([row()]);
     expect(eventFeedsAutomations(e!.action)).toBe(false);
     // Every other alert lifecycle Event still feeds the event tail.

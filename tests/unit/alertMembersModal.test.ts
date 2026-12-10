@@ -2,7 +2,7 @@
  * tests/unit/alertMembersModal.test.ts
  *
  * PolarisAlertMembers (public/js/alert-members-modal.js) — the list of the
- * components one GROUPED alert is made of (business rule 75), opened from the
+ * components one GROUPED alert is made of (rule 22(e) (polaris 75)), opened from the
  * Active Alerts widget and the asset Alerts tab.
  *
  * The properties under test:

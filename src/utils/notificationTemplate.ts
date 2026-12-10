@@ -154,7 +154,7 @@ export const TEMPLATE_VARIABLE_PLACEMENT: Readonly<Record<string, Placement>> = 
  * "" at compose time and leave nothing for the later pass to substitute. It is
  * filled instead by substituteAckToken() during delivery expansion, which works
  * precisely because unknown tokens are left literal. (It is one URL per ALERT,
- * not per recipient — see business rule 25.)
+ * not per recipient — see polaris business rule 25.)
  */
 const RAW_TEMPLATE_VARIABLES: Array<Omit<TemplateVariable, keyof Placement>> = [
   { token: "{asset}", label: "Endpoint", description: "Endpoint hostname (or id)", group: "notification" },
@@ -276,7 +276,7 @@ export interface TemplateContextParts {
   valueDisplay?: string;
   thresholdDisplay?: string;
   dimension?: string;
-  /** GROUPED ALERTS (business rule 75). On an alert that names several
+  /** GROUPED ALERTS (rule 22(e) (polaris 75)). On an alert that names several
    *  components, `{dimension}` is the capped list, so these three are the ways
    *  back to the parts of it a sentence may want on its own. All three are set
    *  on every alert — on an ungrouped one they describe its single component,
@@ -345,7 +345,7 @@ export interface TemplateContextParts {
   repeatAttempt?: number;
   repeatElapsed?: string;
   /**
-   * On the `[UPDATED]` send of a grouped alert (business rule 75): which
+   * On the `[UPDATED]` send of a grouped alert (rule 22(e) (polaris 75)): which
    * components joined or came back (`describeGroupChanges`). Empty on every
    * other send, and never written into the stored templateCtx — a reminder
    * replaying that snapshot must not repeat an old update as news.
@@ -355,7 +355,7 @@ export interface TemplateContextParts {
    * IANA zone to render `{time.local}` and `{time.zone}` in. Omitted — which
    * is every caller today — means the INSTALL's own zone, and that is now the
    * whole story: an alert email is one message to one To line, so there is no
-   * recipient whose zone could claim a copy of its own (business rule 25).
+   * recipient whose zone could claim a copy of its own (polaris business rule 25).
    *
    * Kept as a parameter rather than inlined because the pair must always be
    * rendered in the SAME zone: a body whose timestamp says one thing and whose
@@ -421,7 +421,7 @@ export function formatLocalTime(value: Date | string | null | undefined, timeZon
  * "CDT (America/Chicago)" — the zone `{time.local}` was rendered in, named so
  * a reader somewhere else converts rather than guesses.
  *
- * Every alert email is ONE message now (business rule 25), so its times are on
+ * Every alert email is ONE message now (polaris business rule 25), so its times are on
  * the install's clock rather than each reader's, and the email has to say
  * whose clock that is. The abbreviation alone is not enough to say it: "CST"
  * names zones six hours apart depending on who is reading, and a zone with no
@@ -702,7 +702,7 @@ function ackPath(notificationId: string): string {
  * ordinary logged-in Charon page, so WHO acknowledged comes from the session
  * the reader signs into rather than from the link. That is what lets one
  * composed body carry a working button for every recipient at once, instead of
- * fanning the send out one message per person (business rule 25).
+ * fanning the send out one message per person (polaris business rule 25).
  */
 export function ackUrlForEmail(notificationId: string): string | null {
   const base = publicBaseUrl();

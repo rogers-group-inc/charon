@@ -11,7 +11,7 @@
  *
  * Charon divergences: polaris narrows the reads to the caller's REGIONS and
  * the writes to alerts on devices the caller owns or that carry one of their
- * tags (its rule 141(e)). Charon has no regions and no operator tags, so an
+ * tags (polaris rule 141(e)). Charon has no regions and no operator tags, so an
  * alerts:read caller reads every alert and an alerts:write caller acknowledges
  * any. Rows still carry polaris's per-row canAcknowledge / canClear so the
  * shared UI reads the same shape.

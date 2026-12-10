@@ -381,8 +381,8 @@ export function notifyChannelIds(a: { channelId: string; channelIds?: string[] |
 
 // SECURITY: headers are secrets (an api_call's only way to authenticate) —
 // sealed at rest on the rule, the group and the delivery row, masked in every
-// API response, and restored on save only for the same url (business rule
-// 114(h), utils/actionHeaderMask.ts). The URL is static (no {token}s) so the SSRF host check at save time checks
+// API response, and restored on save only for the same url (rule 22(g),
+// polaris 114(h), utils/actionHeaderMask.ts). The URL is static (no {token}s) so the SSRF host check at save time checks
 // what actually gets fetched; only bodyTemplate takes template tokens.
 const apiCallActionSchema = z
   .object({

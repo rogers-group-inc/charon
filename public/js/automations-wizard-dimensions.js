@@ -176,7 +176,7 @@ function awDimMatcher(dim) {
   return awDimSubstringMatch;
 }
 
-/** Mirror of the server's `interfaceTagMatch` (business rule 133(g)): any term
+/** Mirror of the server's `interfaceTagMatch` (polaris business rule 133(g)): any term
  *  equal to the tag, case-insensitively — a tag is a whole name, never a
  *  substring. No terms = match. */
 function awInterfaceTagMatch(value, pattern) {
@@ -291,7 +291,7 @@ function awDimNarrow(dim, df, state) {
   // fan-tray probe, so offering every probe's rows would invite a combination
   // that matches nothing.
   if (dim === "stateRowPattern") return df.stateProbeId ? { stateProbeId: df.stateProbeId } : {};
-  // And a table-with-history widget's rows belong to that widget (rule 202).
+  // And a table-with-history widget's rows belong to that widget (polaris rule 202).
   if (dim === "entityRowPattern") return df.entityWidgetId ? { entityWidgetId: df.entityWidgetId } : {};
   // The interface list is the one that depends on the row's COMPARISON and not
   // only on its siblings: `poeStatus == fault` alerts on every PoE port while

@@ -1,7 +1,7 @@
 /**
  * src/services/alertGroupService.ts
  *
- * The AlertGroup registry (ported from Polaris, its business rule 75 second
+ * The AlertGroup registry (ported from Polaris, polaris business rule 75 second
  * half; Charon rule 22(e)): a named set of automations whose alerts fold into
  * a single alert — per endpoint, per automation, or one for the whole group.
  *

@@ -15,8 +15,8 @@
  *
  *   The ROUTING half is `preferenceAllowsTransport` — pure, and deliberately
  *   permissive: it is asked once per recipient per notify action, and only
- *   after the caller has decided the action is eligible at all (business rule
- *   39). Anything it doesn't recognize resolves to "deliver": a preference
+ *   after the caller has decided the action is eligible at all (rule 22(f),
+ *   polaris 39). Anything it doesn't recognize resolves to "deliver": a preference
  *   column holding a value this build doesn't know must never silently
  *   un-address an alert.
  *

@@ -22,7 +22,7 @@ const INTERVAL_MS = 60 * 1000; // 1 minute
  * seconds — a fleet-wide sweep, a slow database — would otherwise start a
  * second evaluation in the same process while the first is still writing. Two
  * evaluations racing the same `(rule, endpoint, dimension)` key can both see it
- * `clear` and both fire it; grouped alerts (business rule 75 in polaris) make
+ * `clear` and both fire it; grouped alerts (rule 22(e), polaris rule 75) make
  * that visible as two alerts for one device. The partial unique index
  * `notifications_group_key_live` is the backstop either way — the skip is the
  * cheap half of the fix.

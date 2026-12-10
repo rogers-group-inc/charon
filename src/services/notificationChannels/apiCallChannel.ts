@@ -12,7 +12,7 @@
  * response so the delivery drain records `failed` + retries (≤3).
  *
  * SECURITY: headers are operator-typed secrets — sealed at rest on the rule,
- * group and delivery row and masked in API responses (business rule 114(h));
+ * group and delivery row and masked in API responses (rule 22(g) (polaris 114(h)));
  * they arrive here already opened by the read pass. Response bodies are
  * never stored; failures keep only the status line (error text capped by the
  * drain).
@@ -41,7 +41,7 @@ export async function sendApiCall(spec: ApiCallSpec): Promise<{ status: number }
     throw new AppError(400, `Invalid api_call URL: ${spec.url}`);
   }
   assertOutboundHostAllowed(host); // throws BLOCKED_HOST for internal/metadata ranges
-  await resolveAllowedHost(host); // ...and for a name that resolves into one (rule 110)
+  await resolveAllowedHost(host); // ...and for a name that resolves into one (polaris rule 110)
 
   const method = (spec.method || "POST").toUpperCase();
   const timeoutMs = Math.min(Math.max(spec.timeoutSec ?? DEFAULT_TIMEOUT_SEC, 1), MAX_TIMEOUT_SEC) * 1000;
@@ -56,7 +56,7 @@ export async function sendApiCall(spec: ApiCallSpec): Promise<{ status: number }
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     // guardedFetch: the address is checked again on the connection itself
-    // (rule 110, re-scan F82) — the lookup above is only the early, readable refusal.
+    // (polaris rule 110, re-scan F82) — the lookup above is only the early, readable refusal.
     const res = await guardedFetch(spec.url, {
       method,
       headers,

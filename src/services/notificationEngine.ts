@@ -43,7 +43,7 @@ import { clearAssetDetailCache } from "./notifications/assetDetail.js";
 import { clearScopeAssetCache } from "./notifications/scope.js";
 import { clearTickSampleCache } from "./notifications/readings.js";
 
-// CQ-B063 — the alert lifecycle: fire / reset / recover + grouped alerts, business rule 75 (notifications/alertLifecycle.ts).
+// CQ-B063 — the alert lifecycle: fire / reset / recover + grouped alerts, rule 22(e) (polaris 75) (notifications/alertLifecycle.ts).
 import { type PendingSends, TickAlertIndex, releaseDueGroupSends, drainPendingSends, retireDisabledGroupAlerts, releaseFailingPercentAlerts } from "./notifications/alertLifecycle.js";
 
 // CQ-B063 — threshold / state + composite evaluation (notifications/evaluation.ts).
@@ -83,7 +83,7 @@ export async function evaluateAllNotificationRules(): Promise<void> {
     where: { enabled: true },
     include: { alertGroup: { select: { foldBy: true, name: true, enabled: true, minFailingPercent: true } } },
   });
-  // Business rule 75(b): a DISABLED group governs nothing. Its members detect
+  // Rule 22(e) (polaris 75(b)): a DISABLED group governs nothing. Its members detect
   // and deliver exactly as they would outside it — no fold, no group key, no
   // group stamp — so the engine reads the membership as absent.
   const disabledGroupIds = new Set<string>();
@@ -109,7 +109,7 @@ export async function evaluateAllNotificationRules(): Promise<void> {
       // Not part of the v2 normalization — grouping is a real column on the
       // rule, deliberately not a key inside the trigger (a trigger key would
       // change triggerSignature and stop a grouped rule shadowing its
-      // ungrouped sibling in the carve-out index, business rule 46).
+      // ungrouped sibling in the carve-out index, polaris business rule 46).
       groupByAsset: r.groupByAsset === true,
       ...(r.alertGroupId && r.alertGroup?.enabled !== false
         ? {
@@ -133,7 +133,7 @@ export async function evaluateAllNotificationRules(): Promise<void> {
   // of which (same trigger signature, higher scope specificity). Built once.
   const shadowIndex = buildShadowIndex(rules);
 
-  // Grouped alerts (business rule 75): the tick's sends, drained once every
+  // Grouped alerts (rule 22(e) (polaris 75)): the tick's sends, drained once every
   // rule has been evaluated rather than inside each rule's flush. A grouped
   // alert therefore sends ONCE per tick with the final member set, whatever
   // order its contributions arrived in.
@@ -143,7 +143,7 @@ export async function evaluateAllNotificationRules(): Promise<void> {
   // issues the query.
   const tickIndex = new TickAlertIndex();
 
-  // Rule 75(b): a live alert a disabled group still owns was folded under the
+  // Rule 22(e) (polaris 75(b)): a live alert a disabled group still owns was folded under the
   // group — retire it BEFORE the rules run, so this tick re-raises each
   // contribution the member's own way. Disabling through the API already does
   // this; this catches any alert raised under the group after that (the engine
@@ -175,7 +175,7 @@ export async function evaluateAllNotificationRules(): Promise<void> {
     // Grouped alerts whose first-send hold has ended join this drain. Only an
     // install with a grouping automation can hold one, so every other skips
     // the query.
-    // Business rule 193 first: an alert a percent threshold opens this tick is
+    // Rule 22(e) (polaris 193) first: an alert a percent threshold opens this tick is
     // an ordinary held alert from here on.
     if (tickIndex.deferred.size) await releaseFailingPercentAlerts(pendingSends, new Date(), tickIndex);
     if (rules.some((r) => ruleGroupsByAsset(r))) {

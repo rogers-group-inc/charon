@@ -72,7 +72,7 @@ export interface ActionExecContext {
    *  `quietResumed` flag keeps polaris's shape; Charon has no quiet time, so
    *  nothing sets it. */
   repeat?: { attempt: number; elapsed?: string; quietResumed?: boolean };
-  /** Set by the engine when a GROUPED alert (business rule 75) gained a
+  /** Set by the engine when a GROUPED alert (rule 22(e) (polaris 75)) gained a
    *  contribution after it was already up: this send updates a live alert
    *  rather than opening one. Mutually exclusive with the two above for the
    *  same reason they are with each other — "another port faulted" is neither
@@ -127,14 +127,14 @@ export async function executeActions(
   // already has to write, instead of by remembering a second flag.
   //
   // What it buys: no Acknowledge button on an email announcing the alert is
-  // over, and no Acknowledge tray action on the matching push (business rule
-  // 25). Both used to lead to `/alert-ack.html` telling the reader the alert
+  // over, and no Acknowledge tray action on the matching push (polaris business
+  // rule 25). Both used to lead to `/alert-ack.html` telling the reader the alert
   // already cleared and there is nothing to acknowledge — and on a rule with
   // `requireAckNote`, to a 400 demanding a note about it first.
   const allClear = ctx["severity"] === "resolved";
 
   // Does THIS action group offer both an email and a push channel? Business
-  // rule 39's whole gate: a `respectUserPreference` action may only drop
+  // rule 22(f) (polaris 39)'s whole gate: a `respectUserPreference` action may only drop
   // recipients when the method they'd fall through to is actually on offer.
   // Resolved AT MOST ONCE per group and only when some action asked.
   let _bothMethods: boolean | null = null;
@@ -152,7 +152,7 @@ export async function executeActions(
           // and saying so ({time.zone}). It used to be rebuilt once per
           // recipient timezone, which mailed the same alert to each zone's
           // readers separately — an operator who named two people on an
-          // automation saw only themselves on the To line. Business rule 25:
+          // automation saw only themselves on the To line. Polaris business rule 25:
           // the audience of an alert is not split by a fact about one reader.
           composedEmail: composed,
           // Push has no facts table to prune, so the two policy sentences
@@ -279,7 +279,7 @@ function composeForNotify(
     }
     return composed;
   }
-  // A grouped alert that gained a contribution (business rule 75). Same shape
+  // A grouped alert that gained a contribution (rule 22(e) (polaris 75)). Same shape
   // and same restraint as the reminder prefix above: only when nobody wrote a
   // subject template. The COUNT is the finding — "another port" is noise, "now
   // 9 ports" is a spreading fault — so it is what the marker carries. Then

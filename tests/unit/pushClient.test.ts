@@ -200,7 +200,7 @@ describe("registerSW()", () => {
 
 describe("syncToPreference() — the cross-device reconcile", () => {
   // This is what makes the notification preference an ACCOUNT setting rather
-  // than a per-browser one (business rule 39): every client calls it at boot
+  // than a per-browser one (rule 22(f) (polaris 39)): every client calls it at boot
   // and brings its OWN subscription into line. If it stops working, "prefer
   // push" quietly means push only on the device the operator clicked it on —
   // and nothing anywhere reports that.

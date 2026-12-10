@@ -11,7 +11,7 @@
  * Charon divergences: no region scope (Charon has no regions — every viewer
  * with alerts:read sees every alert) and no write scope (alerts:write
  * acknowledges any alert); polaris's dependency-down acknowledgement cascade
- * (rules 78a/78b) and maintenance holds have no Charon counterpart. The
+ * (polaris rules 78a/78b) and maintenance holds have no Charon counterpart. The
  * suppression sweep becomes "retire alerts about endpoints that were revoked
  * or deleted" — the one way an endpoint stops being something an alert can be
  * about.
@@ -70,7 +70,7 @@ const ACK_POLICY_INCLUDE = {
   // push action) and let them disagree.
   rule: { select: { id: true, name: true, requireAckNote: true, severity: true, severityBands: true } },
   // An alert delivered through an AlertGroup takes its note policy from the
-  // GROUP (business rule 75) — the group owns delivery, and "does closing this
+  // GROUP (rule 22(e) (polaris 75)) — the group owns delivery, and "does closing this
   // out need a note" is a delivery policy. `enabled` rides along because a
   // disabled group owns nothing: its members go back to delivering on their
   // own, and an alert that outlives the switch-off falls back to the rule
@@ -175,7 +175,7 @@ export async function listNotifications(params: ListParams) {
  * rather than throwing when it misses, so the page can say "this alert isn't
  * here any more" instead of rendering an error. `rule.name` rides along because
  * the page shows what fired, and `requireAckNote` because it decides whether
- * the note field is optional (business rule 25 keeps the ENFORCEMENT in
+ * the note field is optional (polaris business rule 25 keeps the ENFORCEMENT in
  * acknowledgeNotifications; this is only what the form asks for).
  */
 export async function getNotificationForViewer(
@@ -199,7 +199,7 @@ export async function getNotificationForViewer(
       acknowledgeNote: true,
       cleared: true,
       clearedAt: true,
-      // Business rule 145: the page says when the alert has gone over the
+      // Polaris business rule 145: the page says when the alert has gone over the
       // reader's head, and how far.
       escalationTier: true,
       escalatedAt: true,
@@ -207,7 +207,7 @@ export async function getNotificationForViewer(
       // ruleId is SetNull) has no note policy left to enforce.
       rule: { select: { id: true, name: true, requireAckNote: true, severity: true, severityBands: true } },
       // An alert delivered through an AlertGroup is NAMED by its group
-      // (business rule 75): that is the thing the operator configured, the
+      // (rule 22(e) (polaris 75)): that is the thing the operator configured, the
       // thing one acknowledgement covers, and the thing whose note policy is
       // being enforced on this page.
       alertGroup: { select: { id: true, name: true, enabled: true, requireAckNote: true } },
@@ -255,17 +255,17 @@ function contributingRuleNames(members: unknown): string[] {
 async function runResetActionsForCleared(ids: string[], actor: string): Promise<void> {
   const rows = await prisma.notification.findMany({
     // An alert delivered through an AlertGroup has its OWN reset actions
-    // (business rule 75) and may well carry no automation-level ones, so the
+    // (rule 22(e) (polaris 75)) and may well carry no automation-level ones, so the
     // filter widens from "has a rule" to "has an owner".
     where: {
       id: { in: ids }, cleared: false, OR: [{ ruleId: { not: null } }, { alertGroupId: { not: null } }],
       // A grouped alert still holding its first send was never announced, so
-      // clearing it by hand resolves nothing anyone heard of (business rule 75).
+      // clearing it by hand resolves nothing anyone heard of (rule 22(e) (polaris 75)).
       NOT: { firstSendDueAt: { not: null }, firstSentAt: null },
     },
     select: {
       id: true, message: true, severity: true, assetId: true, assetHostname: true, dimension: true, templateCtx: true,
-      // Business rule 145: matched reset rows resolve against the owner's
+      // Polaris business rule 145: matched reset rows resolve against the owner's
       // trigger actions, and an escalation reset reads the tiers that sent.
       escalationFired: true,
       rule: { select: { id: true, name: true, emailComposition: true, resetActions: true, severity: true, actions: true, severityBands: true, escalation: true } },
@@ -635,7 +635,7 @@ export async function activeAlertSummaryByAsset(
 
 /**
  * What an asset's Alerts tab may show of a matching automation to a caller
- * WITHOUT Automations read (business rule 114(b)): enough to say what watches
+ * WITHOUT Automations read (polaris business rule 114(b)): enough to say what watches
  * the device — name, trigger, severity ladder, scope — and nothing that
  * delivers: no actions, recipients, escalation, email composition, API-call
  * URLs or headers, scripts. Severity bands keep only their comparison fields.
@@ -680,7 +680,7 @@ export async function getAssetNotifications(assetId: string, opts: { fullRules?:
   return {
     active: active.map((row) => ({
       ...withAckPolicy(row),
-      // Named for the Alerts tab's group dialog (business rule 75): a grouped
+      // Named for the Alerts tab's group dialog (rule 22(e) (polaris 75)): a grouped
       // alert is named by its Alert Group when one delivers it, else by the
       // automation folding its own components. Read off the relations this
       // query already includes.
@@ -688,7 +688,7 @@ export async function getAssetNotifications(assetId: string, opts: { fullRules?:
       groupName: row.alertGroup?.name ?? null,
     })),
     // Full rows only for a caller who may read automations; everyone else
-    // sees the summary (rule 114(b)).
+    // sees the summary (polaris rule 114(b)).
     matchingRules: opts.fullRules === false
       ? (matchingRules as unknown as Array<Record<string, unknown>>).map(summarizeMatchingRule)
       : matchingRules,

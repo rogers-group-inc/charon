@@ -88,7 +88,7 @@ describe("specificity ladder", () => {
 });
 
 describe("scopeIsUnconstrained vs scopeMatchesAsset", () => {
-  it("rule 46: a bare {} / null / allAssets is unconstrained", () => {
+  it("polaris rule 46: a bare {} / null / allAssets is unconstrained", () => {
     expect(scopeIsUnconstrained(null)).toBe(true);
     expect(scopeIsUnconstrained(undefined)).toBe(true);
     expect(scopeIsUnconstrained({})).toBe(true);

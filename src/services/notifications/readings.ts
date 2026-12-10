@@ -218,7 +218,7 @@ export function readingMeets(trigger: Trigger, value: number | string | boolean 
 }
 
 /** The clear-sustain the ENGINE owes, in seconds. Polaris zeroes it on a down
- *  automation whose monitor state machine already served it (its rule 36);
+ *  automation whose monitor state machine already served it (polaris rule 36);
  *  Charon has no such state machine, so it is the reset's own sustain. */
 export function engineSustainSec(rule: { trigger: Trigger; reset: ResetConfig }): number {
   return rule.reset.sustainSec ?? 0;

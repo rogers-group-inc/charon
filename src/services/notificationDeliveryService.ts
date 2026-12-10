@@ -224,7 +224,7 @@ async function emailMessageFor(d: DeliveryRow, meta: Record<string, unknown>, ur
     to: d.target,
     subject: titleFor(d.notification),
     // `noAck` is stamped at fan-out for an address whose Charon role can't
-    // acknowledge (business rule 25) — the link is left off rather than mailed
+    // acknowledge (polaris business rule 25) — the link is left off rather than mailed
     // to someone the page can only refuse. An address with no account behind
     // it is never stamped, so contacts keep the link.
     text: appendAckLine(
@@ -569,7 +569,7 @@ async function enqueuePushFallbacks(terminal: DeliveryRow[]): Promise<number> {
  *
  * Bcc addresses are COUNTED, never named: the Events tab is read by anyone who
  * can read the endpoint, and a blind recipient listed there is unblinded to all
- * of them — the same reason rule 60 keeps Bcc out of the email's own footer.
+ * of them — the same reason polaris rule 60 keeps Bcc out of the email's own footer.
  *
  * Pure — exported for the tests.
  */
@@ -588,7 +588,7 @@ export function emailSentEventsFor(sent: DeliveryRow[]): LogEventInput[] {
     const pushFallback = meta.pushFallback === true;
     const ruleName = n.rule?.name ?? null;
     events.push({
-      // Never a trigger or a reset (business rule 106) — see ALERT_EMAIL_SENT_ACTION.
+      // Never a trigger or a reset (rule 22(d) (polaris 106)) — see ALERT_EMAIL_SENT_ACTION.
       action: ALERT_EMAIL_SENT_ACTION,
       resourceType: "notification",
       resourceId: n.id,

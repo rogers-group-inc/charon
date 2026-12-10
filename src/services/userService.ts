@@ -24,7 +24,9 @@ import { clearLockout } from "../utils/loginLockout.js";
 import { logEvent } from "./eventService.js";
 import { assertPasswordMeetsPolicy } from "./passwordPolicyService.js";
 import { countAdminEquivalentUsers, isAdminEquivalentRole } from "./roleService.js";
-import { getOnlineUserIds, revokeUserSessions } from "./sessionRevocationService.js";
+import { revokeUserSessions } from "./sessionRevocationService.js";
+import { deviceSummaryByUser } from "./userDeviceService.js";
+import { pendingDevicesByUser } from "./deviceGateService.js";
 import { deleteAllPasskeys } from "./passkeyService.js";
 
 const USER_SELECT = {
@@ -55,6 +57,11 @@ export interface UserListRow {
   isOnline: boolean;
   totpEnabled: boolean;
   passkeyCount: number;
+  /** Rule 20: browsers on record (not revoked), and how many hold a live session. */
+  deviceCount: number;
+  signedInDeviceCount: number;
+  /** Rule 20(b): browsers waiting for approval — only when `showPending`. */
+  pendingDeviceCount?: number;
 }
 
 /** Who is acting, and on which session — for Events and own-session keep. */
@@ -78,19 +85,33 @@ export async function getRoleForAssignment(roleId: string) {
   return role;
 }
 
-/** Every operator account, with online / TOTP / passkey status. Three queries regardless of row count. */
-export async function listUsers(): Promise<UserListRow[]> {
-  const [users, online, passkeyCounts] = await Promise.all([
-    prisma.user.findMany({ select: USER_SELECT, orderBy: { username: "asc" } }),
-    getOnlineUserIds(),
+/**
+ * Every operator account, with online / TOTP / passkey / browser status. A
+ * fixed handful of queries regardless of row count. `showPending` (an approver
+ * while the gate is on, rule 20(c)) adds each account's waiting browsers.
+ */
+export async function listUsers(opts: { showPending?: boolean } = {}): Promise<UserListRow[]> {
+  const users = await prisma.user.findMany({ select: USER_SELECT, orderBy: { username: "asc" } });
+  const ids = users.map((u) => u.id);
+  // deviceSummaryByUser reads the live sessions ONCE for both the online dot
+  // and the signed-in browser counts (polaris dee943e36).
+  const [passkeyCounts, devices, pending] = await Promise.all([
     countPasskeysByUser(),
+    deviceSummaryByUser(ids),
+    opts.showPending ? pendingDevicesByUser(ids) : Promise.resolve(null),
   ]);
-  return users.map(({ totpEnabledAt, ...rest }) => ({
-    ...rest,
-    isOnline: online.has(rest.id),
-    totpEnabled: !!totpEnabledAt,
-    passkeyCount: passkeyCounts.get(rest.id) ?? 0,
-  }));
+  return users.map(({ totpEnabledAt, ...rest }) => {
+    const d = devices.devices.get(rest.id);
+    return {
+      ...rest,
+      isOnline: devices.online.has(rest.id),
+      totpEnabled: !!totpEnabledAt,
+      passkeyCount: passkeyCounts.get(rest.id) ?? 0,
+      deviceCount: d?.total ?? 0,
+      signedInDeviceCount: d?.signedIn ?? 0,
+      ...(pending ? { pendingDeviceCount: pending.get(rest.id) ?? 0 } : {}),
+    };
+  });
 }
 
 async function countPasskeysByUser(): Promise<Map<string, number>> {

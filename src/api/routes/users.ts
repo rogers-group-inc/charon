@@ -9,9 +9,13 @@
 
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { requirePermission, assertNoPrivilegeEscalation, assertGrantWithinCaller } from "../middleware/permissions.js";
+import { requirePermission, assertNoPrivilegeEscalation, assertGrantWithinCaller, hasPermission } from "../middleware/permissions.js";
 import { passwordInputSchema } from "../../utils/password.js";
 import * as userService from "../../services/userService.js";
+import { listUserDevices, removeDevice, renameDevice, signOutDevice, signOutOtherDevices } from "../../services/userDeviceService.js";
+import { isDeviceApprover } from "../../services/deviceApproverService.js";
+import { deviceGateConfig } from "../../services/deviceGateSettingsService.js";
+import { AppError } from "../../utils/errors.js";
 
 const CreateUserSchema = z.object({
   username: z.string().min(1).max(64),
@@ -20,6 +24,7 @@ const CreateUserSchema = z.object({
 });
 const ResetPasswordSchema = z.object({ password: passwordInputSchema });
 const UpdateRoleSchema = z.object({ roleId: z.string().uuid("roleId must be a UUID") });
+const RenameDeviceSchema = z.object({ name: z.string().max(80).nullable() });
 
 const router = Router();
 
@@ -34,9 +39,12 @@ async function assertMayActOn(req: Request, id: string): Promise<void> {
   assertNoPrivilegeEscalation(req, user.role.permissions, `the account "${user.username}"`);
 }
 
-router.get("/", async (_req, res, next) => {
+router.get("/", async (req, res, next) => {
   try {
-    res.json(await userService.listUsers());
+    // Rule 20(b): browsers waiting for approval, for the dot beside a username
+    // — only to a browser approver (20(c)), and only while the gate is on.
+    const showPending = (await deviceGateConfig()).enabled && (await isDeviceApprover(req.session?.userId));
+    res.json(await userService.listUsers({ showPending }));
   } catch (err) { next(err); }
 });
 
@@ -106,6 +114,77 @@ router.delete("/:id", requirePermission("users", "write"), async (req, res, next
     await assertMayActOn(req, id);
     await userService.deleteUser(id, actorOf(req));
     res.status(204).send();
+  } catch (err) { next(err); }
+});
+
+// ─── Browsers (business rule 20) ─────────────────────────────────────────────
+// The browsers an account has signed in from. Reading is users:read; every act
+// on another account's browsers is users:write AND passes the escalation check
+// (rule 10: ending an admin's sessions is not a lever a lesser role gets).
+// Acting on your OWN account keeps the session you are using.
+
+/** The browser the caller is on is signed out from the account menu, not here. */
+function refuseOwnCurrentDevice(req: Request, targetUserId: string): void {
+  if (req.session?.userId === targetUserId && req.session.deviceId === String(req.params.deviceId)) {
+    throw new AppError(400, "This is the browser you are using. Sign out from the account menu instead.");
+  }
+}
+
+function deviceActor(req: Request, targetUserId: string) {
+  return {
+    actor: req.session?.username ?? req.apiToken?.name,
+    keepSid: req.session?.userId === targetUserId ? req.sessionID : undefined,
+  };
+}
+
+// GET /api/v1/users/:id/devices — the Endpoint column rides on endpoints:read;
+// `gate` tells the slide-over whether Approve / Reject / Issue code apply.
+router.get("/:id/devices", async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    await userService.getUserForAction(id);
+    const current = req.session?.userId === id ? req.session.deviceId : undefined;
+    const endpoints = hasPermission(req, "endpoints", "read");
+    res.json({ devices: await listUserDevices(id, current, { withEndpoints: endpoints }), endpoints, gate: (await deviceGateConfig()).enabled });
+  } catch (err) { next(err); }
+});
+
+// POST /api/v1/users/:id/devices/sign-out-all — "Sign out everywhere".
+router.post("/:id/devices/sign-out-all", requirePermission("users", "write"), async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    await assertMayActOn(req, id);
+    res.json(await signOutOtherDevices(id, deviceActor(req, id)));
+  } catch (err) { next(err); }
+});
+
+router.post("/:id/devices/:deviceId/sign-out", requirePermission("users", "write"), async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    await assertMayActOn(req, id);
+    refuseOwnCurrentDevice(req, id);
+    res.json(await signOutDevice(id, String(req.params.deviceId), deviceActor(req, id)));
+  } catch (err) { next(err); }
+});
+
+// PATCH /api/v1/users/:id/devices/:deviceId { name } — rename (null clears).
+router.patch("/:id/devices/:deviceId", requirePermission("users", "write"), async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const { name } = RenameDeviceSchema.parse(req.body);
+    await assertMayActOn(req, id);
+    await renameDevice(id, String(req.params.deviceId), name, deviceActor(req, id));
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/v1/users/:id/devices/:deviceId — Remove: sign out AND forget.
+router.delete("/:id/devices/:deviceId", requirePermission("users", "write"), async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    await assertMayActOn(req, id);
+    refuseOwnCurrentDevice(req, id);
+    res.json(await removeDevice(id, String(req.params.deviceId), deviceActor(req, id)));
   } catch (err) { next(err); }
 });
 

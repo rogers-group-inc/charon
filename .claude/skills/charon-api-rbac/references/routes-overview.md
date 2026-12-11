@@ -74,5 +74,9 @@ prefix (the `/password-change` step is skipped — it carries its own limiter).
 
 `src/app.ts`'s protected-page gate also runs `deviceGate → deviceGatePasses()` after the
 signed-in check: a signed-in browser the gate refuses is redirected to `/device.html` (no-store),
-which is not itself protected. `/device-approve.html` (the approval email's link) is a protected
-page. The gate never hard-requires `req.secure` (TLS may terminate in front of the app).
+which is not itself protected. `/device-approve.html` (the approval email's link),
+`/automations.html` and `/alert-ack.html` (the alert email's Acknowledge link; a signed-out visit
+comes back to the same alert) are protected pages. Every `public/*.html` is either on that list
+or named public on purpose (`login`, `signed-out`, `setup`, `device`) —
+`tests/unit/protectedPages.test.ts` fails for a new page that is neither. The gate never
+hard-requires `req.secure` (TLS may terminate in front of the app).

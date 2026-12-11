@@ -222,6 +222,10 @@ const protectedPages = [
   "/agent-login.html",
   // One browser's approval page (rule 20(c)) — the approval email links here.
   "/device-approve.html",
+  // Automations and the page an alert email's Acknowledge link opens (rule 22):
+  // a signed-out visit bounces through sign-in and back to the same alert, and
+  // the registered-browser gate (rule 20(b)) applies like every other app page.
+  "/automations.html", "/alert-ack.html",
 ];
 app.use(async (req, res, next) => {
   if (!protectedPages.includes(req.path)) return next();

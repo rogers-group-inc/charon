@@ -9,8 +9,8 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/mdlayher/netlink v1.11.2
 	github.com/shirou/gopsutil/v3 v3.24.5
-	golang.org/x/sys v0.50.0
-	golang.org/x/term v0.43.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
 )
 
 require (
